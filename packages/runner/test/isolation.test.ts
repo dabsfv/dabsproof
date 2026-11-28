@@ -603,4 +603,41 @@ describe('isolation', () => {
     const NAMES = ['signer.ts', 'signer.js', 'signPlan', 'SignedPayment', 'SignReason', 'buyer.key', 'relayer.key'];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
   });
+  it('terms.ts imports nothing, uses no Node built-in, has no output, and stays inside the runner', () => {
+    const source = readFileSync(new URL('../src/terms.ts', import.meta.url), 'utf8');
+    // No import of any kind, static or dynamic.
+    expect(/^\s*import\s/m.test(source)).toBe(false);
+    expect(/\bimport\s*\(|\brequire\s*\(/.test(source)).toBe(false);
+    for (const banned of [
+      'node:',
+      'console',
+      'process.stdout',
+      'process.stderr',
+      'process.env',
+      'Date.now',
+      'Math.random',
+      'Buffer',
+    ]) {
+      expect(source.includes(banned), banned).toBe(false);
+    }
+    expect(/\bfetch\s*\(/.test(source)).toBe(false);
+    // Nothing outside the runner names the file or its exports (tracked and new files, ignored left out).
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    expect(outside.length > 0).toBe(true);
+    // The file name as a whole word, so that names such as same-terms.json are not counted.
+    const FILE_NAME = /(?:^|[^A-Za-z0-9_-])terms\.(?:ts|js)(?![A-Za-z0-9])/;
+    const NAMES = ['parseRequiredHeader', 'TermsReason', 'RequiredEntry'];
+    const named = outside.filter((f) => {
+      const t = readFileSync(join(root, f), 'utf8');
+      return FILE_NAME.test(t) || NAMES.some((n) => t.includes(n));
+    });
+    expect(named).toEqual([]);
+  });
 });
