@@ -15,6 +15,11 @@
 // a path, an error message or a line's values; only reason codes, and for unfinished attempts their
 // run, att and last event.
 //
+// A separate route, acknowledgeUnfinished, lets a person close one attempt that has no closing line,
+// so that the journal can be opened again. It runs the same checks, needs a confirmation that names the
+// attempt and says no run is active, writes exactly one closing line, and gives no journal handle.
+// openJournal never closes an attempt.
+//
 // Known limits. There is no lock: two processes could open the same journal at once (Node has no
 // flock, and a lock file would need a delete). A second writer's lines would break the order and be
 // caught as journal-corrupt at the next open, so a later run fails closed, but runs already open do
@@ -116,37 +121,41 @@ const formatReason = (r: JournalReason): FormatReason =>
 const unfinishedOf = (entries: readonly JournalEntry[]): UnfinishedAttempt[] =>
   findUnfinished(entries).map((u) => ({ run: u.run, att: u.att, last: u.last }));
 
-/** Runs every check in order; the first that fails gives its reason, and no handle is returned. */
-export function openJournal(options: JournalOptions): JournalOpenResult {
-  // Each option is read once, so a value cannot change between its check and its use.
-  let dir: unknown;
-  let repoRoot: unknown;
-  let run: unknown;
-  let maxGiven: unknown;
+const closeQuietly = (fd: number) => {
   try {
-    ({ dir, repoRoot, run, maxBytes: maxGiven } = options);
+    closeSync(fd);
   } catch {
-    return { ok: false, reason: 'journal-dir-invalid' };
+    // Nothing more can be done with it; the result stands.
   }
+};
 
-  // 1 to 3: the folder's text, before anything on disk is looked at.
-  if (!isPlainAbsolute(dir)) return { ok: false, reason: 'journal-dir-invalid' };
-  if (!isPlainAbsolute(repoRoot)) return { ok: false, reason: 'journal-dir-invalid' };
-  if (insideRepo(dir, repoRoot)) return { ok: false, reason: 'journal-in-repo' };
-  if (namesOwnConfigDir(dir)) return { ok: false, reason: 'journal-dir-invalid' };
+/** Steps 1 to 3: the folder's text, before anything on disk is looked at. Null if nothing is wrong. */
+function textProblem(dir: unknown, repoRoot: unknown): JournalOpenReason | null {
+  if (!isPlainAbsolute(dir)) return 'journal-dir-invalid';
+  if (!isPlainAbsolute(repoRoot)) return 'journal-dir-invalid';
+  if (insideRepo(dir, repoRoot)) return 'journal-in-repo';
+  if (namesOwnConfigDir(dir)) return 'journal-dir-invalid';
+  return null;
+}
 
-  // The run id must pass the line rules; a refused line of this run is built and thrown away.
-  const probe = buildLine({ run, att: 0, seq: 0, t: 0, ev: 'refused', reason: 'run-check' });
-  if (!probe.ok) return { ok: false, reason: 'value-not-allowed' };
-  const runId = run as string;
-  let maxBytes = MAX_JOURNAL_BYTES;
-  if (maxGiven !== undefined) {
-    if (typeof maxGiven !== 'number' || !Number.isSafeInteger(maxGiven) || maxGiven < 1) {
-      return { ok: false, reason: 'journal-dir-invalid' };
-    }
-    maxBytes = Math.min(maxGiven, MAX_JOURNAL_BYTES);
-  }
+/** The cap: MAX_JOURNAL_BYTES, or the lower one given. Null if the value given is not usable. */
+function capOf(maxGiven: unknown): number | null {
+  if (maxGiven === undefined) return MAX_JOURNAL_BYTES;
+  if (typeof maxGiven !== 'number' || !Number.isSafeInteger(maxGiven) || maxGiven < 1) return null;
+  return Math.min(maxGiven, MAX_JOURNAL_BYTES);
+}
 
+type Checked =
+  | { ok: true; fd: number; entries: JournalEntry[]; size: number }
+  | { ok: false; reason: JournalOpenReason };
+
+/**
+ * Steps 4 to 8, shared by openJournal and acknowledgeUnfinished: the folder by metadata, the file
+ * opened without following a link and checked, its size, and its whole text read back through the
+ * line rules and the order rules. Gives the open descriptor, the entries and the size; every refusal
+ * closes the descriptor first. Unfinished attempts are left to the caller.
+ */
+function openChecked(dir: string, maxBytes: number): Checked {
   const uid = typeof process.getuid === 'function' ? process.getuid() : -1;
   const NOFOLLOW = constants.O_NOFOLLOW;
   if (uid < 0 || typeof NOFOLLOW !== 'number' || NOFOLLOW === 0) return { ok: false, reason: 'journal-dir-invalid' };
@@ -177,15 +186,8 @@ export function openJournal(options: JournalOptions): JournalOpenResult {
     return { ok: false, reason: 'journal-unwritable' };
   }
   // 8: every refusal from here on closes the file first.
-  const closeQuietly = () => {
-    try {
-      closeSync(fd);
-    } catch {
-      // Nothing more can be done with it; the refusal stands.
-    }
-  };
   const refuse = <R extends JournalOpenReason>(reason: R): { ok: false; reason: R } => {
-    closeQuietly();
+    closeQuietly(fd);
     return { ok: false, reason };
   };
 
@@ -236,14 +238,54 @@ export function openJournal(options: JournalOptions): JournalOpenResult {
   const parsed = parseJournal(text);
   if (!parsed.ok) return refuse('journal-corrupt');
   if (!checkOrder(parsed.entries).ok) return refuse('journal-corrupt');
-  const left = unfinishedOf(parsed.entries);
+  return { ok: true, fd, entries: [...parsed.entries], size: total };
+}
+
+/** One write of the whole line, then fsync. False on any error or short write; there is no second try. */
+function writeWhole(fd: number, line: Uint8Array): boolean {
+  try {
+    if (writeSync(fd, line) !== line.length) return false;
+    fsyncSync(fd);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Runs every check in order; the first that fails gives its reason, and no handle is returned. */
+export function openJournal(options: JournalOptions): JournalOpenResult {
+  // Each option is read once, so a value cannot change between its check and its use.
+  let dir: unknown;
+  let repoRoot: unknown;
+  let run: unknown;
+  let maxGiven: unknown;
+  try {
+    ({ dir, repoRoot, run, maxBytes: maxGiven } = options);
+  } catch {
+    return { ok: false, reason: 'journal-dir-invalid' };
+  }
+
+  // 1 to 3: the folder's text, before anything on disk is looked at.
+  const text = textProblem(dir, repoRoot);
+  if (text !== null) return { ok: false, reason: text };
+
+  // The run id must pass the line rules; a refused line of this run is built and thrown away.
+  const probe = buildLine({ run, att: 0, seq: 0, t: 0, ev: 'refused', reason: 'run-check' });
+  if (!probe.ok) return { ok: false, reason: 'value-not-allowed' };
+  const runId = run as string;
+  const maxBytes = capOf(maxGiven);
+  if (maxBytes === null) return { ok: false, reason: 'journal-dir-invalid' };
+
+  const checked = openChecked(dir as string, maxBytes);
+  if (!checked.ok) return checked;
+  const { fd, entries } = checked;
+  const left = unfinishedOf(entries);
   if (left.length > 0) {
-    closeQuietly();
+    closeQuietly(fd);
     return { ok: false, reason: 'journal-unfinished-entry', unfinished: left };
   }
 
-  const entries: JournalEntry[] = [...parsed.entries];
-  let size = total;
+  let size = checked.size;
   // After checkOrder, this run's seq values are 0, 1, 2 and so on, so the next one is their count.
   let seq = entries.filter((e) => e.run === runId).length;
   let usable = true;
@@ -252,11 +294,7 @@ export function openJournal(options: JournalOptions): JournalOpenResult {
     usable = false;
     if (!fdOpen) return;
     fdOpen = false;
-    try {
-      closeSync(fd);
-    } catch {
-      // Already unusable; nothing more to do.
-    }
+    closeQuietly(fd);
   };
   const writeFailed = () => {
     shut();
@@ -282,14 +320,8 @@ export function openJournal(options: JournalOptions): JournalOpenResult {
     if (!checkOrder([...entries, next]).ok) return { ok: false, reason: 'order-invalid' };
     const line = new TextEncoder().encode(built.line);
     if (size + line.length > maxBytes) return { ok: false, reason: 'journal-full' };
-    // One write of the whole line, then fsync. Any error or short write leaves the handle unusable,
-    // with no second try.
-    try {
-      if (writeSync(fd, line) !== line.length) return writeFailed();
-      fsyncSync(fd);
-    } catch {
-      return writeFailed();
-    }
+    // Any error or short write leaves the handle unusable, with no second try.
+    if (!writeWhole(fd, line)) return writeFailed();
     entries.push(next);
     size += line.length;
     seq += 1;
@@ -302,4 +334,169 @@ export function openJournal(options: JournalOptions): JournalOpenResult {
     close: shut,
   });
   return { ok: true, journal };
+}
+
+export type AcknowledgeTerms = { network: string; asset: string; payTo: string; value: string; validBefore: string };
+export type AcknowledgeDetails = {
+  run: string;
+  att: number;
+  last: JournalEvent;
+  fp: string;
+  route: string;
+  terms: AcknowledgeTerms;
+};
+export type AcknowledgeReason =
+  | Exclude<JournalOpenReason, 'value-not-allowed'>
+  | 'journal-nothing-unfinished'
+  | 'journal-several-unfinished'
+  | 'confirmation-invalid'
+  | 'confirmation-mismatch'
+  | JournalAppendReason;
+export type AcknowledgeResult =
+  | {
+      ok: true;
+      run: string;
+      att: number;
+      fp: string;
+      last: JournalEvent;
+      wrote: 'outcome' | 'refused';
+      route: string;
+      terms: AcknowledgeTerms;
+      /** True only when the attempt reached send-begin: the paid request may have left. */
+      countAsSpent: boolean;
+      /** The value when countAsSpent, else '0'. */
+      spent: string;
+    }
+  | {
+      ok: false;
+      reason: 'confirmation-required';
+      unfinished: AcknowledgeDetails;
+      note: string;
+      /** Only when the attempt reached send-begin: the payment could still settle until then. */
+      validBefore?: string;
+    }
+  | { ok: false; reason: AcknowledgeReason };
+
+export interface AcknowledgeOptions {
+  dir: unknown;
+  repoRoot: unknown;
+  maxBytes?: unknown;
+  /** Left out to see what is unfinished; given to close it. */
+  confirm?: unknown;
+  /** Whole seconds, for the closing line's t. */
+  clock: unknown;
+}
+
+/** A frozen refusal with its reason code only. */
+const no = (reason: AcknowledgeReason): AcknowledgeResult => Object.freeze({ ok: false, reason });
+
+const NO_RUN_ACTIVE_NOTE =
+  'Before you confirm, make sure no run is using this journal: a run still going could send after this.';
+
+/**
+ * Closes the one attempt that has no closing line, for a person who has looked at it. Without
+ * confirm it writes nothing and gives the attempt's details. With confirm { run, att, fp,
+ * noRunActive: true } naming that attempt, it writes one line: an outcome of could-not-verify after
+ * send-begin, or a refused line after intent or signed, both with reason acknowledged. The file is
+ * closed before it returns, on every path.
+ */
+export function acknowledgeUnfinished(options: AcknowledgeOptions): AcknowledgeResult {
+  let dir: unknown;
+  let repoRoot: unknown;
+  let maxGiven: unknown;
+  let confirm: unknown;
+  let clock: unknown;
+  try {
+    ({ dir, repoRoot, maxBytes: maxGiven, confirm, clock } = options);
+  } catch {
+    return no('journal-dir-invalid');
+  }
+  const text = textProblem(dir, repoRoot);
+  if (text !== null) return no(text);
+  const maxBytes = capOf(maxGiven);
+  if (maxBytes === null || typeof clock !== 'function') return no('journal-dir-invalid');
+
+  const checked = openChecked(dir as string, maxBytes);
+  if (!checked.ok) return no(checked.reason);
+  const { fd, entries, size } = checked;
+  try {
+    const left = unfinishedOf(entries);
+    if (left.length === 0) return no('journal-nothing-unfinished');
+    if (left.length > 1) return no('journal-several-unfinished');
+    const u = left[0] as UnfinishedAttempt;
+    // Every unfinished attempt begins with its intent line, which holds the fp, route and terms.
+    const intent = entries.find((e) => e.run === u.run && e.att === u.att && e.ev === 'intent');
+    if (intent === undefined) return no('journal-corrupt');
+    const details: AcknowledgeDetails = {
+      run: u.run,
+      att: u.att,
+      last: u.last,
+      fp: String(intent.fp),
+      route: String(intent.route),
+      terms: {
+        network: String(intent.network),
+        asset: String(intent.asset),
+        payTo: String(intent.payTo),
+        value: String(intent.value),
+        validBefore: String(intent.validBefore),
+      },
+    };
+    const sendBegun = u.last === 'send-begin';
+    if (confirm === undefined) {
+      return Object.freeze({
+        ok: false as const,
+        reason: 'confirmation-required' as const,
+        unfinished: Object.freeze({ ...details, terms: Object.freeze({ ...details.terms }) }),
+        note: NO_RUN_ACTIVE_NOTE,
+        ...(sendBegun ? { validBefore: details.terms.validBefore } : {}),
+      });
+    }
+    // The confirmation's shape first, then whether it names this attempt.
+    if (typeof confirm !== 'object' || confirm === null || Array.isArray(confirm)) {
+      return no('confirmation-invalid');
+    }
+    const c = confirm as Record<string, unknown>;
+    const { run: cRun, att: cAtt, fp: cFp, noRunActive } = c;
+    if (noRunActive !== true || typeof cRun !== 'string' || typeof cAtt !== 'number' || typeof cFp !== 'string') {
+      return no('confirmation-invalid');
+    }
+    if (cRun !== details.run || cAtt !== details.att || cFp !== details.fp) {
+      return no('confirmation-mismatch');
+    }
+
+    let t: unknown;
+    try {
+      t = (clock as () => unknown)();
+    } catch {
+      t = -1;
+    }
+    // The attempt's own run; its seq values are 0, 1, 2 and so on, so the next one is their count.
+    const seq = entries.filter((e) => e.run === u.run).length;
+    const base = { v: JOURNAL_VERSION, run: u.run, att: u.att, seq, t };
+    const entry = sendBegun
+      ? { ...base, ev: 'outcome', fp: details.fp, result: 'could-not-verify', reason: 'acknowledged' }
+      : { ...base, ev: 'refused', reason: 'acknowledged', route: details.route };
+    const built = buildLine(entry);
+    if (!built.ok) return no(formatReason(built.reason));
+    if (!checkOrder([...entries, JSON.parse(built.line) as JournalEntry]).ok) {
+      return no('order-invalid');
+    }
+    const line = new TextEncoder().encode(built.line);
+    if (size + line.length > maxBytes) return no('journal-full');
+    if (!writeWhole(fd, line)) return no('journal-write-failed');
+    return Object.freeze({
+      ok: true as const,
+      run: details.run,
+      att: details.att,
+      fp: details.fp,
+      last: details.last,
+      wrote: sendBegun ? ('outcome' as const) : ('refused' as const),
+      route: details.route,
+      terms: Object.freeze({ ...details.terms }),
+      countAsSpent: sendBegun,
+      spent: sendBegun ? details.terms.value : '0',
+    });
+  } finally {
+    closeQuietly(fd);
+  }
 }

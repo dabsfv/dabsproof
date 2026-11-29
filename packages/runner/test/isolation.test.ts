@@ -716,6 +716,7 @@ describe('isolation', () => {
       'buyer.key',
       'relayer.key',
       'openJournal',
+      'acknowledgeUnfinished',
     ]) {
       expect(source.includes(banned), banned).toBe(false);
     }
@@ -746,5 +747,24 @@ describe('isolation', () => {
       return NAME.test(t) || t.includes('payOnce') || t.includes('PayResult');
     });
     expect(named).toEqual([]);
+  });
+  it('acknowledgeUnfinished is named only in journal.ts among the runner sources, and nowhere outside the runner', () => {
+    // A whole-word match, so that a longer name which merely contains acknowledgeUnfinished is not counted as naming it.
+    const NAME = /(?<![A-Za-z0-9_$])acknowledgeUnfinished(?![A-Za-z0-9_$])/;
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const srcFiles = readdirSync(own, { recursive: true })
+      .map((f) => join(own, String(f)))
+      .filter((f) => statSync(f).isFile());
+    expect(srcFiles.filter((f) => NAME.test(readFileSync(f, 'utf8'))).map((f) => basename(f))).toEqual(['journal.ts']);
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    expect(outside.length > 0).toBe(true);
+    expect(outside.filter((f) => NAME.test(readFileSync(join(root, f), 'utf8')))).toEqual([]);
   });
 });
