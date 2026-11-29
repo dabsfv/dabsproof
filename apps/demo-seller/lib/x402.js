@@ -1,4 +1,5 @@
-// The x402 version 2 "payment required" response for one mapping entry. Pure: no imports, no
+// The x402 version 2 "payment required" response for one mapping entry, and the settlement receipt
+// (PAYMENT-RESPONSE) for a payment the paid route has already seen settled. Pure: no imports, no
 // Node built-ins, no environment, no logging. It does not verify or settle a payment, calls no
 // facilitator, and never reads or echoes a payment header.
 //
@@ -25,6 +26,25 @@ const PRINTABLE_ASCII = /^[\x20-\x7e]*$/;
 /** Base64 of plain printable ASCII text, or null for anything else (btoa takes single-byte text only). */
 export function toBase64Ascii(text) {
   return typeof text === 'string' && PRINTABLE_ASCII.test(text) ? btoa(text) : null;
+}
+
+/** A receipt value: 1 to 256 printable ASCII characters with no space (our choice). */
+const RECEIPT_TEXT = /^[\x21-\x7e]{1,256}$/;
+
+/**
+ * The PAYMENT-RESPONSE value for a settled payment: base64 of ASCII JSON { success: true,
+ * transaction, network, payer }, holding only the values the facilitator returned. A value that is
+ * missing, not text, or not RECEIPT_TEXT is left out: nothing is made up. The caller sends it only
+ * after verify and settle both succeeded. Returns null if settled is not an object.
+ */
+export function paymentResponse(settled) {
+  if (!settled || typeof settled !== 'object' || Array.isArray(settled)) return null;
+  const receipt = { success: true };
+  for (const key of ['transaction', 'network', 'payer']) {
+    const v = settled[key];
+    if (typeof v === 'string' && RECEIPT_TEXT.test(v)) receipt[key] = v;
+  }
+  return toBase64Ascii(JSON.stringify(receipt));
 }
 
 /**

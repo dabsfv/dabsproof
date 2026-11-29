@@ -5,9 +5,10 @@ import { readFileSync } from 'node:fs';
 import { decodePaymentRequiredHeader, encodePaymentRequiredHeader } from '@x402/core/http';
 import { parsePaymentRequired, validatePaymentRequired } from '@x402/core/schemas';
 import { describe, expect, it } from 'vitest';
+import { createRunContext, inspectPaymentResponse } from '../../../packages/core/src/index.ts';
 import { ALLOWED_NETWORKS, BASE_SEPOLIA } from '../../../packages/evm/src/index.ts';
 import { expectedAt, shows, TEST_XPRV, TEST_XPUB } from '../e2e/helpers.mjs';
-import { MAX_TIMEOUT_SECONDS, paymentRequired, toBase64Ascii } from '../lib/x402.js';
+import { MAX_TIMEOUT_SECONDS, paymentRequired, paymentResponse, toBase64Ascii } from '../lib/x402.js';
 
 const MAPPING = JSON.parse(readFileSync(new URL('../payto-map.json', import.meta.url), 'utf8'));
 const entryFor = (route, tier) => MAPPING.routes.find((r) => r.route === route && r.tier === tier);
@@ -125,5 +126,44 @@ describe('U5 refusals carry codes only', () => {
     expect(
       paymentRequired({ entry: { ...alpha, asset: USDC.toLowerCase() }, payTo: expectedAt(0), url: URL_ALPHA }).ok,
     ).toBe(true);
+  });
+});
+
+describe('U6 the settlement receipt (PAYMENT-RESPONSE)', () => {
+  // A fake transaction hash of 32 bytes of 0xab and a made-up payer, both built at run time.
+  const TX_HASH = `0x${'ab'.repeat(32)}`;
+  const PAYER = `0x${'3'.repeat(40)}`;
+  const decode = (v) => JSON.parse(atob(v));
+
+  it("is standard base64 of ASCII JSON with success true and the facilitator's own values", () => {
+    const v = paymentResponse({ transaction: TX_HASH, network: BASE_SEPOLIA, payer: PAYER });
+    expect(typeof v).toBe('string');
+    expect(/^[A-Za-z0-9+/]+={0,2}$/.test(v) && v.length % 4 === 0).toBe(true);
+    expect(decode(v)).toEqual({ success: true, transaction: TX_HASH, network: BASE_SEPOLIA, payer: PAYER });
+    expect(Object.keys(decode(v))).toEqual(['success', 'transaction', 'network', 'payer']);
+  });
+
+  it("core's decoder reads it as decoded true and success true, keeping the transaction hash", () => {
+    const v = paymentResponse({ transaction: TX_HASH, network: BASE_SEPOLIA, payer: PAYER });
+    const o = inspectPaymentResponse(createRunContext(), 'PAYMENT-RESPONSE', v);
+    expect([o.decoded, o.success, o.network, o.transactionHash]).toEqual([true, true, BASE_SEPOLIA, TX_HASH]);
+    expect(JSON.stringify(o).includes(PAYER)).toBe(false);
+  });
+
+  it('a value the facilitator did not return, or one that is not plain text, is left out: no transaction is made up', () => {
+    expect(decode(paymentResponse({ network: BASE_SEPOLIA }))).toEqual({ success: true, network: BASE_SEPOLIA });
+    expect(decode(paymentResponse({}))).toEqual({ success: true });
+    for (const bad of [7, null, '', 'has space', 'café', 'x'.repeat(257)]) {
+      expect(decode(paymentResponse({ transaction: bad, network: BASE_SEPOLIA }))).toEqual({
+        success: true,
+        network: BASE_SEPOLIA,
+      });
+    }
+    const o = inspectPaymentResponse(createRunContext(), 'PAYMENT-RESPONSE', paymentResponse({}));
+    expect([o.decoded, o.success, 'transactionHash' in o]).toEqual([true, true, false]);
+  });
+
+  it('nothing that is not an object gives a receipt', () => {
+    for (const v of [undefined, null, 'tx', 7, [TX_HASH]]) expect(paymentResponse(v)).toBeNull();
   });
 });

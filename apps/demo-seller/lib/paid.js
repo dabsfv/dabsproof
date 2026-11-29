@@ -3,7 +3,8 @@
 // The facilitator must be on the literal 127.0.0.1 (lib/origin.js's rule); its request shapes copy
 // what the installed @x402/core 2.31.0 client sends to /verify and /settle. A settle timeout is
 // indeterminate by that client's own comment; treating it as unpaid is a demo choice. The payment
-// header and its decoded payload are never logged, stored or returned: only a short reason code.
+// header and its decoded payload are never logged, stored or returned: only a short reason code and,
+// when paid, the transaction, network and payer the facilitator's settle reply gave (for the receipt).
 import { configuredOrigin } from './origin.js';
 
 const MAX_HEADER = 8 * 1024;
@@ -80,8 +81,10 @@ async function post(fetchImpl, url, body, timeoutMs, failedReason) {
 /**
  * Decides whether a request carrying this payment header counts as paid. requirement is the route's
  * one accepts entry. Paid only if verify answers 200 with isValid true and then settle answers 200
- * with success true and a text transaction. Every other outcome is unpaid, with a reason code; the
- * caller answers unpaid with its 402. Never throws.
+ * with success true and a text transaction. Paid returns { paid: true, reason: 'paid', settled }, where
+ * settled holds the settle reply's transaction, and its network and payer only if they are text; no
+ * other part of the reply is kept. Every other outcome is unpaid, with a reason code and no settled;
+ * the caller answers unpaid with its 402. Never throws.
  */
 export async function decidePaid({ headerValue, requirement, facilitatorOrigin, fetch: fetchImpl, timeoutMs }) {
   const decoded = decodeHeader(headerValue);
@@ -102,5 +105,8 @@ export async function decidePaid({ headerValue, requirement, facilitatorOrigin, 
   if (!settle.json) return unpaid(settle.reason);
   if (settle.json.success !== true) return unpaid('settle-not-success');
   if (typeof settle.json.transaction !== 'string') return unpaid('reply-bad-shape');
-  return { paid: true, reason: 'paid' };
+  const settled = { transaction: settle.json.transaction };
+  if (typeof settle.json.network === 'string') settled.network = settle.json.network;
+  if (typeof settle.json.payer === 'string') settled.payer = settle.json.payer;
+  return { paid: true, reason: 'paid', settled };
 }

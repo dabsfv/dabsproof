@@ -64,7 +64,11 @@ describe('decidePaid (a test-only fake paid path)', () => {
   it('a valid verify and a valid settle mean paid, with the expected requests', async () => {
     const f = valid();
     const payload = fakePayload();
-    expect(await run(headerOf(payload), f.fn)).toEqual({ paid: true, reason: 'paid' });
+    expect(await run(headerOf(payload), f.fn)).toEqual({
+      paid: true,
+      reason: 'paid',
+      settled: { transaction: 'stand-in-test', network: 'eip155:84532' },
+    });
     expect(f.calls.map((c) => c.url)).toEqual([`${ORIGIN}/verify`, `${ORIGIN}/settle`]);
     for (const c of f.calls) {
       expect(c.init.method).toBe('POST');
@@ -75,6 +79,64 @@ describe('decidePaid (a test-only fake paid path)', () => {
         paymentRequirements: requirement,
       });
     }
+  });
+  it("paid carries only the settle reply's transaction, network and payer, each only if it is text", async () => {
+    const payer = `0x${'3'.repeat(40)}`;
+    const f = fakeFetch(
+      () => json({ isValid: true, payer }),
+      () =>
+        json({ success: true, transaction: 'stand-in-tx', network: 'eip155:84532', payer, amount: '1000', extra: 'x' }),
+    );
+    expect(await run(headerOf(fakePayload()), f.fn)).toEqual({
+      paid: true,
+      reason: 'paid',
+      settled: { transaction: 'stand-in-tx', network: 'eip155:84532', payer },
+    });
+    const g = fakeFetch(
+      () => json({ isValid: true }),
+      () => json({ success: true, transaction: 'stand-in-tx', network: 7, payer: null }),
+    );
+    expect(await run(headerOf(fakePayload()), g.fn)).toEqual({
+      paid: true,
+      reason: 'paid',
+      settled: { transaction: 'stand-in-tx' },
+    });
+  });
+  it('a verify failure, a settle failure and a missing header give no settled values', async () => {
+    const results = [
+      await run(undefined, valid().fn),
+      await run(
+        headerOf(fakePayload()),
+        fakeFetch(
+          () => json({ isValid: false }),
+          () => json({ success: true, transaction: 'x' }),
+        ).fn,
+      ),
+      await run(
+        headerOf(fakePayload()),
+        fakeFetch(
+          () => json({ isValid: true }),
+          () => json({ success: false, transaction: 'x' }),
+        ).fn,
+      ),
+      await run(
+        headerOf(fakePayload()),
+        fakeFetch(
+          () => json({ isValid: true }),
+          () => json({ error: 'x' }, 500),
+        ).fn,
+      ),
+      // success true with no transaction stays unpaid (reply-bad-shape), so no receipt can follow.
+      await run(
+        headerOf(fakePayload()),
+        fakeFetch(
+          () => json({ isValid: true }),
+          () => json({ success: true }),
+        ).fn,
+      ),
+    ];
+    expect(results.map((r) => r.paid)).toEqual([false, false, false, false, false]);
+    for (const r of results) expect('settled' in r).toBe(false);
   });
   it('isValid false gives verify-not-valid and settle is never called', async () => {
     const f = fakeFetch(

@@ -286,6 +286,9 @@ describe('T4, T13, T14 and T15 good start-up (one server start for all four)', (
     expect(shows(all, TEST_XPRV)).toBe(false);
     expect(/(?<![0-9a-fA-F])[0-9a-fA-F]{64}(?![0-9a-fA-F])/.test(all)).toBe(false);
     expectPlain(withPayment, 503, { refused: 'facilitator-not-given' });
+    // No settlement receipt on the 402 or the 503.
+    expect(plainReply.headers['payment-response']).toBeUndefined();
+    expect(withPayment.headers['payment-response']).toBeUndefined();
   });
 });
 
