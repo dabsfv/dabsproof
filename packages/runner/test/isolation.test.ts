@@ -640,4 +640,52 @@ describe('isolation', () => {
     });
     expect(named).toEqual([]);
   });
+  it('payment-header.ts imports nothing, has no output, and only pay.ts and the tests may import it', () => {
+    const source = readFileSync(new URL('../src/payment-header.ts', import.meta.url), 'utf8');
+    expect(/^\s*import\s/m.test(source)).toBe(false);
+    expect(/\bimport\s*\(|\brequire\s*\(/.test(source)).toBe(false);
+    for (const banned of [
+      'node:',
+      'console',
+      'process.stdout',
+      'process.stderr',
+      'process.env',
+      'Date.now',
+      'Math.random',
+      'Buffer',
+    ]) {
+      expect(source.includes(banned), banned).toBe(false);
+    }
+    expect(/\bfetch\s*\(/.test(source)).toBe(false);
+    // The module named as a whole word, so that codes such as payment-header-not-allowed are not counted.
+    const NAME = /(?:^|[^A-Za-z0-9_-])payment-header(?:\.(?:ts|js))?(?![A-Za-z0-9_-])/;
+    // In the runner's source, only pay.ts (not written yet) may name it, as well as the file itself.
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const srcFiles = readdirSync(own, { recursive: true })
+      .map((f) => join(own, String(f)))
+      .filter((f) => statSync(f).isFile());
+    const naming = srcFiles
+      .filter((f) => basename(f) !== 'payment-header.ts' && NAME.test(readFileSync(f, 'utf8')))
+      .map((f) => basename(f));
+    expect(
+      naming.every((n) => n === 'pay.ts'),
+      naming.join(','),
+    ).toBe(true);
+    // Nothing outside the runner names it (tracked and new files, ignored left out).
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    expect(outside.length > 0).toBe(true);
+    const NAMES = ['buildPaymentHeader', 'PaymentHeaderReason', 'PAYMENT_HEADER_NAME'];
+    const named = outside.filter((f) => {
+      const t = readFileSync(join(root, f), 'utf8');
+      return NAME.test(t) || NAMES.some((n) => t.includes(n));
+    });
+    expect(named).toEqual([]);
+  });
 });
