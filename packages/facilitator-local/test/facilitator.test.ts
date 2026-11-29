@@ -94,7 +94,7 @@ async function signatureOk(args: readonly unknown[]): Promise<boolean> {
 }
 
 /** Starts the fake chain; relayer is the only sender it accepts. */
-async function startChain(relayer: string, chainId = 84532): Promise<Chain> {
+async function startFakeChain(relayer: string, chainId = 84532): Promise<Chain> {
   const receipts = new Map<string, Record<string, unknown>>();
   const c: Chain = {
     origin: '',
@@ -417,7 +417,7 @@ const portRefuses = (port: number) =>
   });
 
 async function setup(chainId = 84532) {
-  const chain = await startChain(RELAYER, chainId);
+  const chain = await startFakeChain(RELAYER, chainId);
   const f = await startLocalFacilitator({ host: '127.0.0.1', chainOrigin: chain.origin, relayer: RELAYER });
   if (f.ok) closers.push(f.close);
   return { chain, f };
@@ -427,7 +427,7 @@ describe('local facilitator: starting', () => {
   it('refuses a chain whose id is not 84532, and bad options, before listening', async () => {
     const { f } = await setup(1);
     expect(f).toEqual({ ok: false, code: 'chain-not-base-sepolia' });
-    const chain = await startChain(RELAYER);
+    const chain = await startFakeChain(RELAYER);
     expect(await startLocalFacilitator({ host: 'localhost', chainOrigin: chain.origin, relayer: RELAYER })).toEqual({
       ok: false,
       code: 'host-not-loopback-literal',
