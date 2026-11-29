@@ -1,0 +1,321 @@
+// One paid request to a checked local target, at most once, with every step journalled first. The
+// order: one unpaid GET; the seller's PAYMENT-REQUIRED terms; the cheapest entry the policy allows;
+// a slot on the run's shared budget and on its paid budget; the fingerprint; the intent line; the
+// signature; the signed line; the header; the send-begin line; one paid GET on a budget of its own;
+// the outcome line. No step is retried. Nothing is sent while a journal line before it is missing:
+// a refusal before send-begin writes a refused line, and once send-begin is written only an outcome
+// can close the attempt. Paid means a 2xx reply with a settlement receipt that says success; a 402
+// is payment-refused; anything else after the paid request left is could-not-verify, and its value
+// counts as spent. Raw replies go through core's recordRequest and are then dropped. No result holds
+// the signature, the nonce, the header text, a raw body or raw headers. Nothing in the runner uses
+// this file yet.
+import { type RequestRecord, RunContext, recordRequest } from '@dabsproof/core';
+import { authorise } from './authorise.js';
+import { RequestBudget } from './budget.js';
+import type { JournalHandle } from './journal.js';
+import { buildPaymentHeader } from './payment-header.js';
+import { sendLocal } from './send.js';
+import { planFingerprint, signPlan } from './signer.js';
+import { checkTarget } from './target.js';
+import { parseRequiredHeader } from './terms.js';
+
+export type PayOutcome = 'paid' | 'payment-refused' | 'send-failed' | 'could-not-verify';
+export type PayStage =
+  | 'input'
+  | 'unpaid'
+  | 'terms'
+  | 'choice'
+  | 'budget'
+  | 'fingerprint'
+  | 'intent'
+  | 'sign'
+  | 'signed'
+  | 'header'
+  | 'send-begin'
+  | 'send';
+
+export interface PayInput {
+  target: unknown;
+  /** The manifest route: the budget key and the journal's route. */
+  route: unknown;
+  /** The path asked for, sent on both requests and compared with the seller's resource path. */
+  path: unknown;
+  /** Plain request headers such as x-demo-tier, sent on both requests. Never a payment header. */
+  headers?: unknown;
+  /** The buyer's address, for the policy check; the signer checks it against the key. */
+  payer: unknown;
+  policy: unknown;
+  home: unknown;
+  journal: JournalHandle;
+  /** This run's attempt number for the journal; the caller gives each attempt its own. */
+  att: unknown;
+  clock: () => number;
+  random: (n: number) => Uint8Array;
+  budget: RequestBudget;
+  /** The run's paid budget: at most one paid request per route. */
+  paidBudget: RequestBudget;
+  ctx: RunContext;
+}
+
+export type PayTerms = { network: string; asset: string; payTo: string; value: string; validBefore: string };
+export type PayResult =
+  | {
+      ok: true;
+      att: number;
+      route: string;
+      fp: string;
+      outcome: PayOutcome;
+      status: number | null;
+      reason: string | null;
+      terms: PayTerms;
+      /** The value for paid, payment-refused and could-not-verify; '0' only for send-failed. */
+      spent: string;
+      unpaidRecord: RequestRecord;
+      paidRecord: RequestRecord | null;
+      journaled: boolean;
+    }
+  | {
+      ok: false;
+      stage: PayStage;
+      reason: string;
+      policyReason?: string;
+      unpaidRecord: RequestRecord | null;
+      /** '0', unless the code failed after send-begin: then the value, as could-not-verify. */
+      spent: string;
+      journaled: boolean;
+    };
+
+const PAYMENT_HEADERS = ['payment-signature', 'x-payment', 'payment-required'];
+/** sendLocal codes given before anything left the machine. */
+const NOTHING_SENT = ['path-invalid', 'host-header-not-allowed', 'route-request-limit', 'burst-limit'];
+const DECIMAL = /^(?:0|[1-9][0-9]{0,77})$/;
+
+const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+function deepFreeze<T>(v: T): T {
+  if (typeof v === 'object' && v !== null && !Object.isFrozen(v)) {
+    for (const child of Object.values(v)) deepFreeze(child);
+    Object.freeze(v);
+  }
+  return v;
+}
+
+/** Step 0: every input checked before anything is sent; no journal line. */
+function checkInput(input: PayInput) {
+  if (!isPlain(input)) return 'pay-input-invalid' as const;
+  const target = checkTarget((input.target as { origin?: unknown } | null)?.origin, { local: true });
+  const { route, path, headers = {}, payer, home, journal, att, clock, random, budget, paidBudget, ctx } = input;
+  if (!target.ok || typeof route !== 'string' || !route.startsWith('/') || typeof path !== 'string') {
+    return 'pay-input-invalid' as const;
+  }
+  if (!isPlain(headers) || !Object.values(headers).every((v) => typeof v === 'string')) {
+    return 'pay-input-invalid' as const;
+  }
+  if (Object.keys(headers).some((n) => PAYMENT_HEADERS.includes(n.toLowerCase()))) {
+    return 'payment-header-not-allowed' as const;
+  }
+  if (typeof payer !== 'string' || typeof home !== 'string' || typeof journal?.append !== 'function') {
+    return 'pay-input-invalid' as const;
+  }
+  if (typeof att !== 'number' || !Number.isSafeInteger(att) || att < 0) return 'pay-input-invalid' as const;
+  if (typeof clock !== 'function' || typeof random !== 'function') return 'pay-input-invalid' as const;
+  if (!(budget instanceof RequestBudget) || !(paidBudget instanceof RequestBudget)) return 'pay-input-invalid' as const;
+  if (!(ctx instanceof RunContext)) return 'pay-input-invalid' as const;
+  return { ...input, target: target.target, route, path, headers: { ...(headers as Record<string, string>) }, att };
+}
+
+/** Entries by amount, then by the seller's order (so the first of equal prices wins). Non-decimal amounts go last. */
+const byAmount = (a: { amount: bigint | null; i: number }, b: { amount: bigint | null; i: number }): number => {
+  if (a.amount === null || b.amount === null) return a.amount === b.amount ? a.i - b.i : a.amount === null ? 1 : -1;
+  return a.amount < b.amount ? -1 : a.amount > b.amount ? 1 : a.i - b.i;
+};
+
+/** Sends one paid request at most once; never retries and never throws. */
+export async function payOnce(input: PayInput): Promise<PayResult> {
+  const checked = (() => {
+    try {
+      return checkInput(input);
+    } catch {
+      return 'pay-input-invalid' as const;
+    }
+  })();
+  if (typeof checked === 'string') {
+    return deepFreeze({ ok: false, stage: 'input', reason: checked, unpaidRecord: null, spent: '0', journaled: false });
+  }
+  const { target, route, path, headers, payer, policy, home, journal, att, clock, random, budget, paidBudget, ctx } =
+    checked;
+  const url = `${target.origin}${path}`;
+  const fingerprint = (p: string, n: string, v: string) => ctx.fingerprint(p, n, v);
+  const line = (entry: Record<string, unknown>) => {
+    try {
+      return journal.append({ ...entry, att, t: clock() });
+    } catch {
+      return { ok: false as const, reason: 'journal-write-failed' };
+    }
+  };
+  let stage: PayStage = 'unpaid';
+  let unpaidRecord: RequestRecord | null = null;
+  let value = '0';
+  const fail = (reason: string, journaled: boolean, policyReason?: string): PayResult =>
+    deepFreeze({
+      ok: false,
+      stage,
+      reason,
+      ...(policyReason === undefined ? {} : { policyReason }),
+      unpaidRecord,
+      spent: stage === 'send' ? value : '0',
+      journaled,
+    });
+  /** A refusal before send-begin: one refused line, then stop. */
+  const refused = (reason: string, policyReason?: string): PayResult =>
+    fail(reason, line({ ev: 'refused', reason, route }).ok, policyReason);
+
+  try {
+    const unpaid = await sendLocal(target, budget, route, path, headers);
+    if (!unpaid.ok) return refused(unpaid.code);
+    unpaidRecord = recordRequest(ctx, {
+      method: 'GET',
+      url,
+      requestHeaders: headers,
+      status: unpaid.status,
+      responseHeaders: unpaid.headers,
+      body: unpaid.body,
+    });
+    if (unpaid.status !== 402) return refused('unpaid-not-402');
+    stage = 'terms';
+    const raw = unpaid.headers['payment-required'];
+    if (typeof raw !== 'string') return refused('terms-missing');
+    const parsed = parseRequiredHeader(raw, { expectedPath: path.split('?')[0] });
+    if (!parsed.ok) return refused(parsed.reason);
+
+    stage = 'choice';
+    const order = parsed.required.entries
+      .map((e, i) => ({ e, i, amount: DECIMAL.test(e.terms.amount) ? BigInt(e.terms.amount) : null }))
+      .sort(byAmount);
+    let chosen: (typeof order)[number] | undefined;
+    let plan: Extract<ReturnType<typeof authorise>, { ok: true }>['plan'] | undefined;
+    let policyReason: string | undefined;
+    for (const c of order) {
+      const a = authorise({ requirements: c.e.terms, payer, policy, clock, random });
+      if (a.ok) {
+        chosen = c;
+        plan = a.plan;
+        break;
+      }
+      policyReason ??= a.reason;
+    }
+    if (chosen === undefined || plan === undefined) return refused('no-acceptable-entry', policyReason);
+
+    // The slots come before the fingerprint and the intent line, so a full budget costs no key read.
+    stage = 'budget';
+    const shared = budget.begin(route);
+    if (!shared.ok) return refused(shared.code);
+    try {
+      const paidSlot = paidBudget.begin(route);
+      if (!paidSlot.ok) return refused(paidSlot.code);
+      try {
+        stage = 'fingerprint';
+        const fpResult = planFingerprint(plan, fingerprint);
+        if (!fpResult.ok) return refused(fpResult.reason);
+        const fp = fpResult.fp;
+        const terms: PayTerms = {
+          network: plan.network,
+          asset: plan.asset,
+          payTo: plan.to,
+          value: plan.value,
+          validBefore: plan.validBefore,
+        };
+        stage = 'intent';
+        const intent = line({ ev: 'intent', ...terms, route, fp });
+        if (!intent.ok) return fail(intent.reason, false);
+
+        stage = 'sign';
+        const signedPlan = signPlan({ home, plan, fingerprint });
+        if (!signedPlan.ok) return refused(signedPlan.reason);
+        stage = 'signed';
+        const signedLine = line({ ev: 'signed', fp });
+        if (!signedLine.ok) return fail(signedLine.reason, false);
+
+        stage = 'header';
+        const taken = signedPlan.payment.take();
+        if (!('signature' in taken)) return refused(taken.reason);
+        const built = buildPaymentHeader({ taken, accepted: chosen.e.accepted, resource: parsed.required.resource });
+        if (!built.ok) return refused(built.reason);
+        const headerValue = built.header.take();
+        if (typeof headerValue !== 'string') return refused(headerValue.reason);
+
+        stage = 'send-begin';
+        const begin = line({ ev: 'send-begin', fp });
+        if (!begin.ok) return fail(begin.reason, false);
+
+        stage = 'send';
+        value = terms.value;
+        // A budget of its own for this one request; the run's slots above are already held.
+        const once = new RequestBudget({ requestsPerRoute: 1, burst: 1 });
+        const paidHeaders = { ...headers, [built.header.name]: headerValue };
+        const reply = await sendLocal(target, once, route, path, paidHeaders);
+        let outcome: PayOutcome;
+        let status: number | null = null;
+        let reason: string | null = null;
+        let paidRecord: RequestRecord | null = null;
+        if (!reply.ok) {
+          outcome = NOTHING_SENT.includes(reply.code) ? 'send-failed' : 'could-not-verify';
+          reason = reply.code;
+        } else {
+          status = reply.status;
+          try {
+            paidRecord = recordRequest(ctx, {
+              method: 'GET',
+              url,
+              requestHeaders: paidHeaders,
+              status,
+              responseHeaders: reply.headers,
+              body: reply.body,
+            });
+          } catch {
+            // The paid request has left: the attempt still closes, with nothing read from the reply.
+            paidRecord = null;
+          }
+          const ok2xx = status >= 200 && status < 300;
+          if (status === 402) outcome = 'payment-refused';
+          else if (paidRecord === null) {
+            outcome = 'could-not-verify';
+            reason = 'record-failed';
+          } else if (ok2xx && paidRecord.settlement?.decoded === true && paidRecord.settlement.success === true) {
+            outcome = 'paid';
+          } else {
+            outcome = 'could-not-verify';
+            reason = ok2xx ? 'no-settlement-receipt' : 'unexpected-status';
+          }
+        }
+        const closing = line({
+          ev: 'outcome',
+          fp,
+          result: outcome,
+          ...(status === null ? {} : { status }),
+          ...(reason === null ? {} : { reason }),
+        });
+        return deepFreeze({
+          ok: true,
+          att,
+          route,
+          fp,
+          outcome,
+          status,
+          reason,
+          terms,
+          spent: outcome === 'send-failed' ? '0' : terms.value,
+          unpaidRecord,
+          paidRecord,
+          journaled: closing.ok,
+        });
+      } finally {
+        paidSlot.release();
+      }
+    } finally {
+      shared.release();
+    }
+  } catch {
+    // Not expected: every step above returns a code. After send-begin it counts as could-not-verify.
+    return fail('pay-failed', false);
+  }
+}

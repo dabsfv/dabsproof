@@ -659,7 +659,7 @@ describe('isolation', () => {
     expect(/\bfetch\s*\(/.test(source)).toBe(false);
     // The module named as a whole word, so that codes such as payment-header-not-allowed are not counted.
     const NAME = /(?:^|[^A-Za-z0-9_-])payment-header(?:\.(?:ts|js))?(?![A-Za-z0-9_-])/;
-    // In the runner's source, only pay.ts (not written yet) may name it, as well as the file itself.
+    // In the runner's source, only pay.ts may name it, as well as the file itself.
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
@@ -685,6 +685,65 @@ describe('isolation', () => {
     const named = outside.filter((f) => {
       const t = readFileSync(join(root, f), 'utf8');
       return NAME.test(t) || NAMES.some((n) => t.includes(n));
+    });
+    expect(named).toEqual([]);
+  });
+  it('pay.ts sends only through sendLocal, imports only the allowed modules, touches no key or file, and only the tests import it', () => {
+    const source = readFileSync(new URL('../src/pay.ts', import.meta.url), 'utf8');
+    const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
+    expect(specifiers.sort()).toEqual([
+      './authorise.js',
+      './budget.js',
+      './journal.js',
+      './payment-header.js',
+      './send.js',
+      './signer.js',
+      './target.js',
+      './terms.js',
+      '@dabsproof/core',
+    ]);
+    expect(/\bimport\s*\(|\brequire\s*\(/.test(source)).toBe(false);
+    // journal.ts is imported for its type only: the journal handle comes from the caller.
+    expect(source.includes("import type { JournalHandle } from './journal.js';")).toBe(true);
+    for (const banned of [
+      'node:',
+      'console',
+      'process.',
+      'Date.now',
+      'Math.random',
+      'readPlanForSigning',
+      '@noble',
+      'buyer.key',
+      'relayer.key',
+      'openJournal',
+    ]) {
+      expect(source.includes(banned), banned).toBe(false);
+    }
+    expect(/\bfetch\s*\(/.test(source)).toBe(false);
+    // The file named as a whole word, so that names such as payment-header.ts are not counted.
+    const NAME = /(?:^|[^A-Za-z0-9_-])pay\.(?:ts|js)(?![A-Za-z0-9])/;
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const srcFiles = readdirSync(own, { recursive: true })
+      .map((f) => join(own, String(f)))
+      .filter((f) => statSync(f).isFile() && basename(f) !== 'pay.ts');
+    const importing = srcFiles.filter((f) => {
+      const t = readFileSync(f, 'utf8');
+      return NAME.test(t) || t.includes('payOnce');
+    });
+    expect(importing.map((f) => basename(f))).toEqual([]);
+    // Nothing outside the runner names it (tracked and new files, ignored left out).
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    expect(outside.length > 0).toBe(true);
+    const named = outside.filter((f) => {
+      const t = readFileSync(join(root, f), 'utf8');
+      return NAME.test(t) || t.includes('payOnce') || t.includes('PayResult');
     });
     expect(named).toEqual([]);
   });
