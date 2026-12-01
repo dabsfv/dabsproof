@@ -1,8 +1,11 @@
 // A test-only fake paid path: it approves whatever the configured facilitator approves. It says
 // nothing about real facilitators, buyers or settlement, and it is not a model for a real seller.
 // The facilitator must be on the literal 127.0.0.1 (lib/origin.js's rule); its request shapes copy
-// what the installed @x402/core 2.31.0 client sends to /verify and /settle. A settle timeout is
-// indeterminate by that client's own comment; treating it as unpaid is a demo choice. The payment
+// what the installed @x402/core 2.31.0 client sends to /verify and /settle. Verify and settle each
+// have their own deadline: verify 1000 ms by default, settle 8000 ms. Settle is longer because the
+// facilitator can wait about 5 seconds for the transaction to be confirmed, and giving up before then
+// would show a payment that is still settling as unpaid. A settle timeout is indeterminate by that
+// client's own comment; treating it as unpaid is a demo choice. The payment
 // header and its decoded payload are never logged, stored or returned: only a short reason code and,
 // when paid, the transaction, network and payer the facilitator's settle reply gave (for the receipt).
 import { configuredOrigin } from './origin.js';
@@ -11,6 +14,8 @@ const MAX_HEADER = 8 * 1024;
 const MAX_REPLY = 64 * 1024;
 const DEFAULT_TIMEOUT_MS = 1000;
 const MAX_TIMEOUT_MS = 2000;
+const DEFAULT_SETTLE_TIMEOUT_MS = 8000;
+const MAX_SETTLE_TIMEOUT_MS = 10_000;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -56,6 +61,17 @@ async function readJson(res) {
   }
 }
 
+/** A positive whole number of milliseconds, cut down to the cap; anything else gives the default. */
+const capped = (value, fallback, cap) => (Number.isInteger(value) && value > 0 ? Math.min(value, cap) : fallback);
+
+/** The verify and settle deadlines decidePaid uses, from its timeoutMs and settleTimeoutMs options. */
+export function deadlinesOf({ timeoutMs, settleTimeoutMs } = {}) {
+  return {
+    verifyMs: capped(timeoutMs, DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS),
+    settleMs: capped(settleTimeoutMs, DEFAULT_SETTLE_TIMEOUT_MS, MAX_SETTLE_TIMEOUT_MS),
+  };
+}
+
 /** One POST with its own deadline. Returns { status, json } or { reason } on a thrown error or timeout. */
 async function post(fetchImpl, url, body, timeoutMs, failedReason) {
   const signal = AbortSignal.timeout(timeoutMs);
@@ -86,22 +102,28 @@ async function post(fetchImpl, url, body, timeoutMs, failedReason) {
  * other part of the reply is kept. Every other outcome is unpaid, with a reason code and no settled;
  * the caller answers unpaid with its 402. Never throws.
  */
-export async function decidePaid({ headerValue, requirement, facilitatorOrigin, fetch: fetchImpl, timeoutMs }) {
+export async function decidePaid({
+  headerValue,
+  requirement,
+  facilitatorOrigin,
+  fetch: fetchImpl,
+  timeoutMs,
+  settleTimeoutMs,
+}) {
   const decoded = decodeHeader(headerValue);
   if (!decoded.payload) return unpaid(decoded.reason);
   const origin = configuredOrigin(facilitatorOrigin);
   // The caller passes fetch in; without one nothing is sent, so a test can never reach the network.
   if (!origin.ok || typeof fetchImpl !== 'function') return unpaid('facilitator-missing');
   const send = fetchImpl;
-  const deadline =
-    Number.isInteger(timeoutMs) && timeoutMs > 0 ? Math.min(timeoutMs, MAX_TIMEOUT_MS) : DEFAULT_TIMEOUT_MS;
+  const { verifyMs, settleMs } = deadlinesOf({ timeoutMs, settleTimeoutMs });
   const body = JSON.stringify({ x402Version: 2, paymentPayload: decoded.payload, paymentRequirements: requirement });
 
-  const verify = await post(send, `${origin.origin}/verify`, body, deadline, 'verify-failed');
+  const verify = await post(send, `${origin.origin}/verify`, body, verifyMs, 'verify-failed');
   if (!verify.json) return unpaid(verify.reason);
   if (verify.json.isValid !== true) return unpaid('verify-not-valid');
 
-  const settle = await post(send, `${origin.origin}/settle`, body, deadline, 'settle-failed');
+  const settle = await post(send, `${origin.origin}/settle`, body, settleMs, 'settle-failed');
   if (!settle.json) return unpaid(settle.reason);
   if (settle.json.success !== true) return unpaid('settle-not-success');
   if (typeof settle.json.transaction !== 'string') return unpaid('reply-bad-shape');

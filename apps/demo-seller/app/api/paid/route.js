@@ -16,10 +16,11 @@ const ROUTE = '/api/paid';
 // or its payload. Without a payment-signature header it gives the same 402 as the other routes; it
 // reads that one header only (an X-PAYMENT header is never read). With one, the facilitator must be
 // set in DEMO_FACILITATOR_URL as a literal 127.0.0.1 origin, else 503 facilitator-not-given. The
-// facilitator call uses decidePaid's default deadline of 1000 ms. Paid gives 200 with a fixed test
-// body and a PAYMENT-RESPONSE settlement receipt holding only what the facilitator's settle reply
-// gave; every unpaid outcome, including a facilitator error or timeout, gives the same 402 with no
-// receipt. Fix kit refusals stay 503 and come first, with no receipt.
+// facilitator calls use decidePaid's default deadlines: 1000 ms for verify, 8000 ms for settle.
+// Paid gives 200 with a fixed test body and a PAYMENT-RESPONSE settlement receipt holding only what
+// the facilitator's settle reply gave; every unpaid outcome, including a facilitator error or
+// timeout, gives the same 402 with no receipt. Fix kit refusals stay 503 and come first, with no
+// receipt.
 export async function GET(request) {
   try {
     const manager = getPayToManager(routeOptions());

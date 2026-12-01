@@ -3,7 +3,7 @@
 // is not a payment. These tests say nothing about real facilitators, buyers or settlement.
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { decidePaid } from '../lib/paid.js';
+import { deadlinesOf, decidePaid } from '../lib/paid.js';
 
 const ORIGIN = 'http://127.0.0.1:18402';
 const requirement = {
@@ -227,5 +227,67 @@ describe('decidePaid (a test-only fake paid path)', () => {
     expect(text.includes(header)).toBe(false);
     expect(HEX64.test(text)).toBe(false);
     expect(text.includes('127.0.0.1') || text.includes('localhost')).toBe(false);
+  });
+});
+
+describe('decidePaid deadlines: verify and settle each have their own', () => {
+  /** A reply that never comes: it rejects only when the request's own deadline aborts it. */
+  const hangs = (_url, init) =>
+    new Promise((_resolve, reject) =>
+      init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true }),
+    );
+  const settleReply = () => json({ success: true, transaction: 'stand-in-test', network: 'eip155:84532' });
+
+  it('defaults: verify 1000 ms, settle 8000 ms', () => {
+    expect(deadlinesOf()).toEqual({ verifyMs: 1000, settleMs: 8000 });
+    expect(deadlinesOf({})).toEqual({ verifyMs: 1000, settleMs: 8000 });
+  });
+  it('caps: verify 2000 ms, settle 10000 ms; values below a cap are kept', () => {
+    expect(deadlinesOf({ timeoutMs: 60_000, settleTimeoutMs: 60_000 })).toEqual({ verifyMs: 2000, settleMs: 10_000 });
+    expect(deadlinesOf({ timeoutMs: 1500, settleTimeoutMs: 9000 })).toEqual({ verifyMs: 1500, settleMs: 9000 });
+  });
+  it('a deadline that is not a positive whole number falls back to its default', () => {
+    for (const v of [0, -1, 1.5, '5000', null, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(deadlinesOf({ timeoutMs: v, settleTimeoutMs: v }), String(v)).toEqual({ verifyMs: 1000, settleMs: 8000 });
+    }
+  });
+  it('control: a settle that answers inside a short settleTimeoutMs is paid', async () => {
+    const slowSettle = async (url) =>
+      url.endsWith('/verify')
+        ? json({ isValid: true })
+        : new Promise((resolve) => setTimeout(() => resolve(settleReply()), 50));
+    expect(await run(headerOf(fakePayload()), slowSettle, { settleTimeoutMs: 500 })).toEqual({
+      paid: true,
+      reason: 'paid',
+      settled: { transaction: 'stand-in-test', network: 'eip155:84532' },
+    });
+  });
+  it('a settle with no answer inside settleTimeoutMs is unpaid with reason timeout', async () => {
+    const calls = [];
+    const settleHangs = async (url, init) => {
+      calls.push(url);
+      return url.endsWith('/verify') ? json({ isValid: true }) : hangs(url, init);
+    };
+    const t0 = Date.now();
+    expect(await run(headerOf(fakePayload()), settleHangs, { settleTimeoutMs: 100 })).toEqual({
+      paid: false,
+      reason: 'timeout',
+    });
+    expect(Date.now() - t0 < 1000).toBe(true);
+    expect(calls).toEqual([`${ORIGIN}/verify`, `${ORIGIN}/settle`]);
+  });
+  it('verify still times out at its own timeoutMs, whatever settleTimeoutMs is; settle is not called', async () => {
+    const calls = [];
+    const verifyHangs = async (url, init) => {
+      calls.push(url);
+      return url.endsWith('/verify') ? hangs(url, init) : settleReply();
+    };
+    const t0 = Date.now();
+    expect(await run(headerOf(fakePayload()), verifyHangs, { timeoutMs: 100, settleTimeoutMs: 10_000 })).toEqual({
+      paid: false,
+      reason: 'timeout',
+    });
+    expect(Date.now() - t0 < 1000).toBe(true);
+    expect(calls).toEqual([`${ORIGIN}/verify`]);
   });
 });
