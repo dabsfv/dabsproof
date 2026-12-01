@@ -1,8 +1,8 @@
 // One paid request against a fake seller on 127.0.0.1 (port 0, in this test only), with a fake buyer
 // key made at run time in a temporary home and a journal in a temporary folder. The fake seller
 // answers the unpaid request with a 402 in the demo seller's shape, and the paid request by mode:
-// ok copies the demo seller's /api/paid success (200, a JSON body, no PAYMENT-RESPONSE); ok-settled
-// adds a settlement receipt. It checks that each payment's signature recovers to the payer and that
+// ok answers 200 with the demo seller's paid body and no PAYMENT-RESPONSE, as a seller that sends no
+// receipt would; ok-settled adds a settlement receipt, as the demo seller's /api/paid now does. It checks that each payment's signature recovers to the payer and that
 // its accepted entry is one of its own. node:fs is wrapped for this file only, passing calls through,
 // to record every file opened and to make one journal write fail when a test asks. No real key, no
 // real signature and no real nonce; every 64-hex value is built at run time.
@@ -271,7 +271,7 @@ describe('pay: one paid request', () => {
     });
   });
 
-  it("the demo seller's own success (200, no PAYMENT-RESPONSE) is could-not-verify, and the value counts as spent", async () => {
+  it('a 200 with no PAYMENT-RESPONSE receipt is could-not-verify, and the value counts as spent', async () => {
     await withSetup(
       async ({ seller, input, lines }) => {
         const r = await payOnce(input);

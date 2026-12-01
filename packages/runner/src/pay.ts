@@ -4,9 +4,11 @@
 // signature; the signed line; the header; the send-begin line; one paid GET on a budget of its own;
 // the outcome line. No step is retried. Nothing is sent while a journal line before it is missing:
 // a refusal before send-begin writes a refused line, and once send-begin is written only an outcome
-// can close the attempt. Paid means a 2xx reply with a settlement receipt that says success; a 402
-// is payment-refused; anything else after the paid request left is could-not-verify, and its value
-// counts as spent. Raw replies go through core's recordRequest and are then dropped. No result holds
+// can close the attempt. Paid means a 2xx reply whose settlement receipt says success: that is the
+// seller's word, and it is not checked against the chain. Payment-refused means a 402 after the paid
+// request left; the payment may still settle later, so its value counts as spent. Anything else after
+// the paid request left is could-not-verify, and its value counts as spent too. Raw replies go
+// through core's recordRequest and are then dropped. No result holds
 // the signature, the nonce, the header text, a raw body or raw headers. Nothing in the runner uses
 // this file yet.
 import { type RequestRecord, RunContext, recordRequest } from '@dabsproof/core';

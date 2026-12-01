@@ -282,7 +282,7 @@ export interface SettlementObservation {
   /** From the settlement's transaction field, only if it is 0x and 64 hex characters. */
   transactionHash?: string;
   transactionLength?: number;
-  /** Amount actually settled: digits only, at most LIMITS.maxAmountDigits. */
+  /** The amount the receipt says was settled, not checked against the chain: digits only, at most LIMITS.maxAmountDigits. */
   amount?: string;
   errorReason?: { code: string } | { codeLength: number };
   /** errorMessage is free text: only its length is kept. */
