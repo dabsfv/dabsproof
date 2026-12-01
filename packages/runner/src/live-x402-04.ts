@@ -1,0 +1,217 @@
+// The verdicts for the cache check X402-04, from a summary of the paid request and of one unpaid
+// request sent after it: pure, no clock, no output, and it never throws (input of the wrong shape gives
+// could-not-verify with the note input-invalid). It holds no wording a seller reads: the outcome words
+// and labels come from live-x402-01.ts, every note is a fixed code, and the registry holds the texts.
+//
+// What it can and cannot see. Locally there is no shared cache, so this check judges the headers the
+// seller sends on its paid reply, and whether the seller itself serves the paid content again to a
+// request without payment. A body digest is a hash of the body, never the body. "Paid" rests on the
+// seller's receipt, not on the chain. "Found no problem" covers only what this check tried, and a reply
+// that did not come, or a result that cannot be read clearly, is could-not-verify, never a problem.
+// Nothing calls these yet.
+import { LIVE_SETTLEMENT_PATHS, type LiveCounts, type LiveOutcome, type LiveSettlementPath } from './live-x402-01.js';
+
+/** The paid request: cacheControl null means the header was absent on a reply that came; status null means no reply. */
+export interface PaidSummary {
+  paid: boolean;
+  status: number | null;
+  cacheControl: string | null;
+  bodySha256: string | null;
+  bodyLength: number | null;
+}
+
+/** One request without payment, sent after the paid one. */
+export interface UnpaidSummary {
+  sent: boolean;
+  status: number | null;
+  bodySha256: string | null;
+  bodyLength: number | null;
+}
+
+export type Live04Note =
+  | 'input-invalid'
+  | 'first-not-paid'
+  | 'no-reply'
+  | 'cache-needs-review'
+  | 'unpaid-not-sent'
+  | 'unpaid-2xx-different'
+  | 'unpaid-unclear';
+
+export interface Live04Result {
+  checkId: 'X402-04';
+  checkVersion: number;
+  subCheckId: 'X402-04.paid-headers' | 'X402-04.unpaid-after-paid';
+  outcome: LiveOutcome;
+  verifiedBy: 'run';
+  /** As the caller declared it; null only when the input was refused and the label itself was not valid. */
+  settlementPath: LiveSettlementPath | null;
+  counts: LiveCounts;
+  note: Live04Note | null;
+}
+
+type Sub = Live04Result['subCheckId'];
+
+const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isLabel = (v: unknown): v is LiveSettlementPath =>
+  typeof v === 'string' && (LIVE_SETTLEMENT_PATHS as readonly string[]).includes(v);
+const isVersion = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 1;
+const isStatus = (v: unknown): v is number | null =>
+  v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 100 && v <= 599);
+const isTextOrNull = (v: unknown): v is string | null => v === null || typeof v === 'string';
+const isLengthOrNull = (v: unknown): v is number | null =>
+  v === null || (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0);
+const is2xx = (s: number | null) => s !== null && s >= 200 && s <= 299;
+
+/** The paid request, every field checked; null if any is the wrong shape. */
+function paidOf(v: unknown): PaidSummary | null {
+  if (!isPlain(v)) return null;
+  const { paid, status, cacheControl, bodySha256, bodyLength } = v;
+  if (typeof paid !== 'boolean' || !isStatus(status) || !isTextOrNull(cacheControl)) return null;
+  if (!isTextOrNull(bodySha256) || !isLengthOrNull(bodyLength)) return null;
+  return { paid, status, cacheControl, bodySha256, bodyLength };
+}
+
+/** The unpaid request: undefined or null when there is none; false if present but of the wrong shape. */
+function unpaidOf(v: unknown): UnpaidSummary | null | false {
+  if (v === undefined || v === null) return null;
+  if (!isPlain(v)) return false;
+  const { sent, status, bodySha256, bodyLength } = v;
+  if (typeof sent !== 'boolean' || !isStatus(status)) return false;
+  if (!isTextOrNull(bodySha256) || !isLengthOrNull(bodyLength)) return false;
+  return { sent, status, bodySha256, bodyLength };
+}
+
+/** The version and label, read once; null if either is not valid. */
+function headOf(v: Record<string, unknown>): { checkVersion: number; settlementPath: LiveSettlementPath } | null {
+  const { checkVersion, settlementPath } = v;
+  return isVersion(checkVersion) && isLabel(settlementPath) ? { checkVersion, settlementPath } : null;
+}
+
+/**
+ * The counts for the requests described. A request with no reply counts as not sent, since a summary
+ * cannot tell whether it left; delivered is a 2xx, refused a 402, and everything else is unclear.
+ */
+function countOf(requests: readonly { sent: boolean; status: number | null }[]): LiveCounts {
+  const sent = requests.filter((r) => r.sent);
+  const delivered = sent.filter((r) => is2xx(r.status)).length;
+  const refused = sent.filter((r) => r.status === 402).length;
+  return {
+    copies: requests.length,
+    sent: sent.length,
+    delivered,
+    refused,
+    unclear: requests.length - delivered - refused,
+  };
+}
+const paidRequest = (p: PaidSummary) => ({ sent: p.status !== null, status: p.status });
+
+function result(
+  subCheckId: Sub,
+  checkVersion: number,
+  settlementPath: LiveSettlementPath | null,
+  outcome: LiveOutcome,
+  counts: LiveCounts,
+  note: Live04Note | null,
+): Live04Result {
+  return Object.freeze({
+    checkId: 'X402-04',
+    checkVersion,
+    subCheckId,
+    outcome,
+    verifiedBy: 'run',
+    settlementPath,
+    counts: Object.freeze({ ...counts }),
+    note,
+  });
+}
+
+const NO_COUNTS: LiveCounts = { copies: 0, sent: 0, delivered: 0, refused: 0, unclear: 0 };
+
+/** The refusal for input of the wrong shape: each field it carries only if that field is itself valid. */
+function invalid(subCheckId: Sub, input: unknown): Live04Result {
+  let version = 0;
+  let label: LiveSettlementPath | null = null;
+  try {
+    if (isPlain(input)) {
+      const { checkVersion, settlementPath } = input;
+      if (isVersion(checkVersion)) version = checkVersion;
+      if (isLabel(settlementPath)) label = settlementPath;
+    }
+  } catch {
+    // A getter that throws: nothing more is carried.
+  }
+  return result(subCheckId, version, label, 'could-not-verify', NO_COUNTS, 'input-invalid');
+}
+
+/** The directives of a Cache-Control value: lower case, split on commas, trimmed, the name before any "=". */
+export function cacheDirectives(value: string): string[] {
+  return value
+    .toLowerCase()
+    .split(',')
+    .map((d) => (d.split('=')[0] ?? '').trim())
+    .filter((d) => d !== '');
+}
+
+/**
+ * X402-04.paid-headers: the paid reply's Cache-Control. no-store or private is no problem; no-cache
+ * alone needs a person to look (could-not-verify, cache-needs-review); anything else, including no
+ * header at all, is a problem. Only a paid reply is judged; a 402 reply's headers are not.
+ */
+export function judgePaidHeaders(input: {
+  checkVersion: unknown;
+  settlementPath: unknown;
+  paid: unknown;
+}): Live04Result {
+  const sub = 'X402-04.paid-headers';
+  try {
+    if (!isPlain(input)) return invalid(sub, input);
+    const head = headOf(input);
+    const paid = paidOf(input.paid);
+    if (head === null || paid === null) return invalid(sub, input);
+    const at = (o: LiveOutcome, note: Live04Note | null) =>
+      result(sub, head.checkVersion, head.settlementPath, o, countOf([paidRequest(paid)]), note);
+    if (!paid.paid) return at('could-not-verify', 'first-not-paid');
+    if (paid.status === null) return at('could-not-verify', 'no-reply');
+    const directives = cacheDirectives(paid.cacheControl ?? '');
+    if (directives.includes('no-store') || directives.includes('private')) return at('found-no-problem', null);
+    if (directives.includes('no-cache')) return at('could-not-verify', 'cache-needs-review');
+    return at('found-a-problem', null);
+  } catch {
+    return invalid(sub, input);
+  }
+}
+
+/**
+ * X402-04.unpaid-after-paid: a request without payment, sent after the paid one. A 402 is no problem.
+ * A 2xx whose body has the same digest and length as the paid body is a problem. A 2xx with a
+ * different body cannot be judged here (unpaid-2xx-different); anything else is unpaid-unclear.
+ */
+export function judgeUnpaidAfterPaid(input: {
+  checkVersion: unknown;
+  settlementPath: unknown;
+  paid: unknown;
+  unpaid: unknown;
+}): Live04Result {
+  const sub = 'X402-04.unpaid-after-paid';
+  try {
+    if (!isPlain(input)) return invalid(sub, input);
+    const head = headOf(input);
+    const paid = paidOf(input.paid);
+    const unpaid = unpaidOf(input.unpaid);
+    if (head === null || paid === null || unpaid === false) return invalid(sub, input);
+    const requests = unpaid === null ? [paidRequest(paid)] : [paidRequest(paid), unpaid];
+    const at = (o: LiveOutcome, note: Live04Note | null) =>
+      result(sub, head.checkVersion, head.settlementPath, o, countOf(requests), note);
+    if (!paid.paid) return at('could-not-verify', 'first-not-paid');
+    if (paid.bodySha256 === null || paid.bodyLength === null) return at('could-not-verify', 'no-reply');
+    if (unpaid === null || !unpaid.sent) return at('could-not-verify', 'unpaid-not-sent');
+    if (unpaid.status === 402) return at('found-no-problem', null);
+    if (is2xx(unpaid.status)) {
+      const same = unpaid.bodySha256 === paid.bodySha256 && unpaid.bodyLength === paid.bodyLength;
+      return same ? at('found-a-problem', null) : at('could-not-verify', 'unpaid-2xx-different');
+    }
+    return at('could-not-verify', 'unpaid-unclear');
+  } catch {
+    return invalid(sub, input);
+  }
+}
