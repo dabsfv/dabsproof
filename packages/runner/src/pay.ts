@@ -12,7 +12,9 @@
 // still settle later, so its value counts as spent. Anything else after the paid request left is
 // could-not-verify, and its value counts as spent too. Raw replies go through core's recordRequest
 // and are then dropped. No result holds the signature, the nonce, the header text, a raw body or raw
-// headers. Nothing in the runner uses this file yet.
+// headers. Every result carries the settlement path the caller declared (one of SETTLEMENT_PATHS);
+// it is the caller's word, not something seen here, and any other value is refused before anything
+// is sent. Nothing in the runner uses this file yet.
 import { type RequestRecord, RunContext, recordRequest } from '@dabsproof/core';
 import { authorise } from './authorise.js';
 import { RequestBudget } from './budget.js';
@@ -24,6 +26,16 @@ import { checkTarget } from './target.js';
 import { parseRequiredHeader } from './terms.js';
 
 export type PayOutcome = 'paid' | 'payment-refused' | 'send-failed' | 'could-not-verify';
+/** How the payment is settled, as the caller declares it: this file does not observe or check it. */
+export const SETTLEMENT_PATHS = [
+  'public-facilitator',
+  'local-facilitator',
+  'own-relayer',
+  'seller-facilitator',
+] as const;
+export type SettlementPath = (typeof SETTLEMENT_PATHS)[number];
+const isSettlementPath = (v: unknown): v is SettlementPath =>
+  typeof v === 'string' && (SETTLEMENT_PATHS as readonly string[]).includes(v);
 export type PayStage =
   | 'input'
   | 'unpaid'
@@ -59,6 +71,8 @@ export interface PayInput {
   /** The run's paid budget: at most one paid request per route. */
   paidBudget: RequestBudget;
   ctx: RunContext;
+  /** The settlement path this run declares; one of SETTLEMENT_PATHS, or nothing is sent. */
+  settlementPath: unknown;
 }
 
 export type PayTerms = { network: string; asset: string; payTo: string; value: string; validBefore: string };
@@ -77,6 +91,7 @@ export type PayResult =
       unpaidRecord: RequestRecord;
       paidRecord: RequestRecord | null;
       journaled: boolean;
+      settlementPath: SettlementPath;
     }
   | {
       ok: false;
@@ -87,6 +102,8 @@ export type PayResult =
       /** '0', unless the code failed after send-begin: then the value, as could-not-verify. */
       spent: string;
       journaled: boolean;
+      /** The declared settlement path; null only if the input, or the path itself, was refused at input. */
+      settlementPath: SettlementPath | null;
     };
 
 const PAYMENT_HEADERS = ['payment-signature', 'x-payment', 'payment-required'];
@@ -103,9 +120,10 @@ function deepFreeze<T>(v: T): T {
   return v;
 }
 
-/** Step 0: every input checked before anything is sent; no journal line. */
-function checkInput(input: PayInput) {
+/** Step 0: every input checked before anything is sent; no journal line. The path was read once, by payOnce. */
+function checkInput(input: PayInput, settlementPath: SettlementPath | null) {
   if (!isPlain(input)) return 'pay-input-invalid' as const;
+  if (settlementPath === null) return 'settlement-path-invalid' as const;
   const target = checkTarget((input.target as { origin?: unknown } | null)?.origin, { local: true });
   const { route, path, headers = {}, payer, home, journal, att, clock, random, budget, paidBudget, ctx } = input;
   if (!target.ok || typeof route !== 'string' || !route.startsWith('/') || typeof path !== 'string') {
@@ -124,7 +142,15 @@ function checkInput(input: PayInput) {
   if (typeof clock !== 'function' || typeof random !== 'function') return 'pay-input-invalid' as const;
   if (!(budget instanceof RequestBudget) || !(paidBudget instanceof RequestBudget)) return 'pay-input-invalid' as const;
   if (!(ctx instanceof RunContext)) return 'pay-input-invalid' as const;
-  return { ...input, target: target.target, route, path, headers: { ...(headers as Record<string, string>) }, att };
+  return {
+    ...input,
+    target: target.target,
+    route,
+    path,
+    headers: { ...(headers as Record<string, string>) },
+    att,
+    settlementPath,
+  };
 }
 
 /** Entries by amount, then by the seller's order (so the first of equal prices wins). Non-decimal amounts go last. */
@@ -135,18 +161,50 @@ const byAmount = (a: { amount: bigint | null; i: number }, b: { amount: bigint |
 
 /** Sends one paid request at most once; never retries and never throws. */
 export async function payOnce(input: PayInput): Promise<PayResult> {
+  // Read once, before anything else: every result after this check carries it.
+  const declared = (() => {
+    try {
+      const v = isPlain(input) ? input.settlementPath : undefined;
+      return isSettlementPath(v) ? v : null;
+    } catch {
+      return null;
+    }
+  })();
   const checked = (() => {
     try {
-      return checkInput(input);
+      return checkInput(input, declared);
     } catch {
       return 'pay-input-invalid' as const;
     }
   })();
   if (typeof checked === 'string') {
-    return deepFreeze({ ok: false, stage: 'input', reason: checked, unpaidRecord: null, spent: '0', journaled: false });
+    return deepFreeze({
+      ok: false,
+      stage: 'input',
+      reason: checked,
+      unpaidRecord: null,
+      spent: '0',
+      journaled: false,
+      settlementPath: declared,
+    });
   }
-  const { target, route, path, headers, payer, policy, home, journal, att, clock, random, budget, paidBudget, ctx } =
-    checked;
+  const {
+    target,
+    route,
+    path,
+    headers,
+    payer,
+    policy,
+    home,
+    journal,
+    att,
+    clock,
+    random,
+    budget,
+    paidBudget,
+    ctx,
+    settlementPath,
+  } = checked;
   const url = `${target.origin}${path}`;
   const fingerprint = (p: string, n: string, v: string) => ctx.fingerprint(p, n, v);
   const line = (entry: Record<string, unknown>) => {
@@ -168,6 +226,7 @@ export async function payOnce(input: PayInput): Promise<PayResult> {
       unpaidRecord,
       spent: stage === 'send' ? value : '0',
       journaled,
+      settlementPath,
     });
   /** A refusal before send-begin: one refused line, then stop. */
   const refused = (reason: string, policyReason?: string): PayResult =>
@@ -323,6 +382,7 @@ export async function payOnce(input: PayInput): Promise<PayResult> {
           unpaidRecord,
           paidRecord,
           journaled: closing.ok,
+          settlementPath,
         });
       } finally {
         paidSlot.release();

@@ -21,7 +21,7 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RequestBudget } from '../src/budget.js';
 import { openJournal } from '../src/journal.js';
-import { type PayInput, payOnce } from '../src/pay.js';
+import { type PayInput, payOnce, SETTLEMENT_PATHS } from '../src/pay.js';
 import { TRANSFER_DOMAIN, transferDigest } from '../src/typed-data.js';
 import { walletFolderParts } from '../src/wallet-path.js';
 
@@ -236,6 +236,7 @@ async function withSetup(
       budget: o.budget ?? new RequestBudget({ requestsPerRoute: 20, burst: 10 }),
       paidBudget: o.paidBudget ?? new RequestBudget({ requestsPerRoute: 1, burst: 1 }),
       ctx: createRunContext(),
+      settlementPath: 'local-facilitator',
     };
     const lines = () =>
       readFileSync(journalFile, 'utf8')
@@ -372,6 +373,45 @@ describe('pay: one paid request', () => {
     });
   }
 
+  it('settlementPath: carried by a paid result, a payment-refused result and refusals after its check', async () => {
+    await withSetup(async ({ input }) => {
+      const paid = await payOnce(input);
+      expect([paid.ok, reasonOf(paid), paid.settlementPath]).toEqual([true, 'paid', 'local-facilitator']);
+      const badRoute = await payOnce({ ...input, route: 'api/paid' });
+      expect([badRoute.ok, reasonOf(badRoute), badRoute.settlementPath]).toEqual([
+        false,
+        'pay-input-invalid',
+        'local-facilitator',
+      ]);
+    });
+    await withSetup(
+      async ({ input }) => {
+        const r = await payOnce(input);
+        expect([r.ok, reasonOf(r), r.settlementPath]).toEqual([true, 'payment-refused', 'local-facilitator']);
+      },
+      { paid: 'refuse' },
+    );
+    await withSetup(
+      async ({ input }) => {
+        const r = await payOnce(input);
+        expect([r.ok, r.ok ? '' : r.stage, reasonOf(r), r.settlementPath]).toEqual([
+          false,
+          'unpaid',
+          'unpaid-not-402',
+          'local-facilitator',
+        ]);
+      },
+      { unpaid: 'unpaid-200' },
+    );
+  });
+
+  it.each(SETTLEMENT_PATHS)('settlementPath %s: accepted, and the paid result carries it', async (label) => {
+    await withSetup(async ({ input }) => {
+      const r = await payOnce({ ...input, settlementPath: label });
+      expect([r.ok, reasonOf(r), r.settlementPath]).toEqual([true, 'paid', label]);
+    });
+  });
+
   it('x-demo-tier is sent on both the unpaid and the paid request', async () => {
     await withSetup(async ({ seller, input }) => {
       await payOnce(input);
@@ -400,6 +440,26 @@ describe('pay: refusals before anything is signed', () => {
       for (const o of bad)
         expect(reasonOf(await payOnce({ ...input, ...o })), JSON.stringify(o)).toBe('pay-input-invalid');
       expect(reasonOf(await payOnce(null as unknown as PayInput))).toBe('pay-input-invalid');
+      expect([seller.unpaid, seller.paid]).toEqual([0, 0]);
+      expect(readFileSync(journalFile, 'utf8')).toBe('');
+    });
+  });
+
+  it.each([
+    { name: 'empty', value: '' },
+    { name: 'another word', value: 'facilitator' },
+    { name: 'wrong letter case', value: 'Local-Facilitator' },
+    { name: 'undefined', value: undefined },
+  ])('settlementPath $name: settlement-path-invalid, nothing sent, no journal line', async ({ value }) => {
+    await withSetup(async ({ seller, input, journalFile }) => {
+      const r = await payOnce({ ...input, settlementPath: value });
+      expect([r.ok, r.ok ? '' : r.stage, reasonOf(r), r.settlementPath, r.spent]).toEqual([
+        false,
+        'input',
+        'settlement-path-invalid',
+        null,
+        '0',
+      ]);
       expect([seller.unpaid, seller.paid]).toEqual([0, 0]);
       expect(readFileSync(journalFile, 'utf8')).toBe('');
     });

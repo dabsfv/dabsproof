@@ -265,6 +265,8 @@ run(
           budget: new RequestBudget({ requestsPerRoute: 20, burst: 10 }),
           paidBudget: new RequestBudget({ requestsPerRoute: 1, burst: 1 }),
           ctx,
+          // Its own facilitator is the local one.
+          settlementPath: 'local-facilitator',
         });
         outcome = r.ok
           ? { outcome: r.outcome, reason: r.reason }

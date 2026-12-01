@@ -453,6 +453,7 @@ describe('acknowledge: end to end with payOnce', () => {
           budget: new RequestBudget({ requestsPerRoute: 20, burst: 10 }),
           paidBudget: new RequestBudget({ requestsPerRoute: 2, burst: 1 }),
           ctx,
+          settlementPath: 'local-facilitator',
         };
         // The fourth journal write is the outcome line.
         fault.writes = 0;
