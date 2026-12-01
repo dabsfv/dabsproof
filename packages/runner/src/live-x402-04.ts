@@ -8,7 +8,7 @@
 // request without payment. A body digest is a hash of the body, never the body. "Paid" rests on the
 // seller's receipt, not on the chain. "Found no problem" covers only what this check tried, and a reply
 // that did not come, or a result that cannot be read clearly, is could-not-verify, never a problem.
-// Nothing calls these yet.
+// Only the cache check's run module uses this file, and nothing calls that yet.
 import { LIVE_SETTLEMENT_PATHS, type LiveCounts, type LiveOutcome, type LiveSettlementPath } from './live-x402-01.js';
 
 /** The paid request: cacheControl null means the header was absent on a reply that came; status null means no reply. */
@@ -18,6 +18,8 @@ export interface PaidSummary {
   cacheControl: string | null;
   bodySha256: string | null;
   bodyLength: number | null;
+  /** True when the header came but its value was not kept (too long, or it held a registered secret). */
+  cacheUnreadable?: boolean;
 }
 
 /** One request without payment, sent after the paid one. */
@@ -29,10 +31,12 @@ export interface UnpaidSummary {
 }
 
 export type Live04Note =
+  | 'not-run'
   | 'input-invalid'
   | 'first-not-paid'
   | 'no-reply'
   | 'cache-needs-review'
+  | 'cache-unreadable'
   | 'unpaid-not-sent'
   | 'unpaid-2xx-different'
   | 'unpaid-unclear';
@@ -65,10 +69,11 @@ const is2xx = (s: number | null) => s !== null && s >= 200 && s <= 299;
 /** The paid request, every field checked; null if any is the wrong shape. */
 function paidOf(v: unknown): PaidSummary | null {
   if (!isPlain(v)) return null;
-  const { paid, status, cacheControl, bodySha256, bodyLength } = v;
+  const { paid, status, cacheControl, bodySha256, bodyLength, cacheUnreadable } = v;
   if (typeof paid !== 'boolean' || !isStatus(status) || !isTextOrNull(cacheControl)) return null;
   if (!isTextOrNull(bodySha256) || !isLengthOrNull(bodyLength)) return null;
-  return { paid, status, cacheControl, bodySha256, bodyLength };
+  if (cacheUnreadable !== undefined && typeof cacheUnreadable !== 'boolean') return null;
+  return { paid, status, cacheControl, bodySha256, bodyLength, cacheUnreadable: cacheUnreadable === true };
 }
 
 /** The unpaid request: undefined or null when there is none; false if present but of the wrong shape. */
@@ -172,6 +177,8 @@ export function judgePaidHeaders(input: {
       result(sub, head.checkVersion, head.settlementPath, o, countOf([paidRequest(paid)]), note);
     if (!paid.paid) return at('could-not-verify', 'first-not-paid');
     if (paid.status === null) return at('could-not-verify', 'no-reply');
+    // A header that came but could not be kept is never read as absent.
+    if (paid.cacheUnreadable === true) return at('could-not-verify', 'cache-unreadable');
     const directives = cacheDirectives(paid.cacheControl ?? '');
     if (directives.includes('no-store') || directives.includes('private')) return at('found-no-problem', null);
     if (directives.includes('no-cache')) return at('could-not-verify', 'cache-needs-review');

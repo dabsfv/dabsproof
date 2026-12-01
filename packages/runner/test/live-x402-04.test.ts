@@ -227,3 +227,43 @@ describe('X402-04 verdicts: input and result', () => {
     }
   });
 });
+
+describe('X402-04.paid-headers: a header that came but was not kept', () => {
+  it.each([
+    {
+      name: 'cacheUnreadable true',
+      p: paid({ cacheUnreadable: true }),
+      outcome: 'could-not-verify',
+      note: 'cache-unreadable',
+    },
+    {
+      name: 'cacheUnreadable true, cacheControl null',
+      p: paid({ cacheUnreadable: true, cacheControl: null }),
+      outcome: 'could-not-verify',
+      note: 'cache-unreadable',
+    },
+    { name: 'cacheUnreadable false', p: paid({ cacheUnreadable: false }), outcome: 'found-no-problem', note: null },
+    {
+      name: 'cacheUnreadable false, cacheControl null',
+      p: paid({ cacheUnreadable: false, cacheControl: null }),
+      outcome: 'found-a-problem',
+      note: null,
+    },
+    {
+      name: 'cacheUnreadable absent, cacheControl null',
+      p: paid({ cacheControl: null }),
+      outcome: 'found-a-problem',
+      note: null,
+    },
+  ])('$name: $outcome', ({ p, outcome, note }) => {
+    const r = judgePaidHeaders({ ...BASE, paid: p });
+    shapeOf(r, 'X402-04.paid-headers');
+    expect([r.outcome, r.note]).toEqual([outcome, note]);
+  });
+
+  it('cacheUnreadable not a boolean: input-invalid from both judges', () => {
+    const p = { ...paid(), cacheUnreadable: 'yes' };
+    expect(judgePaidHeaders({ ...BASE, paid: p }).note).toBe('input-invalid');
+    expect(judgeUnpaidAfterPaid({ ...BASE, paid: p, unpaid: unpaid() }).note).toBe('input-invalid');
+  });
+});
