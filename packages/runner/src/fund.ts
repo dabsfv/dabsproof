@@ -11,6 +11,11 @@
 // account. Nothing is signed, no key is used, nothing is read from or written to any file, and no
 // environment value is read. This says nothing about how a real network or a real facilitator
 // behaves.
+//
+// impersonateRelayer asks the same kind of chain, a validated local fork only, to impersonate one
+// relayer address, so that a test facilitator can send its settlement from an address that has no
+// key. It sets no balance (fundBuyer gives the relayer its ETH), and refuses the zero address, the
+// USDC token's own address and the masterMinter. Its stop ends the impersonation at most once.
 import { RequestBudget } from './budget.js';
 import { ANVIL_CHAIN_ID, ANVIL_HOST } from './chain.js';
 import { sendLocalJson } from './send.js';
@@ -78,6 +83,7 @@ export type FundReason =
   | 'receipt-missing'
   | 'receipt-malformed'
   | 'stop-impersonation-failed'
+  | 'relayer-not-allowed'
   | 'read-back-mismatch';
 
 export interface FundChain {
@@ -123,6 +129,8 @@ interface Context {
   receiptBudget: RequestBudget;
   id: number;
   masterMinter: string | null;
+  /** The one address this call may impersonate and stop impersonating, once it is known. */
+  impersonable: string | null;
 }
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
@@ -132,7 +140,7 @@ async function rpc(ctx: Context, method: string, params: unknown[]): Promise<unk
   // Receipt requests, and only they, go on the receipt route with the receipt budget.
   const onReceiptRoute = method === RECEIPT_METHOD;
   if (method === 'anvil_impersonateAccount' || method === 'anvil_stopImpersonatingAccount') {
-    if (ctx.masterMinter === null || String(params[0]).toLowerCase() !== ctx.masterMinter) {
+    if (ctx.impersonable === null || String(params[0]).toLowerCase() !== ctx.impersonable) {
       throw new Refusal('impersonation-not-allowed', method);
     }
   }
@@ -204,6 +212,11 @@ async function waitForReceipt(ctx: Context, step: string, hash: string): Promise
   throw new Refusal('receipt-missing', step);
 }
 
+/** The chain's loopback target, built in this one place only: the literal 127.0.0.1 and its port. */
+function localTarget(input: { chain: FundChain }): ReturnType<typeof checkTarget> {
+  return checkTarget(`http://${ANVIL_HOST}:${input.chain.port}`, { local: true });
+}
+
 /** Checks every input before anything is sent; returns the amounts as bigints or a reason code. */
 function checkInput(
   input: FundInput,
@@ -235,7 +248,7 @@ export async function fundBuyer(input: FundInput): Promise<FundResult> {
   const checked = checkInput(input);
   if (!checked.ok) return checked;
   const { buyer, relayer, units, ethWei } = checked;
-  const target = checkTarget(`http://${ANVIL_HOST}:${input.chain.port}`, { local: true });
+  const target = localTarget(input);
   if (!target.ok) return { ok: false, reason: 'port-invalid' };
   const ctx: Context = {
     target: target.target,
@@ -243,6 +256,7 @@ export async function fundBuyer(input: FundInput): Promise<FundResult> {
     receiptBudget: new RequestBudget({ requestsPerRoute: 20, burst: 1 }),
     id: 0,
     masterMinter: null,
+    impersonable: null,
   };
   try {
     if ((await rpc(ctx, 'eth_chainId', [])) !== EXPECTED_CHAIN_ID)
@@ -251,6 +265,7 @@ export async function fundBuyer(input: FundInput): Promise<FundResult> {
     const masterMinter = `0x${minterWord.slice(-40)}`.toLowerCase();
     if (BigInt(masterMinter) === 0n) throw new Refusal('master-minter-invalid', 'masterMinter');
     ctx.masterMinter = masterMinter;
+    ctx.impersonable = masterMinter;
     if (BigInt(await readWord(ctx, 'paused', FUND_SELECTORS.paused)) !== 0n)
       throw new Refusal('token-paused', 'paused');
     const blacklisted = await readWord(ctx, 'isBlacklisted', `${FUND_SELECTORS.isBlacklisted}${addressWord(buyer)}`);
@@ -290,4 +305,64 @@ export async function fundBuyer(input: FundInput): Promise<FundResult> {
       return e.step === undefined ? { ok: false, reason: e.reason } : { ok: false, reason: e.reason, step: e.step };
     return { ok: false, reason: 'request-failed' };
   }
+}
+
+export type StopResult = { ok: true } | { ok: false; reason: 'stop-impersonation-failed' };
+export type ImpersonationResult =
+  | { ok: true; relayer: string; stop: () => Promise<StopResult> }
+  | { ok: false; reason: FundReason; step?: string };
+
+/**
+ * Asks a validated local fork to impersonate the relayer, which has no key, so that a test
+ * facilitator can send from it. Checked as fundBuyer checks: the chain must be a validated fork on a
+ * usable port, and the relayer 0x plus 40 hex. The zero address and the USDC token's own address are
+ * refused before anything is sent; the masterMinter is refused after the two reads that name it, and
+ * before any impersonation. No balance is set. stop() ends the impersonation at most once: a second
+ * call sends nothing and gives the first result. Neither throws; every failure is a fixed code.
+ */
+export async function impersonateRelayer(chain: FundChain, relayer: unknown): Promise<ImpersonationResult> {
+  if (chain?.fork !== true) return { ok: false, reason: 'not-a-fork' };
+  const port = chain.port;
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) return { ok: false, reason: 'port-invalid' };
+  if (typeof relayer !== 'string' || ADDRESS.exec(relayer) === null) return { ok: false, reason: 'address-invalid' };
+  const address = relayer.toLowerCase();
+  if (BigInt(address) === 0n || address === FUND_USDC_ADDRESS.toLowerCase()) {
+    return { ok: false, reason: 'relayer-not-allowed' };
+  }
+  const target = localTarget({ chain });
+  if (!target.ok) return { ok: false, reason: 'port-invalid' };
+  const ctx: Context = {
+    target: target.target,
+    budget: new RequestBudget({ requestsPerRoute: 20, burst: 1 }),
+    receiptBudget: new RequestBudget({ requestsPerRoute: 20, burst: 1 }),
+    id: 0,
+    masterMinter: null,
+    impersonable: null,
+  };
+  try {
+    if ((await rpc(ctx, 'eth_chainId', [])) !== EXPECTED_CHAIN_ID)
+      throw new Refusal('chain-id-mismatch', 'eth_chainId');
+    const minterWord = await readWord(ctx, 'masterMinter', FUND_SELECTORS.masterMinter);
+    if (`0x${minterWord.slice(-40)}`.toLowerCase() === address)
+      throw new Refusal('relayer-not-allowed', 'masterMinter');
+    ctx.impersonable = address;
+    await rpc(ctx, 'anvil_impersonateAccount', [address]);
+  } catch (e) {
+    if (e instanceof Refusal)
+      return e.step === undefined ? { ok: false, reason: e.reason } : { ok: false, reason: e.reason, step: e.step };
+    return { ok: false, reason: 'request-failed' };
+  }
+  let stopping: Promise<StopResult> | null = null;
+  const stop = (): Promise<StopResult> => {
+    stopping ??= (async (): Promise<StopResult> => {
+      try {
+        await rpc(ctx, 'anvil_stopImpersonatingAccount', [address]);
+        return { ok: true };
+      } catch {
+        return { ok: false, reason: 'stop-impersonation-failed' };
+      }
+    })();
+    return stopping;
+  };
+  return { ok: true, relayer: address, stop };
 }

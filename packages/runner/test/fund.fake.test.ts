@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { FUND_RECEIPT_TRIES } from '../src/fund.js';
+import { FUND_RECEIPT_TRIES, impersonateRelayer } from '../src/fund.js';
 import {
   type ChainProcess,
   FUND_SELECTORS,
@@ -38,7 +38,8 @@ type Mode =
   | 'receipt-never'
   | 'receipt-failed'
   | 'receipt-malformed'
-  | 'receipt-realistic';
+  | 'receipt-realistic'
+  | 'impersonate-error';
 type Entry = { method: string; params: unknown[] };
 
 let dir = '';
@@ -102,6 +103,7 @@ const server = http.createServer((req, res) => {
     }
     if (msg.method === 'anvil_setBalance') return reply(res, msg.id, { result: true });
     if (msg.method === 'anvil_impersonateAccount') {
+      if (MODE === 'impersonate-error') return reply(res, msg.id, { error: { code: -32006, message: 'refused' } });
       impersonating = String(p[0]).toLowerCase();
       return reply(res, msg.id, { result: true });
     }
@@ -500,5 +502,101 @@ describe('fundBuyer against a fake anvil on 127.0.0.1:18549 (no fork is contacte
       reason: 'not-a-fork',
     });
     expect(entries(log).length).toBe(before);
+  });
+});
+
+describe('impersonateRelayer against a fake anvil on 127.0.0.1:18549 (no fork is contacted)', () => {
+  it('a valid relayer is impersonated once, after the chain id and masterMinter reads, and stop ends it once', async () => {
+    const { bin, log } = fake('ok');
+    const chain = await startFork(bin);
+    const before = entries(log).length;
+    const relayer = address();
+    const r = await impersonateRelayer(chain, relayer);
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.relayer).toBe(relayer);
+    expect(entries(log).slice(before)).toEqual([
+      { method: 'eth_chainId', params: [] },
+      { method: 'eth_call', params: [{ to: FUND_USDC_ADDRESS, data: FUND_SELECTORS.masterMinter }, 'latest'] },
+      { method: 'anvil_impersonateAccount', params: [relayer] },
+    ]);
+    expect(await r.stop()).toEqual({ ok: true });
+    expect(entries(log).slice(before + 3)).toEqual([{ method: 'anvil_stopImpersonatingAccount', params: [relayer] }]);
+    // No balance is set by it.
+    expect(
+      entries(log)
+        .slice(before)
+        .filter((e) => e.method === 'anvil_setBalance'),
+    ).toEqual([]);
+  });
+
+  it('a second stop() sends nothing more and returns the first result', async () => {
+    const { bin, log } = fake('ok');
+    const chain = await startFork(bin);
+    const r = await impersonateRelayer(chain, address());
+    if (!r.ok) throw new Error(r.reason);
+    const first = await r.stop();
+    const second = await r.stop();
+    expect([first, second]).toEqual([{ ok: true }, { ok: true }]);
+    expect(entries(log).filter((e) => e.method === 'anvil_stopImpersonatingAccount').length).toBe(1);
+  });
+
+  it('a bad shape, the zero address or the token address is refused before anything reaches the chain', async () => {
+    const { bin, log } = fake('ok');
+    const chain = await startFork(bin);
+    const before = entries(log).length;
+    for (const bad of [42, '0x12', `0x${'g'.repeat(40)}`, `${'1'.repeat(40)}`, null]) {
+      expect(await impersonateRelayer(chain, bad)).toEqual({ ok: false, reason: 'address-invalid' });
+    }
+    for (const special of [`0x${'0'.repeat(40)}`, FUND_USDC_ADDRESS, FUND_USDC_ADDRESS.toLowerCase()]) {
+      expect(await impersonateRelayer(chain, special)).toEqual({ ok: false, reason: 'relayer-not-allowed' });
+    }
+    expect(entries(log).length).toBe(before);
+  });
+
+  it('the masterMinter is refused after the two reads that name it, and is never impersonated', async () => {
+    const { bin, log, master } = fake('ok');
+    const chain = await startFork(bin);
+    const before = entries(log).length;
+    expect(await impersonateRelayer(chain, master.toUpperCase().replace('0X', '0x'))).toEqual({
+      ok: false,
+      reason: 'relayer-not-allowed',
+      step: 'masterMinter',
+    });
+    expect(
+      entries(log)
+        .slice(before)
+        .map((e) => e.method),
+    ).toEqual(['eth_chainId', 'eth_call']);
+  });
+
+  it('a chain that was not started as a fork is refused as fundBuyer refuses it, with nothing sent', async () => {
+    const { bin, log } = fake('ok');
+    const r = await startChain({ binaryPath: bin, port: PORT });
+    if (!r.ok) throw new Error(r.reason);
+    running.push(r);
+    const before = entries(log).length;
+    expect(await impersonateRelayer(r, address())).toEqual({ ok: false, reason: 'not-a-fork' });
+    expect(await impersonateRelayer({ port: 80, fork: true }, address())).toEqual({
+      ok: false,
+      reason: 'port-invalid',
+    });
+    expect(entries(log).length).toBe(before);
+  });
+
+  it('a chain error gives a fixed code and no error text, for the impersonation and for the stop', async () => {
+    const failing = fake('impersonate-error');
+    const chainA = await startFork(failing.bin);
+    const a = await impersonateRelayer(chainA, address());
+    expect(a).toEqual({ ok: false, reason: 'request-failed', step: 'anvil_impersonateAccount' });
+    for (const c of running.splice(0)) await c.stop();
+    const stopping = fake('stop-error');
+    const chainB = await startFork(stopping.bin);
+    const b = await impersonateRelayer(chainB, address());
+    if (!b.ok) throw new Error(b.reason);
+    const stopped = await b.stop();
+    expect(stopped).toEqual({ ok: false, reason: 'stop-impersonation-failed' });
+    expect(await b.stop()).toEqual(stopped);
+    expect(entries(stopping.log).filter((e) => e.method === 'anvil_stopImpersonatingAccount').length).toBe(1);
+    expect(/refused|-3200/.test(JSON.stringify([a, stopped]))).toBe(false);
   });
 });
