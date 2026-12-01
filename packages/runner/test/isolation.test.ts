@@ -293,7 +293,7 @@ describe('isolation', () => {
     expect(fakeText.includes("listen(Number(flag('--port')), '127.0.0.1')")).toBe(true);
   });
 
-  it('only the two opt-in fork tests name the public endpoint and each its own port, and each sends just its pin request', () => {
+  it('only the opt-in fork tests name the public endpoint and each its own port, and each sends just its pin request', () => {
     const root = fileURLToPath(new URL('../../../', import.meta.url));
     // Built from parts so that this file does not hold the texts it looks for.
     const HOST = ['sepolia', 'base', 'org'].join('.');
@@ -320,6 +320,21 @@ describe('isolation', () => {
           `http://127.0.0.1:${'$'}{SELLER_PORT}`,
         ],
         // It writes only its throwaway key and journal folder, under a folder made by mkdtempSync.
+        writesFiles: true,
+      },
+      {
+        file: 'packages/runner/test/x402-01.fork.test.mjs',
+        port: String(18549 + 3),
+        switchLine: "const ASKED = process.env.DABSPROOF_PAID_E2E === '1';",
+        // The same forms as pay.fork.test.mjs: the endpoint, the fork's loopback origin (for its reads
+        // and for the facilitator), and the demo seller's loopback origin.
+        urls: [
+          `https://${HOST}`,
+          `http://127.0.0.1:${'$'}{PORT}`,
+          `http://127.0.0.1:${'$'}{PORT}`,
+          `http://127.0.0.1:${'$'}{SELLER_PORT}`,
+        ],
+        // Its throwaway keys and journal folders, under folders made by mkdtempSync.
         writesFiles: true,
       },
     ];
