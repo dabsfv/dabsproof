@@ -787,7 +787,13 @@ describe('isolation', () => {
     expect(outside.length > 0).toBe(true);
     const named = outside.filter((f) => {
       const t = readFileSync(join(root, f), 'utf8');
-      return NAME.test(t) || t.includes('payOnce') || t.includes('PayResult');
+      return (
+        NAME.test(t) ||
+        t.includes('payOnce') ||
+        t.includes('PayResult') ||
+        t.includes('payThenReplay') ||
+        t.includes('ReplayResult')
+      );
     });
     expect(named).toEqual([]);
   });

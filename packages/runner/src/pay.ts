@@ -1,8 +1,9 @@
-// One paid request to a checked local target, at most once, with every step journalled first. The
-// order: one unpaid GET; the seller's PAYMENT-REQUIRED terms; the cheapest entry the policy allows;
-// a slot on the run's shared budget and on its paid budget; the fingerprint; the intent line; the
-// signature; the signed line; the header; the send-begin line; one paid GET on a budget of its own;
-// the outcome line. No step is retried. Nothing is sent while a journal line before it is missing:
+// payOnce sends one paid request to a checked local target, at most once, with every step journalled
+// first; payThenReplay takes the same steps for one signed payment and then sends deliberate copies of
+// its header (below). The order: one unpaid GET; the seller's PAYMENT-REQUIRED terms; the cheapest
+// entry the policy allows; a slot on the run's shared budget and on its paid budget; the fingerprint;
+// the intent line; the signature; the signed line; the header; the send-begin line; one paid GET on a
+// budget of its own; the outcome line. No step is retried. Nothing is sent while a journal line before it is missing:
 // a refusal before send-begin writes a refused line, and once send-begin is written only an outcome
 // can close the attempt. Paid means a 2xx reply whose settlement receipt says success, names a
 // transaction (0x and 64 hex) on the signed network, and gives either no amount or the signed value.
@@ -14,15 +15,25 @@
 // and are then dropped. No result holds the signature, the nonce, the header text, a raw body or raw
 // headers. Every result carries the settlement path the caller declared (one of SETTLEMENT_PATHS);
 // it is the caller's word, not something seen here, and any other value is refused before anything
-// is sent. Nothing in the runner uses this file yet.
+// is sent.
+//
+// payThenReplay, for replay checks: the same steps and the same four journal lines, but the budget
+// step takes one shared slot for each first-wave copy (1 to 10), all or none, and the send step
+// sends that many copies of the one header at once, each on a budget of its own. Only if those
+// copies, taken together, are paid does it then send the later copies (0 to 9), each taking a new
+// shared slot. Copies are deliberate, never retries. The header is taken once and held only inside
+// this file while the copies are sent. One outcome line closes the attempt: paid if any copy is paid,
+// payment-refused if every copy that left got a 402, send-failed if none left, otherwise
+// could-not-verify with the first other copy's code. The value counts as spent once, never per copy.
+// Nothing in the runner uses this file yet.
 import { type RequestRecord, RunContext, recordRequest } from '@dabsproof/core';
 import { authorise } from './authorise.js';
-import { RequestBudget } from './budget.js';
+import { HARD_LIMITS, RequestBudget } from './budget.js';
 import type { JournalHandle } from './journal.js';
 import { buildPaymentHeader } from './payment-header.js';
 import { sendLocal } from './send.js';
 import { planFingerprint, signPlan } from './signer.js';
-import { checkTarget } from './target.js';
+import { checkTarget, type LocalTarget } from './target.js';
 import { parseRequiredHeader } from './terms.js';
 
 export type PayOutcome = 'paid' | 'payment-refused' | 'send-failed' | 'could-not-verify';
@@ -159,8 +170,105 @@ const byAmount = (a: { amount: bigint | null; i: number }, b: { amount: bigint |
   return a.amount < b.amount ? -1 : a.amount > b.amount ? 1 : a.i - b.i;
 };
 
-/** Sends one paid request at most once; never retries and never throws. */
-export async function payOnce(input: PayInput): Promise<PayResult> {
+/** One copy's reply judged by the paid rule; the record is core's, or null if none could be made. */
+type Judged = { outcome: PayOutcome; status: number | null; reason: string | null; record: RequestRecord | null };
+type Closing = { outcome: PayOutcome; status: number | null; reason: string | null };
+type Failure = Extract<PayResult, { ok: false }>;
+
+/** What the send phase gets. It never leaves this module: paidHeaders holds the payment header. */
+interface Ready {
+  target: LocalTarget;
+  route: string;
+  path: string;
+  url: string;
+  ctx: RunContext;
+  terms: PayTerms;
+  paidHeaders: Readonly<Record<string, string>>;
+  budget: RequestBudget;
+  /** The run's shared slots reserved for this attempt; each may be released early, all are at the end. */
+  slots: readonly { release: () => void }[];
+}
+
+/** An attempt that reached the send phase: the closing facts, and what the send phase gave back. */
+type Done<T> = {
+  ok: true;
+  att: number;
+  route: string;
+  fp: string;
+  terms: PayTerms;
+  spent: string;
+  unpaidRecord: RequestRecord;
+  journaled: boolean;
+  settlementPath: SettlementPath;
+  closing: Closing;
+  payload: T;
+};
+
+/** One paid request on a budget of its own, judged by the paid rule. Never retried. */
+async function sendCopy(r: Ready): Promise<Judged> {
+  // A budget of its own for this one request; the run's slots for it are already held.
+  const once = new RequestBudget({ requestsPerRoute: 1, burst: 1 });
+  const reply = await sendLocal(r.target, once, r.route, r.path, r.paidHeaders);
+  if (!reply.ok) {
+    return {
+      outcome: NOTHING_SENT.includes(reply.code) ? 'send-failed' : 'could-not-verify',
+      status: null,
+      reason: reply.code,
+      record: null,
+    };
+  }
+  const status = reply.status;
+  let record: RequestRecord | null = null;
+  try {
+    record = recordRequest(r.ctx, {
+      method: 'GET',
+      url: r.url,
+      requestHeaders: r.paidHeaders,
+      status,
+      responseHeaders: reply.headers,
+      body: reply.body,
+    });
+  } catch {
+    // The paid request has left: the attempt still closes, with nothing read from the reply.
+    record = null;
+  }
+  const ok2xx = status >= 200 && status < 300;
+  if (status === 402) return { outcome: 'payment-refused', status, reason: null, record };
+  if (record === null) return { outcome: 'could-not-verify', status, reason: 'record-failed', record };
+  if (ok2xx && record.settlement?.decoded === true && record.settlement.success === true) {
+    // Still the seller's word, not a chain check: the receipt must name a transaction on the
+    // signed network, and an amount, if it gives one, must be the signed value.
+    const receipt = record.settlement;
+    const problem =
+      receipt.transactionHash === undefined
+        ? 'receipt-no-transaction'
+        : receipt.network !== r.terms.network
+          ? 'receipt-network-mismatch'
+          : receipt.amount !== undefined && receipt.amount !== r.terms.value
+            ? 'receipt-amount-mismatch'
+            : null;
+    return { outcome: problem === null ? 'paid' : 'could-not-verify', status, reason: problem, record };
+  }
+  return {
+    outcome: 'could-not-verify',
+    status,
+    reason: ok2xx ? 'no-settlement-receipt' : 'unexpected-status',
+    record,
+  };
+}
+
+/**
+ * The steps payOnce and payThenReplay share, in order, up to and including the closing line: the
+ * input, the unpaid GET, the terms, the choice, `slots` shared slots and one paid slot, the
+ * fingerprint, intent, sign, signed, the header (each take() once), send-begin, then `send`, then one
+ * outcome line. inputProblem, when given, refuses at stage input after the input checks pass.
+ */
+async function attempt<T>(
+  input: PayInput,
+  slots: number,
+  inputProblem: string | null,
+  send: (ready: Ready) => Promise<{ closing: Closing; payload: T }>,
+): Promise<Done<T> | Failure> {
   // Read once, before anything else: every result after this check carries it.
   const declared = (() => {
     try {
@@ -172,7 +280,8 @@ export async function payOnce(input: PayInput): Promise<PayResult> {
   })();
   const checked = (() => {
     try {
-      return checkInput(input, declared);
+      const c = checkInput(input, declared);
+      return typeof c === 'string' || inputProblem === null ? c : inputProblem;
     } catch {
       return 'pay-input-invalid' as const;
     }
@@ -217,7 +326,7 @@ export async function payOnce(input: PayInput): Promise<PayResult> {
   let stage: PayStage = 'unpaid';
   let unpaidRecord: RequestRecord | null = null;
   let value = '0';
-  const fail = (reason: string, journaled: boolean, policyReason?: string): PayResult =>
+  const fail = (reason: string, journaled: boolean, policyReason?: string): Failure =>
     deepFreeze({
       ok: false,
       stage,
@@ -229,7 +338,7 @@ export async function payOnce(input: PayInput): Promise<PayResult> {
       settlementPath,
     });
   /** A refusal before send-begin: one refused line, then stop. */
-  const refused = (reason: string, policyReason?: string): PayResult =>
+  const refused = (reason: string, policyReason?: string): Failure =>
     fail(reason, line({ ev: 'refused', reason, route }).ok, policyReason);
 
   try {
@@ -269,10 +378,15 @@ export async function payOnce(input: PayInput): Promise<PayResult> {
     if (chosen === undefined || plan === undefined) return refused('no-acceptable-entry', policyReason);
 
     // The slots come before the fingerprint and the intent line, so a full budget costs no key read.
+    // Every shared slot the attempt needs is taken here, or none: a refusal releases those taken.
     stage = 'budget';
-    const shared = budget.begin(route);
-    if (!shared.ok) return refused(shared.code);
+    const shared: { release: () => void }[] = [];
     try {
+      for (let i = 0; i < slots; i++) {
+        const slot = budget.begin(route);
+        if (!slot.ok) return refused(slot.code);
+        shared.push(slot);
+      }
       const paidSlot = paidBudget.begin(route);
       if (!paidSlot.ok) return refused(paidSlot.code);
       try {
@@ -312,56 +426,10 @@ export async function payOnce(input: PayInput): Promise<PayResult> {
 
         stage = 'send';
         value = terms.value;
-        // A budget of its own for this one request; the run's slots above are already held.
-        const once = new RequestBudget({ requestsPerRoute: 1, burst: 1 });
+        // The header text lives in this object and the send phase only; it is never returned or kept.
         const paidHeaders = { ...headers, [built.header.name]: headerValue };
-        const reply = await sendLocal(target, once, route, path, paidHeaders);
-        let outcome: PayOutcome;
-        let status: number | null = null;
-        let reason: string | null = null;
-        let paidRecord: RequestRecord | null = null;
-        if (!reply.ok) {
-          outcome = NOTHING_SENT.includes(reply.code) ? 'send-failed' : 'could-not-verify';
-          reason = reply.code;
-        } else {
-          status = reply.status;
-          try {
-            paidRecord = recordRequest(ctx, {
-              method: 'GET',
-              url,
-              requestHeaders: paidHeaders,
-              status,
-              responseHeaders: reply.headers,
-              body: reply.body,
-            });
-          } catch {
-            // The paid request has left: the attempt still closes, with nothing read from the reply.
-            paidRecord = null;
-          }
-          const ok2xx = status >= 200 && status < 300;
-          if (status === 402) outcome = 'payment-refused';
-          else if (paidRecord === null) {
-            outcome = 'could-not-verify';
-            reason = 'record-failed';
-          } else if (ok2xx && paidRecord.settlement?.decoded === true && paidRecord.settlement.success === true) {
-            // Still the seller's word, not a chain check: the receipt must name a transaction on the
-            // signed network, and an amount, if it gives one, must be the signed value.
-            const receipt = paidRecord.settlement;
-            const problem =
-              receipt.transactionHash === undefined
-                ? 'receipt-no-transaction'
-                : receipt.network !== terms.network
-                  ? 'receipt-network-mismatch'
-                  : receipt.amount !== undefined && receipt.amount !== terms.value
-                    ? 'receipt-amount-mismatch'
-                    : null;
-            outcome = problem === null ? 'paid' : 'could-not-verify';
-            reason = problem;
-          } else {
-            outcome = 'could-not-verify';
-            reason = ok2xx ? 'no-settlement-receipt' : 'unexpected-status';
-          }
-        }
+        const sent = await send({ target, route, path, url, ctx, terms, paidHeaders, budget, slots: shared });
+        const { outcome, status, reason } = sent.closing;
         const closing = line({
           ev: 'outcome',
           fp,
@@ -369,29 +437,214 @@ export async function payOnce(input: PayInput): Promise<PayResult> {
           ...(status === null ? {} : { status }),
           ...(reason === null ? {} : { reason }),
         });
-        return deepFreeze({
+        return {
           ok: true,
           att,
           route,
           fp,
-          outcome,
-          status,
-          reason,
           terms,
           spent: outcome === 'send-failed' ? '0' : terms.value,
           unpaidRecord,
-          paidRecord,
           journaled: closing.ok,
           settlementPath,
-        });
+          closing: sent.closing,
+          payload: sent.payload,
+        };
       } finally {
         paidSlot.release();
       }
     } finally {
-      shared.release();
+      for (const slot of shared) slot.release();
     }
   } catch {
     // Not expected: every step above returns a code. After send-begin it counts as could-not-verify.
     return fail('pay-failed', false);
   }
+}
+
+/** Sends one paid request at most once; never retries and never throws. */
+export async function payOnce(input: PayInput): Promise<PayResult> {
+  const r = await attempt(input, 1, null, async (ready) => {
+    const j = await sendCopy(ready);
+    return { closing: { outcome: j.outcome, status: j.status, reason: j.reason }, payload: j.record };
+  });
+  if (!r.ok) return r;
+  return deepFreeze({
+    ok: true,
+    att: r.att,
+    route: r.route,
+    fp: r.fp,
+    outcome: r.closing.outcome,
+    status: r.closing.status,
+    reason: r.closing.reason,
+    terms: r.terms,
+    spent: r.spent,
+    unpaidRecord: r.unpaidRecord,
+    paidRecord: r.payload,
+    journaled: r.journaled,
+    settlementPath: r.settlementPath,
+  });
+}
+
+/** The two waves: `first` copies at once (1 to 10), then `later` copies (0 to 9) after a paid first wave. */
+export interface ReplayCopies {
+  first: unknown;
+  later: unknown;
+}
+export type CopyResult = {
+  wave: 'first' | 'later';
+  /** False when the copy did not leave the machine, or was not sent at all. */
+  sent: boolean;
+  /** The send or budget code, a receipt or status reason, later-skipped or copy-failed; null when paid or 402. */
+  code: string | null;
+  status: number | null;
+  body: { sha256: string; length: number } | null;
+  /** The receipt decoded and said success (before the paid rule's other checks). */
+  receiptSuccess: boolean;
+  /** Paid under the same rule as payOnce. */
+  paid: boolean;
+  /** Core's record of this copy's request and reply, or null; it holds no header, signature, nonce or body text. */
+  record: RequestRecord | null;
+};
+export type ReplayResult =
+  | {
+      ok: true;
+      att: number;
+      route: string;
+      fp: string;
+      outcome: PayOutcome;
+      reason: string | null;
+      status: number | null;
+      terms: PayTerms;
+      /** The value once if any copy left the machine; '0' only for send-failed. */
+      spent: string;
+      journaled: boolean;
+      settlementPath: SettlementPath;
+      copies: CopyResult[];
+    }
+  | {
+      ok: false;
+      stage: PayStage;
+      reason: string;
+      policyReason?: string;
+      spent: string;
+      journaled: boolean;
+      settlementPath: SettlementPath | null;
+      copies: CopyResult[];
+    };
+
+const MAX_LATER = 9;
+
+/** The waves, read once; null if either is not a whole number in range. */
+function wavesOf(copies: unknown): { first: number; later: number } | null {
+  try {
+    if (!isPlain(copies)) return null;
+    const { first, later } = copies;
+    if (typeof first !== 'number' || typeof later !== 'number') return null;
+    if (!Number.isSafeInteger(first) || !Number.isSafeInteger(later)) return null;
+    if (first < 1 || first > HARD_LIMITS.burst || later < 0 || later > MAX_LATER) return null;
+    return { first, later };
+  } catch {
+    return null;
+  }
+}
+
+const notSent = (wave: 'first' | 'later', code: string): CopyResult => ({
+  wave,
+  sent: false,
+  code,
+  status: null,
+  body: null,
+  receiptSuccess: false,
+  paid: false,
+  record: null,
+});
+
+/** One copy; never throws, and releases its shared slot when it is done. */
+async function copyTask(r: Ready, wave: 'first' | 'later', release: () => void): Promise<CopyResult> {
+  try {
+    const j = await sendCopy(r);
+    return {
+      wave,
+      sent: j.outcome !== 'send-failed',
+      code: j.reason,
+      status: j.status,
+      body: j.record?.body ?? null,
+      receiptSuccess: j.record?.settlement?.decoded === true && j.record.settlement.success === true,
+      paid: j.outcome === 'paid',
+      record: j.record,
+    };
+  } catch {
+    // Not expected: sendCopy returns codes. The request may have left, so the copy counts as sent.
+    return { ...notSent(wave, 'copy-failed'), sent: true };
+  } finally {
+    release();
+  }
+}
+
+/**
+ * The closing facts for all copies (later-skipped ones left out): send-failed if none left the
+ * machine; paid if any is paid; payment-refused if every one that left got a 402; otherwise
+ * could-not-verify, with the code and status of the first copy that was neither paid nor a 402.
+ */
+function combine(copies: readonly CopyResult[]): Closing {
+  const tried = copies.filter((c) => c.code !== 'later-skipped');
+  const left = tried.filter((c) => c.sent);
+  if (left.length === 0) return { outcome: 'send-failed', status: null, reason: tried[0]?.code ?? 'copies-not-sent' };
+  const paid = left.find((c) => c.paid);
+  if (paid) return { outcome: 'paid', status: paid.status, reason: null };
+  if (left.every((c) => c.status === 402)) return { outcome: 'payment-refused', status: 402, reason: null };
+  const other = tried.find((c) => !c.paid && c.status !== 402);
+  return { outcome: 'could-not-verify', status: other?.status ?? null, reason: other?.code ?? 'copies-mixed' };
+}
+
+/**
+ * Signs one payment and journals it as payOnce does, then sends `first` copies of the same header at
+ * once and, only if that wave is paid, `later` copies. Each copy is a deliberate send that takes its
+ * own shared slot; nothing is retried. One outcome line closes the attempt. Never throws.
+ */
+export async function payThenReplay(input: PayInput, copies: ReplayCopies): Promise<ReplayResult> {
+  const waves = wavesOf(copies);
+  const w = waves ?? { first: 1, later: 0 };
+  const r = await attempt(input, w.first, waves === null ? 'copies-invalid' : null, async (ready) => {
+    const firstWave = await Promise.all(ready.slots.map((slot) => copyTask(ready, 'first', slot.release)));
+    const laterWave: Promise<CopyResult>[] = [];
+    const firstPaid = combine(firstWave).outcome === 'paid';
+    for (let i = 0; i < w.later; i++) {
+      if (!firstPaid) {
+        laterWave.push(Promise.resolve(notSent('later', 'later-skipped')));
+        continue;
+      }
+      const slot = ready.budget.begin(ready.route);
+      laterWave.push(slot.ok ? copyTask(ready, 'later', slot.release) : Promise.resolve(notSent('later', slot.code)));
+    }
+    const all = [...firstWave, ...(await Promise.all(laterWave))];
+    return { closing: combine(all), payload: all };
+  });
+  if (!r.ok) {
+    return deepFreeze({
+      ok: false,
+      stage: r.stage,
+      reason: r.reason,
+      ...(r.policyReason === undefined ? {} : { policyReason: r.policyReason }),
+      spent: r.spent,
+      journaled: r.journaled,
+      settlementPath: r.settlementPath,
+      copies: [],
+    });
+  }
+  return deepFreeze({
+    ok: true,
+    att: r.att,
+    route: r.route,
+    fp: r.fp,
+    outcome: r.closing.outcome,
+    reason: r.closing.reason,
+    status: r.closing.status,
+    terms: r.terms,
+    spent: r.spent,
+    journaled: r.journaled,
+    settlementPath: r.settlementPath,
+    copies: r.payload,
+  });
 }
