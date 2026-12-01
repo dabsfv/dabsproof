@@ -9,7 +9,7 @@
 // was paid, and "paid" rests on the seller's own receipt, not on the chain. "Found no problem" covers only
 // what this check tried. An outage, or any copy whose fate is unclear, is never a problem on its own:
 // it gives could-not-verify, except that two deliveries of one payment are a problem whatever else failed.
-// Nothing in the runner uses this file yet.
+// Only the replay check's run module uses this file, and nothing calls that yet.
 
 /** The registry's four outcome words, copied (a test keeps them equal to the registry's). */
 export const LIVE_OUTCOMES = ['found-a-problem', 'found-no-problem', 'could-not-verify', 'not-applicable'] as const;
@@ -25,6 +25,7 @@ export const LIVE_SETTLEMENT_PATHS = [
 export type LiveSettlementPath = (typeof LIVE_SETTLEMENT_PATHS)[number];
 
 export type LiveNote =
+  | 'not-run'
   | 'input-invalid'
   | 'no-delivery'
   | 'copies-unclear'

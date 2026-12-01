@@ -731,7 +731,7 @@ describe('isolation', () => {
     });
     expect(named).toEqual([]);
   });
-  it('pay.ts sends only through sendLocal, imports only the allowed modules, touches no key or file, and only the tests import it', () => {
+  it('pay.ts sends only through sendLocal, imports only the allowed modules, touches no key or file, and only the tests and live-x402-01-run.ts import it', () => {
     const source = readFileSync(new URL('../src/pay.ts', import.meta.url), 'utf8');
     const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
     expect(specifiers.sort()).toEqual([
@@ -774,7 +774,14 @@ describe('isolation', () => {
       const t = readFileSync(f, 'utf8');
       return NAME.test(t) || t.includes('payOnce');
     });
-    expect(importing.map((f) => basename(f))).toEqual([]);
+    // One runner file may import it: live-x402-01-run.ts, with exactly the import line below and no
+    // payOnce. Every other runner source file still names neither.
+    expect(importing.map((f) => basename(f))).toEqual(['live-x402-01-run.ts']);
+    const runText = readFileSync(new URL('../src/live-x402-01-run.ts', import.meta.url), 'utf8');
+    expect(runText.includes('payOnce')).toBe(false);
+    expect(runText.match(/^import [^;]*? from '\.\/pay\.js';$/gm)).toEqual([
+      "import { type CopyResult, type PayInput, payThenReplay, type ReplayResult } from './pay.js';",
+    ]);
     // Nothing outside the runner names it (tracked and new files, ignored left out).
     const root = fileURLToPath(new URL('../../../', import.meta.url));
     const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
@@ -849,5 +856,45 @@ describe('isolation', () => {
       .filter((f) => statSync(join(root, f)).isFile());
     expect(outside.length > 0).toBe(true);
     expect(outside.filter((f) => readFileSync(join(root, f), 'utf8').includes('ack-cli'))).toEqual([]);
+  });
+
+  it('live-x402-01-run.ts is the only runner file that imports pay.ts, reads no header, body or record, and nothing else names it', () => {
+    const source = readFileSync(new URL('../src/live-x402-01-run.ts', import.meta.url), 'utf8');
+    const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
+    expect(specifiers.sort()).toEqual(['./live-x402-01.js', './pay.js']);
+    expect(/\bimport\s*\(|\brequire\s*\(/.test(source)).toBe(false);
+    // From each copy only wave, sent, code, status and paid; no registry, output, clock or network.
+    for (const banned of [
+      '.record',
+      '.body',
+      'receiptSuccess',
+      'paidHeaders',
+      '@dabsproof/registry',
+      'node:',
+      'console',
+      'process.',
+      'Date.now',
+      'Math.random',
+      'fetch',
+    ]) {
+      expect(source.includes(banned), banned).toBe(false);
+    }
+    // No other runner source file names it, and nothing outside the runner does.
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const srcFiles = readdirSync(own, { recursive: true })
+      .map((f) => join(own, String(f)))
+      .filter((f) => statSync(f).isFile() && basename(f) !== 'live-x402-01-run.ts');
+    expect(srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-x402-01-run'))).toEqual([]);
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    expect(outside.length > 0).toBe(true);
+    const NAMES = ['live-x402-01-run', 'runBurst', 'runLateReplay', 'judgeReplay', 'summariseCopies'];
+    expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
   });
 });
