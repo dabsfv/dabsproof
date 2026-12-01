@@ -291,12 +291,36 @@ describe('isolation', () => {
     expect(fakeText.includes("listen(Number(flag('--port')), '127.0.0.1')")).toBe(true);
   });
 
-  it('only the opt-in fork test names the public endpoint and its own port, and it sends just its pin request', () => {
+  it('only the two opt-in fork tests name the public endpoint and each its own port, and each sends just its pin request', () => {
     const root = fileURLToPath(new URL('../../../', import.meta.url));
-    const FILE = 'packages/runner/test/fund.fork.test.mjs';
     // Built from parts so that this file does not hold the texts it looks for.
     const HOST = ['sepolia', 'base', 'org'].join('.');
-    const PORT_TEXT = String(18549 + 1);
+    const FORK_FILES = [
+      {
+        file: 'packages/runner/test/fund.fork.test.mjs',
+        port: String(18549 + 1),
+        switchLine: "const ASKED = process.env.DABSPROOF_FORK_TEST === '1';",
+        // The endpoint, and the loopback origin on its own port.
+        urls: [`https://${HOST}`, `http://127.0.0.1:${'$'}{PORT}`],
+        // No file module at all: it reads and writes nothing.
+        writesFiles: false,
+      },
+      {
+        file: 'packages/runner/test/pay.fork.test.mjs',
+        port: String(18549 + 2),
+        switchLine: "const ASKED = process.env.DABSPROOF_PAID_E2E === '1';",
+        // The endpoint, the fork's loopback origin (for its reads and for the facilitator), and the
+        // demo seller's loopback origin.
+        urls: [
+          `https://${HOST}`,
+          `http://127.0.0.1:${'$'}{PORT}`,
+          `http://127.0.0.1:${'$'}{PORT}`,
+          `http://127.0.0.1:${'$'}{SELLER_PORT}`,
+        ],
+        // It writes only its throwaway key and journal folder, under a folder made by mkdtempSync.
+        writesFiles: true,
+      },
+    ];
     // Tracked files and new files not yet committed (ignored files excluded), read as text.
     const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
       cwd: root,
@@ -304,55 +328,71 @@ describe('isolation', () => {
     })
       .split('\0')
       .filter((f) => f !== '' && existsSync(join(root, f)) && statSync(join(root, f)).isFile());
-    expect(files.includes(FILE)).toBe(true);
     const text = (f: string) => readFileSync(join(root, f), 'utf8');
-    // The endpoint's host, with or without https://, appears in that one file only: no src/ file, no
+    for (const spec of FORK_FILES) expect(files.includes(spec.file), spec.file).toBe(true);
+    // The endpoint's host, with or without https://, appears in these two files only: no src/ file, no
     // other test, no tool and no workflow names it.
-    expect(files.filter((f) => text(f).includes(HOST))).toEqual([FILE]);
-    // The port is named in that one file only (the lockfile is left out: its hashes are not text).
-    expect(files.filter((f) => f !== 'pnpm-lock.yaml' && text(f).includes(PORT_TEXT))).toEqual([FILE]);
+    expect(files.filter((f) => text(f).includes(HOST))).toEqual(FORK_FILES.map((x) => x.file).sort());
 
-    const source = text(FILE);
-    // Exactly two URL forms: the endpoint, and the loopback origin on its own port.
-    const urls = source.match(/\b[a-z][a-z0-9+.-]*:\/\/[^\s'"`]*/gi) ?? [];
-    expect(urls).toEqual([`https://${HOST}`, `http://127.0.0.1:${'$'}{PORT}`]);
-    expect([...new Set(source.match(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g) ?? [])]).toEqual(['127.0.0.1']);
-    expect(source.includes(`const PORT = ${PORT_TEXT};`)).toBe(true);
-    // One fetch only, the pin request, with no credentials, no redirect followed and a deadline.
-    expect(source.match(/\bfetch\s*\(/g)?.length).toBe(1);
-    expect(source.includes('fetch(FORK_URL, {')).toBe(true);
-    for (const part of [
-      "'User-Agent': 'repo-check'",
-      "credentials: 'omit'",
-      "redirect: 'manual'",
-      'signal: AbortSignal.timeout(PIN_DEADLINE_MS)',
-      'const PIN_DEADLINE_MS = 10_000;',
-      'const PIN_MAX_BYTES = 64 * 1024;',
-    ]) {
-      expect(source.includes(part)).toBe(true);
-    }
-    expect(/authorization|cookie/i.test(source)).toBe(false);
-    // It runs only when both variables are set, and is skipped otherwise.
-    expect(source.includes("const ASKED = process.env.DABSPROOF_FORK_TEST === '1';")).toBe(true);
-    expect(source.includes('const READY = ASKED && typeof BIN === ')).toBe(true);
-    expect(source.includes('const run = READY ? describe : describe.skip;')).toBe(true);
-    // No viem, no file module, no process started, and no funding method of its own: the funding
-    // methods stay in fund.ts.
-    const IMPORTS_VIEM = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)['"`]viem(?:\/[^'"`]*)?['"`]/m;
-    expect(IMPORTS_VIEM.test(source)).toBe(false);
-    expect(/['"`](?:node:)?(?:fs|fs\/promises|child_process)['"`]/.test(source)).toBe(false);
-    expect(
-      /\b(?:writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|mkdir|mkdirSync)\b/.test(source),
-    ).toBe(false);
-    for (const m of [
-      'anvil_setBalance',
-      'anvil_impersonateAccount',
-      'anvil_stopImpersonatingAccount',
-      'eth_sendTransaction',
-      'anvil_dealERC20',
-      'anvil_setStorageAt',
-    ]) {
-      expect(source.includes(m)).toBe(false);
+    for (const spec of FORK_FILES) {
+      // Each port is named in its own file only (the lockfile is left out: its hashes are not text).
+      expect(
+        files.filter((f) => f !== 'pnpm-lock.yaml' && text(f).includes(spec.port)),
+        spec.file,
+      ).toEqual([spec.file]);
+      const source = text(spec.file);
+      const urls = source.match(/\b[a-z][a-z0-9+.-]*:\/\/[^\s'"`]*/gi) ?? [];
+      expect(urls, spec.file).toEqual(spec.urls);
+      expect([...new Set(source.match(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g) ?? [])]).toEqual(['127.0.0.1']);
+      expect(source.includes(`const PORT = ${spec.port};`), spec.file).toBe(true);
+      // One fetch only, the pin request, with no credentials, no redirect followed and a deadline.
+      expect(source.match(/\bfetch\s*\(/g)?.length, spec.file).toBe(1);
+      expect(source.includes('fetch(FORK_URL, {')).toBe(true);
+      for (const part of [
+        "'User-Agent': 'repo-check'",
+        "credentials: 'omit'",
+        "redirect: 'manual'",
+        'signal: AbortSignal.timeout(PIN_DEADLINE_MS)',
+        'const PIN_DEADLINE_MS = 10_000;',
+        'const PIN_MAX_BYTES = 64 * 1024;',
+      ]) {
+        expect(source.includes(part), `${spec.file}: ${part}`).toBe(true);
+      }
+      if (spec.writesFiles) {
+        // The paid test names the token's AuthorizationUsed event and authorizationState call, so
+        // here only an Authorization or Cookie header, or any cookie, is refused.
+        expect(/['"`](?:authorization|cookie)['"`]\s*:|\bcookie\b/i.test(source), spec.file).toBe(false);
+      } else {
+        expect(/authorization|cookie/i.test(source), spec.file).toBe(false);
+      }
+      // It runs only when both variables are set, and is skipped otherwise.
+      expect(source.includes(spec.switchLine), spec.file).toBe(true);
+      expect(source.includes('const READY = ASKED && typeof BIN === ')).toBe(true);
+      expect(source.includes('const run = READY ? describe : describe.skip;')).toBe(true);
+      // No viem, no process started, and no anvil method of its own: those stay in fund.ts.
+      const IMPORTS_VIEM =
+        /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)['"`]viem(?:\/[^'"`]*)?['"`]/m;
+      expect(IMPORTS_VIEM.test(source), spec.file).toBe(false);
+      expect(/['"`](?:node:)?(?:fs\/promises|child_process)['"`]/.test(source), spec.file).toBe(false);
+      expect(/\b(?:appendFile|appendFileSync|createWriteStream)\b/.test(source), spec.file).toBe(false);
+      if (spec.writesFiles) {
+        // Files only under a folder it made in the system temp folder; never the real home.
+        expect(source.includes('mkdtempSync(join(tmpdir(), PREFIX))'), spec.file).toBe(true);
+        expect(/homedir|process\.env\.HOME/.test(source), spec.file).toBe(false);
+      } else {
+        expect(/['"`](?:node:)?fs['"`]/.test(source), spec.file).toBe(false);
+        expect(/\b(?:writeFile|writeFileSync|mkdir|mkdirSync)\b/.test(source), spec.file).toBe(false);
+      }
+      for (const m of [
+        'anvil_setBalance',
+        'anvil_impersonateAccount',
+        'anvil_stopImpersonatingAccount',
+        'eth_sendTransaction',
+        'anvil_dealERC20',
+        'anvil_setStorageAt',
+      ]) {
+        expect(source.includes(m), `${spec.file}: ${m}`).toBe(false);
+      }
     }
   });
 
