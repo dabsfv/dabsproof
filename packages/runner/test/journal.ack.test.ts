@@ -428,7 +428,9 @@ describe('acknowledge: end to end with payOnce', () => {
             .end('{}');
         }
         paid += 1;
-        const receipt = Buffer.from(JSON.stringify({ success: true, network: 'eip155:84532' })).toString('base64');
+        const receipt = Buffer.from(
+          JSON.stringify({ success: true, transaction: `0x${'ef'.repeat(32)}`, network: 'eip155:84532' }),
+        ).toString('base64');
         return res.writeHead(200, { 'PAYMENT-RESPONSE': receipt }).end('{"content":"demo-paid-content"}');
       });
       // fake seller ends

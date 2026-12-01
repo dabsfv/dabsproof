@@ -4,13 +4,15 @@
 // signature; the signed line; the header; the send-begin line; one paid GET on a budget of its own;
 // the outcome line. No step is retried. Nothing is sent while a journal line before it is missing:
 // a refusal before send-begin writes a refused line, and once send-begin is written only an outcome
-// can close the attempt. Paid means a 2xx reply whose settlement receipt says success: that is the
-// seller's word, and it is not checked against the chain. Payment-refused means a 402 after the paid
-// request left; the payment may still settle later, so its value counts as spent. Anything else after
-// the paid request left is could-not-verify, and its value counts as spent too. Raw replies go
-// through core's recordRequest and are then dropped. No result holds
-// the signature, the nonce, the header text, a raw body or raw headers. Nothing in the runner uses
-// this file yet.
+// can close the attempt. Paid means a 2xx reply whose settlement receipt says success, names a
+// transaction (0x and 64 hex) on the signed network, and gives either no amount or the signed value.
+// That is still the seller's word: it is not checked against the chain. A receipt that fails one of
+// those is could-not-verify, with receipt-no-transaction, receipt-network-mismatch or
+// receipt-amount-mismatch. Payment-refused means a 402 after the paid request left; the payment may
+// still settle later, so its value counts as spent. Anything else after the paid request left is
+// could-not-verify, and its value counts as spent too. Raw replies go through core's recordRequest
+// and are then dropped. No result holds the signature, the nonce, the header text, a raw body or raw
+// headers. Nothing in the runner uses this file yet.
 import { type RequestRecord, RunContext, recordRequest } from '@dabsproof/core';
 import { authorise } from './authorise.js';
 import { RequestBudget } from './budget.js';
@@ -283,7 +285,19 @@ export async function payOnce(input: PayInput): Promise<PayResult> {
             outcome = 'could-not-verify';
             reason = 'record-failed';
           } else if (ok2xx && paidRecord.settlement?.decoded === true && paidRecord.settlement.success === true) {
-            outcome = 'paid';
+            // Still the seller's word, not a chain check: the receipt must name a transaction on the
+            // signed network, and an amount, if it gives one, must be the signed value.
+            const receipt = paidRecord.settlement;
+            const problem =
+              receipt.transactionHash === undefined
+                ? 'receipt-no-transaction'
+                : receipt.network !== terms.network
+                  ? 'receipt-network-mismatch'
+                  : receipt.amount !== undefined && receipt.amount !== terms.value
+                    ? 'receipt-amount-mismatch'
+                    : null;
+            outcome = problem === null ? 'paid' : 'could-not-verify';
+            reason = problem;
           } else {
             outcome = 'could-not-verify';
             reason = ok2xx ? 'no-settlement-receipt' : 'unexpected-status';

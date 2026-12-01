@@ -95,7 +95,13 @@ interface Seller {
 }
 
 // fake seller begins
-async function startSeller(opts: { accepts: Record<string, unknown>[]; unpaid: UnpaidMode; paid: PaidMode }) {
+async function startSeller(opts: {
+  accepts: Record<string, unknown>[];
+  unpaid: UnpaidMode;
+  paid: PaidMode;
+  /** For ok-settled: fields merged over the receipt below; a field set to undefined is left out. */
+  receipt?: Record<string, unknown>;
+}) {
   const s: Seller = {
     port: 0,
     unpaid: 0,
@@ -147,7 +153,13 @@ async function startSeller(opts: { accepts: Record<string, unknown>[]; unpaid: U
     if (opts.paid === 'huge') return res.writeHead(200).end(Buffer.alloc(1_100_000, 120));
     const out: Record<string, string> = { 'content-type': 'application/json' };
     if (opts.paid === 'ok-settled') {
-      out['PAYMENT-RESPONSE'] = b64({ success: true, transaction: TX_HASH, network: 'eip155:84532', payer: a.from });
+      out['PAYMENT-RESPONSE'] = b64({
+        success: true,
+        transaction: TX_HASH,
+        network: 'eip155:84532',
+        payer: a.from,
+        ...opts.receipt,
+      });
     }
     return res.writeHead(200, out).end(JSON.stringify({ content: 'demo-paid-content' }));
   };
@@ -178,6 +190,7 @@ async function withSetup(
     accepts?: Record<string, unknown>[];
     unpaid?: UnpaidMode;
     paid?: PaidMode;
+    receipt?: Record<string, unknown>;
     budget?: RequestBudget;
     paidBudget?: RequestBudget;
   } = {},
@@ -187,6 +200,7 @@ async function withSetup(
     accepts: o.accepts ?? [entry()],
     unpaid: o.unpaid ?? 'normal',
     paid: o.paid ?? 'ok-settled',
+    ...(o.receipt === undefined ? {} : { receipt: o.receipt }),
   });
   const journalDir = join(root, 'journal');
   let journal: ReturnType<typeof openJournal> | undefined;
@@ -288,6 +302,41 @@ describe('pay: one paid request', () => {
       { paid: 'ok' },
     );
   });
+
+  const RECEIPT_PROBLEMS: { name: string; receipt: Record<string, unknown>; reason: string }[] = [
+    { name: 'no transaction', receipt: { transaction: undefined }, reason: 'receipt-no-transaction' },
+    {
+      name: 'a stand-in transaction',
+      receipt: { transaction: `stand-in-${'ab'.repeat(4)}` },
+      reason: 'receipt-no-transaction',
+    },
+    { name: 'network eip155:11155111', receipt: { network: 'eip155:11155111' }, reason: 'receipt-network-mismatch' },
+    { name: 'no network', receipt: { network: undefined }, reason: 'receipt-network-mismatch' },
+    { name: 'amount 999', receipt: { amount: '999' }, reason: 'receipt-amount-mismatch' },
+  ];
+  it.each(RECEIPT_PROBLEMS)(
+    'receipt with $name: could-not-verify, $reason, value spent',
+    async ({ receipt, reason }) => {
+      await withSetup(
+        async ({ seller, input, lines }) => {
+          const r = await payOnce(input);
+          if (!r.ok) throw new Error(r.reason);
+          expect([r.outcome, r.status, r.reason, r.spent, r.journaled]).toEqual([
+            'could-not-verify',
+            200,
+            reason,
+            '1000',
+            true,
+          ]);
+          const outcomes = lines().filter((l) => l.ev === 'outcome');
+          expect(outcomes.map((l) => [l.result, l.reason, l.fp])).toEqual([['could-not-verify', reason, r.fp]]);
+          expect(evs(lines())).toEqual(['intent', 'signed', 'send-begin', 'outcome:could-not-verify']);
+          expect(seller.paid).toBe(1);
+        },
+        { receipt },
+      );
+    },
+  );
 
   it('a 402 on the paid request is payment-refused, and the value counts as spent', async () => {
     await withSetup(
