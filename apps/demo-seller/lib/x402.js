@@ -32,6 +32,20 @@ export function toBase64Ascii(text) {
 const RECEIPT_TEXT = /^[\x21-\x7e]{1,256}$/;
 
 /**
+ * Cache-Control for the paid reply and for every 402 reply, following the registry's X402-04 advice:
+ * a paid reply is private and not to be stored, and a 402 reply is not to be stored.
+ */
+export const PAID_CACHE_CONTROL = 'private, no-store';
+export const REFUSED_CACHE_CONTROL = 'no-store';
+
+/** The paid reply's headers: Cache-Control always, and PAYMENT-RESPONSE when there is a receipt. */
+export function paidHeaders(receipt) {
+  return typeof receipt === 'string'
+    ? { 'Cache-Control': PAID_CACHE_CONTROL, 'PAYMENT-RESPONSE': receipt }
+    : { 'Cache-Control': PAID_CACHE_CONTROL };
+}
+
+/**
  * The PAYMENT-RESPONSE value for a settled payment: base64 of ASCII JSON { success: true,
  * transaction, network, payer }, holding only the values the facilitator returned. A value that is
  * missing, not text, or not RECEIPT_TEXT is left out: nothing is made up. The caller sends it only
@@ -89,7 +103,11 @@ export function paymentRequired({ entry, payTo, url }) {
   return {
     ok: true,
     status: 402,
-    headers: { 'content-type': 'application/json', 'PAYMENT-REQUIRED': header },
+    headers: {
+      'content-type': 'application/json',
+      'PAYMENT-REQUIRED': header,
+      'Cache-Control': REFUSED_CACHE_CONTROL,
+    },
     body: json,
   };
 }

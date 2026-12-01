@@ -4,7 +4,7 @@ import { configuredOrigin } from '../../../lib/origin.js';
 import { decidePaid } from '../../../lib/paid.js';
 import { routeOptions } from '../../../lib/payto.js';
 import { refusal, refusedWith } from '../../../lib/respond.js';
-import { paymentRequired, paymentResponse } from '../../../lib/x402.js';
+import { paidHeaders, paymentRequired, paymentResponse } from '../../../lib/x402.js';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,10 +17,10 @@ const ROUTE = '/api/paid';
 // reads that one header only (an X-PAYMENT header is never read). With one, the facilitator must be
 // set in DEMO_FACILITATOR_URL as a literal 127.0.0.1 origin, else 503 facilitator-not-given. The
 // facilitator calls use decidePaid's default deadlines: 1000 ms for verify, 8000 ms for settle.
-// Paid gives 200 with a fixed test body and a PAYMENT-RESPONSE settlement receipt holding only what
-// the facilitator's settle reply gave; every unpaid outcome, including a facilitator error or
-// timeout, gives the same 402 with no receipt. Fix kit refusals stay 503 and come first, with no
-// receipt.
+// Paid gives 200 with a fixed test body, Cache-Control: private, no-store, and a PAYMENT-RESPONSE
+// settlement receipt holding only what the facilitator's settle reply gave; every unpaid outcome,
+// including a facilitator error or timeout, gives the same 402 (Cache-Control: no-store) with no
+// receipt. Fix kit refusals stay 503 and come first, with no receipt.
 export async function GET(request) {
   try {
     const manager = getPayToManager(routeOptions());
@@ -46,10 +46,7 @@ export async function GET(request) {
     if (!decision.paid) return unpaid();
     // Only here, after verify and settle both succeeded, does the reply carry a receipt.
     const receipt = paymentResponse(decision.settled);
-    return Response.json(
-      { content: 'demo-paid-content' },
-      receipt === null ? {} : { headers: { 'PAYMENT-RESPONSE': receipt } },
-    );
+    return Response.json({ content: 'demo-paid-content' }, { headers: paidHeaders(receipt) });
   } catch (error) {
     return refusal(error);
   }
