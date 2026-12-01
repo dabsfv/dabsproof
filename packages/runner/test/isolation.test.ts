@@ -42,10 +42,12 @@ describe('isolation', () => {
     expect(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).private).toBe(true);
     // The wallet stays inside the runner: the CLI does not import it, no tracked file elsewhere names its
     // files, its source makes no network call, and its tests never read the real home folder.
-    expect(files.filter((f) => /wallet(\.js|-cli)/.test(readFileSync(f, 'utf8'))).length).toBe(0);
-    expect(texts.filter((t) => t.includes('wallet.ts') || t.includes('wallet-cli')).length).toBe(0);
+    expect(files.filter((f) => /wallet(\.js|-cli|-path)/.test(readFileSync(f, 'utf8'))).length).toBe(0);
+    expect(
+      texts.filter((t) => t.includes('wallet.ts') || t.includes('wallet-cli') || t.includes('wallet-path')).length,
+    ).toBe(0);
     const NETWORK_USE = /\bfetch\s*\(|['"`](?:node:)?(?:http|https|net|dns)['"`]/;
-    for (const name of ['wallet.ts', 'wallet-cli.ts']) {
+    for (const name of ['wallet.ts', 'wallet-cli.ts', 'wallet-path.ts']) {
       expect(NETWORK_USE.test(readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8'))).toBe(false);
     }
     const walletTest = readFileSync(new URL('./wallet.test.ts', import.meta.url), 'utf8');
@@ -573,7 +575,7 @@ describe('isolation', () => {
     // Exactly these modules: no journal, journal-format, send, fund or chain module, and no core.
     expect(specifiers.sort()).toEqual([
       './authorise.js',
-      './wallet.js',
+      './wallet-path.js',
       '@dabsproof/evm',
       '@noble/curves/secp256k1.js',
       '@noble/hashes/utils.js',
@@ -581,12 +583,13 @@ describe('isolation', () => {
       'node:path',
     ]);
     expect(/\bimport\s*\(|\brequire\s*\(/.test(source)).toBe(false);
-    // From node:fs, read-only calls only; from wallet.ts, the folder parts only.
+    // From node:fs, read-only calls only; from wallet-path.ts, the folder parts only (and nothing from
+    // wallet.ts, which writes keys).
     expect(source.match(/^import [^;]*? from 'node:fs';$/gm)).toEqual([
       "import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from 'node:fs';",
     ]);
-    expect(source.match(/^import [^;]*? from '\.\/wallet\.js';$/gm)).toEqual([
-      "import { walletFolderParts } from './wallet.js';",
+    expect(source.match(/^import [^;]*? from '\.\/wallet-path\.js';$/gm)).toEqual([
+      "import { walletFolderParts } from './wallet-path.js';",
     ]);
     const CHANGES =
       /\b(?:writeSync|write|writeFile|appendFile|unlink|rm|rmdir|rename|truncate|ftruncate|chmod|fchmod|lchmod|chown|fchown|lchown|copyFile|cp|symlink|link|mkdir|mkdtemp|utimes|futimes|createWriteStream|fsync)(?:Sync)?\s*\(/;

@@ -23,7 +23,7 @@ import { RequestBudget } from '../src/budget.js';
 import { openJournal } from '../src/journal.js';
 import { type PayInput, payOnce } from '../src/pay.js';
 import { TRANSFER_DOMAIN, transferDigest } from '../src/typed-data.js';
-import { walletFolderParts } from '../src/wallet.js';
+import { walletFolderParts } from '../src/wallet-path.js';
 
 const seen = vi.hoisted(() => ({ opened: [] as string[], writes: 0, failWriteAt: 0 }));
 vi.mock('node:fs', async (importOriginal) => {

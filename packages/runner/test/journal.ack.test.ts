@@ -31,7 +31,7 @@ import { acknowledgeUnfinished, JOURNAL_FILE_NAME, openJournal } from '../src/jo
 import { buildLine } from '../src/journal-format.js';
 import { payOnce } from '../src/pay.js';
 import { TRANSFER_DOMAIN } from '../src/typed-data.js';
-import { walletFolderParts } from '../src/wallet.js';
+import { walletFolderParts } from '../src/wallet-path.js';
 
 const fault = vi.hoisted(() => ({ writes: 0, failAt: 0, short: false, fsync: false }));
 vi.mock('node:fs', async (importOriginal) => {

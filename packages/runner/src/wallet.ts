@@ -7,8 +7,8 @@
 import { createECDH, randomBytes as nodeRandomBytes } from 'node:crypto';
 import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, statSync, writeSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { brand } from '@dabsproof/brand';
 import { publicKeyToAddress } from '@dabsproof/evm';
+import { walletFolderParts } from './wallet-path.js';
 
 export const WALLET_NETWORK = 'eip155:84532';
 export const WALLET_ROLES = ['buyer', 'relayer'] as const;
@@ -37,11 +37,6 @@ export type WalletResult =
   | { ok: false; code: WalletCode; written?: WalletRole[] };
 
 const MAX_DRAWS = 8;
-
-/** The folder below the home folder, as parts: the config folder, the product slug, wallets, the network. */
-export function walletFolderParts(): string[] {
-  return ['.config', brand.slug, 'wallets', WALLET_NETWORK.replace(':', '-')];
-}
 
 /** Exactly ['--network', <value>] is accepted; anything else is args-invalid. The value is checked by createWallets. */
 export function parseArgs(

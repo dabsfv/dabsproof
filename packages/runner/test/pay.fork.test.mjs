@@ -40,7 +40,7 @@ import {
 } from '../src/index.ts';
 import { openJournal } from '../src/journal.ts';
 import { payOnce } from '../src/pay.ts';
-import { walletFolderParts } from '../src/wallet.ts';
+import { walletFolderParts } from '../src/wallet-path.ts';
 
 const ASKED = process.env.DABSPROOF_PAID_E2E === '1';
 const BIN = process.env.DABSPROOF_ANVIL_BIN;

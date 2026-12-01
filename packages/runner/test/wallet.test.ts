@@ -14,8 +14,10 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { brand } from '@dabsproof/brand';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createWallets, parseArgs, WALLET_NETWORK, walletFolderParts } from '../src/wallet.js';
+import { createWallets, parseArgs, WALLET_NETWORK } from '../src/wallet.js';
+import { walletFolderParts } from '../src/wallet-path.js';
 
 const homes: string[] = [];
 afterEach(() => {
@@ -139,5 +141,11 @@ describe('createWallets (throwaway testnet keys only)', () => {
     ]) {
       expect(parseArgs(argv)).toEqual({ ok: false, code: 'args-invalid' });
     }
+  });
+});
+
+describe('walletFolderParts', () => {
+  it('returns the config folder, the product slug, wallets and the network, and its network is WALLET_NETWORK', () => {
+    expect(walletFolderParts()).toEqual(['.config', brand.slug, 'wallets', WALLET_NETWORK.replace(':', '-')]);
   });
 });

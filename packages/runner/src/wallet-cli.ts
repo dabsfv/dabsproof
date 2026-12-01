@@ -3,7 +3,8 @@
 // This is the only place that reads HOME and the command line. It prints the two addresses and the
 // folder (as a ~ path) on success, or one line with a code on refusal. It never prints a key, the
 // random bytes, HOME or a full path. Nothing here signs, funds or sends anything.
-import { createWallets, parseArgs, walletFolderParts } from './wallet.js';
+import { createWallets, parseArgs } from './wallet.js';
+import { walletFolderParts } from './wallet-path.js';
 
 const args = parseArgs(process.argv.slice(2));
 if (!args.ok) {

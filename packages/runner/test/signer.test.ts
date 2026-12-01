@@ -30,7 +30,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { authorise, readPlanForSigning } from '../src/authorise.js';
 import { planFingerprint, signPlan } from '../src/signer.js';
 import { TRANSFER_DOMAIN } from '../src/typed-data.js';
-import { walletFolderParts } from '../src/wallet.js';
+import { walletFolderParts } from '../src/wallet-path.js';
 
 const seen = vi.hoisted(() => ({
   opened: [] as string[],

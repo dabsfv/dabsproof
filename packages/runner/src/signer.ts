@@ -16,7 +16,7 @@ import { publicKeyToAddress } from '@dabsproof/evm';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { isCheckedPlan, readPlanForSigning } from './authorise.js';
-import { walletFolderParts } from './wallet.js';
+import { walletFolderParts } from './wallet-path.js';
 
 export type SignReason =
   | 'plan-not-checked'
