@@ -791,14 +791,19 @@ describe('isolation', () => {
     });
     expect(named).toEqual([]);
   });
-  it('acknowledgeUnfinished is named only in journal.ts among the runner sources, and nowhere outside the runner', () => {
+  it('acknowledgeUnfinished is named only in journal.ts and ack-cli.ts among the runner sources, and nowhere outside the runner', () => {
     // A whole-word match, so that a longer name which merely contains acknowledgeUnfinished is not counted as naming it.
     const NAME = /(?<![A-Za-z0-9_$])acknowledgeUnfinished(?![A-Za-z0-9_$])/;
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
       .filter((f) => statSync(f).isFile());
-    expect(srcFiles.filter((f) => NAME.test(readFileSync(f, 'utf8'))).map((f) => basename(f))).toEqual(['journal.ts']);
+    expect(
+      srcFiles
+        .filter((f) => NAME.test(readFileSync(f, 'utf8')))
+        .map((f) => basename(f))
+        .sort(),
+    ).toEqual(['ack-cli.ts', 'journal.ts']);
     const root = fileURLToPath(new URL('../../../', import.meta.url));
     const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
       cwd: root,
@@ -809,5 +814,34 @@ describe('isolation', () => {
       .filter((f) => statSync(join(root, f)).isFile());
     expect(outside.length > 0).toBe(true);
     expect(outside.filter((f) => NAME.test(readFileSync(join(root, f), 'utf8')))).toEqual([]);
+  });
+
+  it('ack-cli.ts and its wrapper import only what they need, send nothing, read no environment or key, and stay inside the runner', () => {
+    const specifiersOf = (s: string) => [...s.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1]);
+    const cli = readFileSync(new URL('../src/ack-cli.ts', import.meta.url), 'utf8');
+    const main = readFileSync(new URL('../src/ack-cli-main.ts', import.meta.url), 'utf8');
+    // ack-cli.ts: the journal only, and no output, process, clock or randomness of its own.
+    expect(specifiersOf(cli)).toEqual(['./journal.js']);
+    for (const banned of ['node:', 'process.', 'console', 'Date.now', 'Math.random', 'fetch', '.key']) {
+      expect(cli.includes(banned), `ack-cli.ts: ${banned}`).toBe(false);
+    }
+    // The wrapper: ack-cli.ts, one read-only call from node:fs, and node:url; no environment.
+    expect(specifiersOf(main).sort()).toEqual(['./ack-cli.js', 'node:fs', 'node:url']);
+    expect(main.match(/^import [^;]*? from 'node:fs';$/gm)).toEqual(["import { realpathSync } from 'node:fs';"]);
+    for (const banned of ['process.env', 'homedir', 'console', 'fetch', 'child_process', '.key', 'journal']) {
+      expect(main.includes(banned), `ack-cli-main.ts: ${banned}`).toBe(false);
+    }
+    for (const s of [cli, main]) expect(/\bimport\s*\(|\brequire\s*\(/.test(s)).toBe(false);
+    // Nothing outside the runner names either file, and the CLI's source does not.
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    expect(outside.length > 0).toBe(true);
+    expect(outside.filter((f) => readFileSync(join(root, f), 'utf8').includes('ack-cli'))).toEqual([]);
   });
 });
