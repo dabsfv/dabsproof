@@ -16,9 +16,9 @@
 // run, att and last event.
 //
 // A separate route, acknowledgeUnfinished, lets a person close one attempt that has no closing line,
-// so that the journal can be opened again. It runs the same checks, needs a confirmation that names the
-// attempt and says no run is active, writes exactly one closing line, and gives no journal handle.
-// openJournal never closes an attempt.
+// so that the journal can be opened again. It runs the same checks but never creates the file, needs
+// a confirmation that names the attempt and says no run is active, writes exactly one closing line,
+// and gives no journal handle. openJournal never closes an attempt.
 //
 // Known limits. There is no lock: two processes could open the same journal at once (Node has no
 // flock, and a lock file would need a delete). A second writer's lines would break the order and be
@@ -149,13 +149,19 @@ type Checked =
   | { ok: true; fd: number; entries: JournalEntry[]; size: number }
   | { ok: false; reason: JournalOpenReason };
 
+/** Only for mode 'existing': there is no journal file in the folder, and none was made. */
+type Missing = { ok: false; reason: 'journal-missing' };
+
 /**
  * Steps 4 to 8, shared by openJournal and acknowledgeUnfinished: the folder by metadata, the file
  * opened without following a link and checked, its size, and its whole text read back through the
  * line rules and the order rules. Gives the open descriptor, the entries and the size; every refusal
- * closes the descriptor first. Unfinished attempts are left to the caller.
+ * closes the descriptor first. Unfinished attempts are left to the caller. Mode 'create' (openJournal)
+ * makes the file if it is not there; mode 'existing' (acknowledgeUnfinished) never makes it.
  */
-function openChecked(dir: string, maxBytes: number): Checked {
+function openChecked(dir: string, maxBytes: number, mode: 'create'): Checked;
+function openChecked(dir: string, maxBytes: number, mode: 'existing'): Checked | Missing;
+function openChecked(dir: string, maxBytes: number, mode: 'create' | 'existing'): Checked | Missing {
   const uid = typeof process.getuid === 'function' ? process.getuid() : -1;
   const NOFOLLOW = constants.O_NOFOLLOW;
   if (uid < 0 || typeof NOFOLLOW !== 'number' || NOFOLLOW === 0) return { ok: false, reason: 'journal-dir-invalid' };
@@ -179,10 +185,14 @@ function openChecked(dir: string, maxBytes: number): Checked {
 
   // 5: the file. A link at the file's own name makes the open fail (no link is followed).
   const file = join(dir, JOURNAL_FILE_NAME);
+  const create = mode === 'create' ? constants.O_CREAT : 0;
   let fd: number;
   try {
-    fd = openSync(file, constants.O_RDWR | constants.O_APPEND | constants.O_CREAT | NOFOLLOW, FILE_MODE);
-  } catch {
+    fd = openSync(file, constants.O_RDWR | constants.O_APPEND | create | NOFOLLOW, FILE_MODE);
+  } catch (e) {
+    if (mode === 'existing' && (e as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
+      return { ok: false, reason: 'journal-missing' };
+    }
     return { ok: false, reason: 'journal-unwritable' };
   }
   // 8: every refusal from here on closes the file first.
@@ -276,7 +286,7 @@ export function openJournal(options: JournalOptions): JournalOpenResult {
   const maxBytes = capOf(maxGiven);
   if (maxBytes === null) return { ok: false, reason: 'journal-dir-invalid' };
 
-  const checked = openChecked(dir as string, maxBytes);
+  const checked = openChecked(dir as string, maxBytes, 'create');
   if (!checked.ok) return checked;
   const { fd, entries } = checked;
   const left = unfinishedOf(entries);
@@ -398,7 +408,8 @@ const NO_RUN_ACTIVE_NOTE =
  * confirm it writes nothing and gives the attempt's details. With confirm { run, att, fp,
  * noRunActive: true } naming that attempt, it writes one line: an outcome of could-not-verify after
  * send-begin, or a refused line after intent or signed, both with reason acknowledged. The file is
- * closed before it returns, on every path.
+ * closed before it returns, on every path. It never creates the journal file: a folder without one
+ * gives journal-nothing-unfinished.
  */
 export function acknowledgeUnfinished(options: AcknowledgeOptions): AcknowledgeResult {
   let dir: unknown;
@@ -416,8 +427,10 @@ export function acknowledgeUnfinished(options: AcknowledgeOptions): AcknowledgeR
   const maxBytes = capOf(maxGiven);
   if (maxBytes === null || typeof clock !== 'function') return no('journal-dir-invalid');
 
-  const checked = openChecked(dir as string, maxBytes);
-  if (!checked.ok) return no(checked.reason);
+  // The file is opened only if it is already there: a folder with no journal has nothing unfinished,
+  // and is left exactly as it was.
+  const checked = openChecked(dir as string, maxBytes, 'existing');
+  if (!checked.ok) return no(checked.reason === 'journal-missing' ? 'journal-nothing-unfinished' : checked.reason);
   const { fd, entries, size } = checked;
   try {
     const left = unfinishedOf(entries);

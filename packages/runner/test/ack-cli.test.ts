@@ -1,7 +1,16 @@
 // The command that closes one unfinished journal attempt by hand: its argument rules, and runAck on
 // journals in temporary folders only, each removed afterwards. The built command is not run here.
 // Fingerprints and addresses are made at run time; no key, signature or nonce.
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -187,6 +196,21 @@ describe('ack-cli: on a journal in a temporary folder', () => {
       });
       expect(readFileSync(file).equals(before)).toBe(true);
     });
+  });
+
+  it('a fresh empty folder: journal-nothing-unfinished, exit 1, and the folder stays empty', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), PREFIX)));
+    try {
+      const dir = join(root, 'journal');
+      mkdirSync(dir);
+      chmodSync(dir, 0o700);
+      const refused = { exitCode: 1, stdout: '', stderr: 'journal-nothing-unfinished\n' };
+      expect(run([dir])).toEqual(refused);
+      expect(run([dir, ...CONFIRM])).toEqual(refused);
+      expect(readdirSync(dir)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('a relative folder or one inside the repo is refused by the journal checks, with only the code', () => {

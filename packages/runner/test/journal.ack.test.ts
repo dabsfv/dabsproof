@@ -395,6 +395,31 @@ describe('acknowledge: what can be seen', () => {
   });
 });
 
+describe('acknowledge: a folder with no journal file', () => {
+  it('no journal file, without or with confirm: journal-nothing-unfinished, and the folder stays empty', async () => {
+    await withJournal(({ dir }) => {
+      expect(readdirSync(dir)).toEqual([]);
+      expect(ack(dir)).toEqual({ ok: false, reason: 'journal-nothing-unfinished' });
+      expect(readdirSync(dir)).toEqual([]);
+      expect(ack(dir, confirmFor())).toEqual({ ok: false, reason: 'journal-nothing-unfinished' });
+      expect(readdirSync(dir)).toEqual([]);
+    });
+  });
+
+  it('a journal made by openJournal with nothing unfinished: journal-nothing-unfinished, unchanged', async () => {
+    await withJournal(({ dir, file }) => {
+      const opened = openJournal({ dir, repoRoot: REPO, run: 'run-a' });
+      if (!opened.ok) throw new Error(opened.reason);
+      opened.journal.close();
+      expect(readdirSync(dir)).toEqual([JOURNAL_FILE_NAME]);
+      const before = readFileSync(file);
+      expect(reasonOf(ack(dir))).toBe('journal-nothing-unfinished');
+      expect(reasonOf(ack(dir, confirmFor()))).toBe('journal-nothing-unfinished');
+      expect(readFileSync(file).equals(before)).toBe(true);
+    });
+  });
+});
+
 describe('acknowledge: end to end with payOnce', () => {
   it('an outcome write that fails leaves send-begin open; acknowledging closes it; the next payOnce with a new att is paid', async () => {
     await withJournal(async ({ root, dir }) => {
