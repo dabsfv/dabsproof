@@ -74,9 +74,9 @@ const OLD_TITLES: Record<string, string> = {
 
 describe('X402-03 version 5', () => {
   it('reports version 5, with a changelog line for it', () => {
-    expect(entry?.version).toBe(5);
-    expect(entry?.changelog.at(-1)?.version).toBe(5);
-    expect(entry?.changelog.at(-1)?.change).toContain('.query-variants now has its own texts');
+    expect(entry?.version).toBe(6);
+    expect(entry?.changelog.at(-1)?.version).toBe(6);
+    expect(entry?.changelog.find((l) => l.version === 5)?.change).toContain('.query-variants now has its own texts');
   });
 
   it('gives .query-variants its own live texts, and no static ones', () => {
@@ -100,7 +100,7 @@ describe('X402-03 version 5', () => {
     for (const s of entry?.subChecks ?? []) {
       if (s.id === 'X402-03.query-variants') continue;
       expect(s.static, s.id).toEqual(OLD_STATIC[s.id]);
-      expect(s.live, s.id).toBeUndefined();
+      if (s.id !== 'X402-03.cross-route') expect(s.live, s.id).toBeUndefined();
     }
   });
 });
@@ -109,7 +109,10 @@ describe('live texts across the registry', () => {
   const full = checks.flatMap((e) => (e.status === 'active' || e.status === 'experimental' ? e.subChecks : []));
 
   it('appear only on .query-variants, and only on live or both sub-checks', () => {
-    expect(full.filter((s) => s.live !== undefined).map((s) => s.id)).toEqual(['X402-03.query-variants']);
+    expect(full.filter((s) => s.live !== undefined).map((s) => s.id)).toEqual([
+      'X402-03.cross-route',
+      'X402-03.query-variants',
+    ]);
     for (const s of full) if (s.live) expect(['live', 'both']).toContain(s.kind);
   });
 

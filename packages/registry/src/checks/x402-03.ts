@@ -3,7 +3,7 @@ import { BASE_SEPOLIA, COULD_NOT_VERIFY, COVERS_ONLY, FIRST_DATE, FIRST_VERSION,
 
 export const x402_03 = {
   id: 'X402-03',
-  version: 5,
+  version: 6,
   status: 'experimental',
   title: 'A payment is tied to the route it was made for',
   severity: 'medium',
@@ -47,6 +47,11 @@ export const x402_03 = {
         'found-no-problem-within-scheme': `No two routes in your route manifest that use the same payment scheme share the same network, asset, price and payment address. ${COVERS_ONLY}`,
         'not-applicable':
           'Fewer than two of the routes checked share the same payment scheme, network, asset and price, so there was nothing to compare.',
+      },
+      live: {
+        'found-a-problem':
+          "A payment made for one route was accepted by another route, and that route's content was served.",
+        'found-no-problem': `A payment made for one route was refused by another route. ${COVERS_ONLY}`,
       },
     },
     {
@@ -148,6 +153,12 @@ export const x402_03 = {
       date: FIRST_DATE,
       change:
         'The live check .query-variants now has its own texts for found a problem and found no problem. The other texts are unchanged.',
+    },
+    {
+      version: 6,
+      date: FIRST_DATE,
+      change:
+        'The live part of .cross-route now has its own texts for found a problem and found no problem. The other texts are unchanged.',
     },
   ],
 } satisfies CheckInput;

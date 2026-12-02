@@ -13,7 +13,7 @@ Tiers chosen by details of the request, such as a query string, were not tried; 
 | could not verify | 0 |
 | not applicable | 2 |
 
-## X402-03: A payment is tied to the route it was made for (version 5, experimental)
+## X402-03: A payment is tied to the route it was made for (version 6, experimental)
 
 ### X402-03.dup-index: found no problem
 

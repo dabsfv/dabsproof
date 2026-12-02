@@ -19,7 +19,7 @@ These routes have a different payment address or index than in your earlier mani
 | could not verify | 0 |
 | not applicable | 1 |
 
-## X402-03: A payment is tied to the route it was made for (version 5, experimental)
+## X402-03: A payment is tied to the route it was made for (version 6, experimental)
 
 ### X402-03.dup-index: found no problem
 

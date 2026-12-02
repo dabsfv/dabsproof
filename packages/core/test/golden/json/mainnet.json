@@ -38,7 +38,7 @@
     {
       "checkId": "X402-03",
       "title": "A payment is tied to the route it was made for",
-      "version": 5,
+      "version": 6,
       "status": "experimental",
       "results": [
         {

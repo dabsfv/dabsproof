@@ -787,6 +787,11 @@ exports[`snapshots > registry 1`] = `
         "date": "2026-11-18",
         "version": 5,
       },
+      {
+        "change": "The live part of .cross-route now has its own texts for found a problem and found no problem. The other texts are unchanged.",
+        "date": "2026-11-18",
+        "version": 6,
+      },
     ],
     "escalation": [
       {
@@ -832,6 +837,10 @@ exports[`snapshots > registry 1`] = `
       {
         "id": "X402-03.cross-route",
         "kind": "both",
+        "live": {
+          "found-a-problem": "A payment made for one route was accepted by another route, and that route's content was served.",
+          "found-no-problem": "A payment made for one route was refused by another route. This covers only what this check tried.",
+        },
         "static": {
           "found-a-problem": "These routes share the same network, asset, price and payment address in your route manifest. On our test shop, that was enough for a payment made for one route to work on another. This report sent no payment, so it has not confirmed this for your service.",
           "found-no-problem": "No two routes in your route manifest share the same network, asset, price and payment address. This covers only what this check tried.",
@@ -914,7 +923,7 @@ exports[`snapshots > registry 1`] = `
       },
     ],
     "title": "A payment is tied to the route it was made for",
-    "version": 5,
+    "version": 6,
     "whatItTests": "Whether a payment made for one paid route can be used on a different paid route that has the same price and terms.",
     "whatSomeoneCouldDo": "Pay for one route and use that payment to get a different route with the same price, or use one payment across many routes.",
   },
