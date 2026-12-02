@@ -3,7 +3,7 @@ import { BASE_SEPOLIA, COULD_NOT_VERIFY, COVERS_ONLY, FIRST_DATE, FIRST_VERSION,
 
 export const x402_02 = {
   id: 'X402-02',
-  version: 1,
+  version: 2,
   status: 'experimental',
   title: 'Content only after the payment has settled',
   severity: 'high',
@@ -33,8 +33,25 @@ export const x402_02 = {
   },
   subChecks: [
     { id: 'X402-02.code-order', title: 'The code sends content only after settlement succeeds', kind: 'static' },
-    { id: 'X402-02.balance-race', title: 'Two fresh payments from a wallet that can pay for only one', kind: 'live' },
+    {
+      id: 'X402-02.balance-race',
+      title: 'Two fresh payments from a wallet that can pay for only one',
+      kind: 'live',
+      live: {
+        'found-a-problem':
+          'Content was served for more payments than were settled, when two payments were sent together from a wallet that could pay for only one.',
+        'found-no-problem': `Two payments sent together from a wallet that could pay for only one: at most one was served, and it was settled. The two may not have reached your service at the same moment. ${COVERS_ONLY}`,
+      },
+    },
   ],
   references: [],
-  changelog: [{ version: 1, date: FIRST_DATE, change: FIRST_VERSION }],
+  changelog: [
+    { version: 1, date: FIRST_DATE, change: FIRST_VERSION },
+    {
+      version: 2,
+      date: FIRST_DATE,
+      change:
+        'The live part of .balance-race now has its own texts for found a problem and found no problem. The other texts are unchanged.',
+    },
+  ],
 } satisfies CheckInput;

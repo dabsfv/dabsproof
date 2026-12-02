@@ -690,6 +690,11 @@ exports[`snapshots > registry 1`] = `
         "date": "2026-11-18",
         "version": 1,
       },
+      {
+        "change": "The live part of .balance-race now has its own texts for found a problem and found no problem. The other texts are unchanged.",
+        "date": "2026-11-18",
+        "version": 2,
+      },
     ],
     "evidence": [
       "code-citation",
@@ -733,11 +738,15 @@ exports[`snapshots > registry 1`] = `
       {
         "id": "X402-02.balance-race",
         "kind": "live",
+        "live": {
+          "found-a-problem": "Content was served for more payments than were settled, when two payments were sent together from a wallet that could pay for only one.",
+          "found-no-problem": "Two payments sent together from a wallet that could pay for only one: at most one was served, and it was settled. The two may not have reached your service at the same moment. This covers only what this check tried.",
+        },
         "title": "Two fresh payments from a wallet that can pay for only one",
       },
     ],
     "title": "Content only after the payment has settled",
-    "version": 1,
+    "version": 2,
     "whatItTests": "Whether your service waits for the payment to settle before it sends the paid content.",
     "whatSomeoneCouldDo": "Get paid content without paying, by sending a payment that is valid when checked but never settles, for example because the same funds are spent elsewhere first.",
   },

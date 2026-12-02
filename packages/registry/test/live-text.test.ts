@@ -110,6 +110,7 @@ describe('live texts across the registry', () => {
 
   it('appear only on .query-variants, and only on live or both sub-checks', () => {
     expect(full.filter((s) => s.live !== undefined).map((s) => s.id)).toEqual([
+      'X402-02.balance-race',
       'X402-03.cross-route',
       'X402-03.query-variants',
       'X402-06.standin-always-valid',
