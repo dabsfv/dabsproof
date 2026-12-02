@@ -542,6 +542,12 @@ const MAX_LATER = 9;
 export interface ReplayPaths {
   firstPath?: unknown;
   laterPath?: unknown;
+  /**
+   * For the route check: another route on the same seller that the first wave is sent to, at firstPath
+   * (which must then have a different pathname from input.path). Only with firstPath and no later
+   * copies. The unpaid request, the terms, the signature and the paid slot stay on input.route.
+   */
+  firstRoute?: unknown;
 }
 
 /** The longest variant path allowed: core keeps a path up to this many characters. input.path itself is not limited here. */
@@ -607,6 +613,39 @@ function pathsOf(
 /** The send phase's facts for copies sent to another path: the path and the records' URL change, nothing else. */
 const atPath = (r: Ready, path: string | null): Ready =>
   path === null ? r : { ...r, path, url: `${r.target.origin}${path}` };
+
+/** A route key for firstRoute: a leading /, at most PATH_VARIANT_MAX_CHARS, and no white space, \, # or control character. */
+const isRouteKey = (v: unknown): v is string =>
+  typeof v === 'string' && v.length <= PATH_VARIANT_MAX_CHARS && /^\/[^\s\\#]*$/.test(v) && !hasControl(v);
+
+/**
+ * The other route for the first wave, from options and a copy of the input read once. 'unchecked'
+ * when the copy's own target, route or path is not usable (the input checks refuse it); null when
+ * firstRoute, or what must go with it, is not allowed.
+ */
+function crossOf(
+  input: PayInput,
+  options: Record<string, unknown>,
+  later: number,
+): { route: string; path: string } | 'unchecked' | null {
+  try {
+    const { firstRoute, firstPath, laterPath } = options;
+    if (!isPlain(input)) return 'unchecked';
+    const target = checkTarget((input.target as { origin?: unknown } | null)?.origin, { local: true });
+    const { route, path } = input;
+    if (!target.ok || typeof route !== 'string' || !route.startsWith('/') || typeof path !== 'string') {
+      return 'unchecked';
+    }
+    if (later !== 0 || laterPath !== undefined) return null;
+    if (!isRouteKey(firstRoute) || firstRoute === route) return null;
+    if (typeof firstPath !== 'string' || firstPath === '' || firstPath.length > PATH_VARIANT_MAX_CHARS) return null;
+    if (!sendablePath(target.target.origin, firstPath)) return null;
+    if (pathnameOf(firstPath) === pathnameOf(path)) return null;
+    return { route: firstRoute, path: firstPath };
+  } catch {
+    return null;
+  }
+}
 
 /** The waves, read once; null if either is not a whole number in range. */
 function wavesOf(copies: unknown): { first: number; later: number } | null {
@@ -683,6 +722,14 @@ export async function payThenReplay(
 ): Promise<ReplayResult> {
   const waves = wavesOf(copies);
   const w = waves ?? { first: 1, later: 0 };
+  // firstRoute (the route check) takes its own path below; without it nothing here changes.
+  let fixed: Record<string, unknown> | null = null;
+  try {
+    if (isPlain(options) && options.firstRoute !== undefined) fixed = { ...options };
+  } catch {
+    // A getter that throws: left to pathsOf, which refuses it as before.
+  }
+  if (fixed !== null) return replayElsewhere(input, waves, fixed);
   // With no options, the input goes to attempt exactly as given; with options, a copy read once.
   const paths = options === undefined ? { input, first: null, later: null } : pathsOf(input, options);
   const problem = waves === null ? 'copies-invalid' : paths === null ? 'path-variant-invalid' : null;
@@ -705,6 +752,55 @@ export async function payThenReplay(
     const all = [...firstWave, ...(await Promise.all(laterWave))];
     return { closing: combine(all), payload: all };
   });
+  return replayResult(r);
+}
+
+/**
+ * The route check's send: one signature for input.route, exactly as payThenReplay makes it, with the
+ * first wave sent to firstPath on firstRoute instead. Every check is made at stage input, before any
+ * request or signature: a bad firstRoute or firstPath, later copies, or no free slot for firstRoute in
+ * the shared budget. The first wave's slots are taken from the shared budget under firstRoute before
+ * anything is sent (RequestBudget cannot look without taking) and held until the copies are done, so
+ * a refusal after this point counts them without sending. The paid slot stays on input.route.
+ */
+async function replayElsewhere(
+  input: PayInput,
+  waves: { first: number; later: number } | null,
+  options: Record<string, unknown>,
+): Promise<ReplayResult> {
+  const copy = pathsOf(input, {})?.input ?? input;
+  const cross = waves === null ? null : crossOf(copy, options, waves.later);
+  let problem: string | null = waves === null ? 'copies-invalid' : cross === null ? 'route-variant-invalid' : null;
+  const held: { release: () => void }[] = [];
+  try {
+    if (problem === null && waves !== null && cross !== null && cross !== 'unchecked') {
+      const budget = (copy as { budget?: unknown }).budget;
+      if (budget instanceof RequestBudget) {
+        for (let i = 0; i < waves.first && problem === null; i++) {
+          const slot = budget.begin(cross.route);
+          if (slot.ok) held.push(slot);
+          else problem = slot.code;
+        }
+      }
+    }
+    // A refusal here frees the slots taken above at once; their counts stay, as nothing was sent.
+    if (problem !== null) for (const slot of held.splice(0)) slot.release();
+    const r = await attempt(copy, 0, problem, async (sent) => {
+      const ready =
+        cross !== null && cross !== 'unchecked'
+          ? { ...sent, route: cross.route, path: cross.path, url: `${sent.target.origin}${cross.path}` }
+          : sent;
+      const firstWave = await Promise.all(held.map((slot) => copyTask(ready, 'first', slot.release)));
+      return { closing: combine(firstWave), payload: firstWave };
+    });
+    return replayResult(r);
+  } finally {
+    for (const slot of held) slot.release();
+  }
+}
+
+/** payThenReplay's frozen result from one attempt. */
+function replayResult(r: Done<CopyResult[]> | Failure): ReplayResult {
   if (!r.ok) {
     return deepFreeze({
       ok: false,
