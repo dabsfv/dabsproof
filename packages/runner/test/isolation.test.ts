@@ -777,7 +777,7 @@ describe('isolation', () => {
     });
     expect(named).toEqual([]);
   });
-  it('pay.ts sends only through sendLocal, imports only the allowed modules, touches no key or file, and only the tests and the three named run modules import it', () => {
+  it('pay.ts sends only through sendLocal, imports only the allowed modules, touches no key or file, and only the tests and the four named run modules import it', () => {
     const source = readFileSync(new URL('../src/pay.ts', import.meta.url), 'utf8');
     const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
     expect(specifiers.sort()).toEqual([
@@ -820,13 +820,18 @@ describe('isolation', () => {
       const t = readFileSync(f, 'utf8');
       return NAME.test(t) || t.includes('payOnce');
     });
-    // Three runner files may import it, each with exactly its import line below: live-x402-01-run.ts
-    // (no payOnce), live-x402-03-run.ts, and live-x402-04-run.ts (no payThenReplay). Every other runner
-    // source file still names neither.
+    // Four runner files may import it, each with exactly its import line below: live-x402-01-run.ts
+    // (no payOnce), live-x402-03-run.ts, live-x402-03-cross-run.ts, and live-x402-04-run.ts (no
+    // payThenReplay). Every other runner source file still names neither.
     expect(importing.map((f) => basename(f)).sort()).toEqual([
       'live-x402-01-run.ts',
+      'live-x402-03-cross-run.ts',
       'live-x402-03-run.ts',
       'live-x402-04-run.ts',
+    ]);
+    const crossText = readFileSync(new URL('../src/live-x402-03-cross-run.ts', import.meta.url), 'utf8');
+    expect(crossText.match(/^import [^;]*? from '\.\/pay\.js';$/gm)).toEqual([
+      "import { type PayInput, type PayResult, payOnce, payThenReplay, type ReplayResult, sendablePath } from './pay.js';",
     ]);
     const queryText = readFileSync(new URL('../src/live-x402-03-run.ts', import.meta.url), 'utf8');
     expect(queryText.match(/^import [^;]*? from '\.\/pay\.js';$/gm)).toEqual([
@@ -992,10 +997,18 @@ describe('isolation', () => {
     const naming = (name: string, self: string) =>
       srcFiles.filter((f) => basename(f) !== self && readFileSync(f, 'utf8').includes(name)).map((f) => basename(f));
     expect(naming('live-x402-04-run', 'live-x402-04-run.ts')).toEqual([]);
-    // The query check's run module may also name the helper, for replyFacts only.
-    expect(naming('unpaid-get', 'unpaid-get.ts').sort()).toEqual(['live-x402-03-run.ts', 'live-x402-04-run.ts']);
+    // The query and cross-route run modules may also name the helper, for replyFacts only.
+    expect(naming('unpaid-get', 'unpaid-get.ts').sort()).toEqual([
+      'live-x402-03-cross-run.ts',
+      'live-x402-03-run.ts',
+      'live-x402-04-run.ts',
+    ]);
     const queryRun = readFileSync(new URL('../src/live-x402-03-run.ts', import.meta.url), 'utf8');
     expect(queryRun.match(/^import [^;]*? from '\.\/unpaid-get\.js';$/gm)).toEqual([
+      "import { replyFacts } from './unpaid-get.js';",
+    ]);
+    const crossRun = readFileSync(new URL('../src/live-x402-03-cross-run.ts', import.meta.url), 'utf8');
+    expect(crossRun.match(/^import [^;]*? from '\.\/unpaid-get\.js';$/gm)).toEqual([
       "import { replyFacts } from './unpaid-get.js';",
     ]);
     // Nothing outside the runner names them.
@@ -1056,6 +1069,88 @@ describe('isolation', () => {
       .filter((f) => statSync(join(root, f)).isFile());
     expect(outside.length > 0).toBe(true);
     const NAMES = ['live-x402-03-run', 'runQueryCheck', 'summariseVariant', 'inputsProblem', 'sumSpent'];
+    expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
+  });
+
+  it('live-x402-03-cross.ts is pure: its two imports, no time, randomness, output or payment code, and only its run module names it', () => {
+    const source = readFileSync(new URL('../src/live-x402-03-cross.ts', import.meta.url), 'utf8');
+    const lines = source.match(/^import [^;]*? from ['"][^'"]+['"];$/gm) ?? [];
+    expect(lines).toEqual([
+      "import { LIVE_SETTLEMENT_PATHS, type LiveCounts, type LiveOutcome, type LiveSettlementPath } from './live-x402-01.js';",
+      "import type { PaidCopySummary } from './live-x402-03.js';",
+    ]);
+    expect(/\bimport\s*\(|\brequire\s*\(/.test(source)).toBe(false);
+    for (const banned of [
+      'node:',
+      'console',
+      'process.',
+      'Date.now',
+      'Math.random',
+      'fetch',
+      'pay.js',
+      'pay.ts',
+      'payOnce',
+      'payThenReplay',
+      'sendLocal',
+      'unpaid-get',
+    ]) {
+      expect(source.includes(banned), `live-x402-03-cross.ts: ${banned}`).toBe(false);
+    }
+    // Only its run module names it among the other runner source files.
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const others = readdirSync(own, { recursive: true })
+      .map((f) => join(own, String(f)))
+      .filter((f) => statSync(f).isFile() && basename(f) !== 'live-x402-03-cross.ts');
+    expect(
+      others.filter((f) => readFileSync(f, 'utf8').includes('live-x402-03-cross')).map((f) => basename(f)),
+    ).toEqual(['live-x402-03-cross-run.ts']);
+  });
+
+  it('live-x402-03-cross-run.ts: its imports, no reply content, header or payment header of its own, and nothing else names it', () => {
+    const source = readFileSync(new URL('../src/live-x402-03-cross-run.ts', import.meta.url), 'utf8');
+    const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '').sort();
+    expect(specifiers).toEqual(['./live-x402-03-cross.js', './live-x402-03.js', './pay.js', './unpaid-get.js']);
+    expect(source.includes("import type { PaidCopySummary } from './live-x402-03.js';")).toBe(true);
+    expect(/\bimport\s*\(|\brequire\s*\(/.test(source)).toBe(false);
+    // No reply content and no header of any kind: body and header as whole words, responseHeaders and
+    // the payment header names do not appear.
+    expect(/\bbody\b|\bheaders?\b|responseHeaders|\bfetch\b/i.test(source)).toBe(false);
+    for (const banned of [
+      'payment-signature',
+      'x-payment',
+      'payment-required',
+      'payment-response',
+      'PAYMENT-',
+      'cache-control',
+      'node:',
+      'console',
+      'process.',
+      'Date.now',
+      'Math.random',
+    ]) {
+      expect(source.includes(banned), `live-x402-03-cross-run.ts: ${banned}`).toBe(false);
+    }
+    // A copy's record is only ever handed, unopened, to replyFacts: every whole-word use of record is
+    // one such call.
+    const records = source.match(/\brecord\b/g) ?? [];
+    const handed = source.match(/replyFacts\([A-Za-z0-9_.]*\.record\)/g) ?? [];
+    expect(records.length > 0 && records.length === handed.length).toBe(true);
+    // No other runner source file names it, and nothing outside the runner does.
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const srcFiles = readdirSync(own, { recursive: true })
+      .map((f) => join(own, String(f)))
+      .filter((f) => statSync(f).isFile() && basename(f) !== 'live-x402-03-cross-run.ts');
+    expect(srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-x402-03-cross-run'))).toEqual([]);
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    expect(outside.length > 0).toBe(true);
+    const NAMES = ['live-x402-03-cross', 'runCrossRouteCheck', 'judgeCrossRoute', 'summariseCross'];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
   });
 });
