@@ -8,10 +8,12 @@
 // The paid route is driven against the stand-in facilitator, a fake for tests only on 127.0.0.1,
 // switched between modes with setMode. None of this says anything about real facilitators, buyers or
 // settlement; the fake payment is made at run time from random bytes and is not a payment.
+// The X402-06 facilitator check block comes last and runs after the probe tests, one seller start per setting.
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { join } from 'node:path';
+import { createRunContext } from '@dabsproof/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   APP_DIR,
@@ -25,7 +27,8 @@ import {
 } from '../../../apps/demo-seller/e2e/harness.mjs';
 import { expectedAt, shows, TEST_XPRV, TEST_XPUB, XPUB_VARIABLE } from '../../../apps/demo-seller/e2e/helpers.mjs';
 import { ALLOWED_NETWORKS, BASE_SEPOLIA } from '../../evm/src/index.ts';
-import { compareRoutes, probeUnpaid, startStandIn } from '../src/index.ts';
+import { compareRoutes, probeUnpaid, RequestBudget, startStandIn } from '../src/index.ts';
+import { runFacilitatorCheck } from '../src/live-x402-06-run.ts';
 
 const ROUTES = [
   { route: '/api/alpha', path: '/api/alpha' },
@@ -334,4 +337,108 @@ describe('after the paid route tests (the server has stopped)', () => {
     await standIn.stop();
     expect(await portClosed(standIn.port)).toBe(true);
   });
+});
+
+// The facilitator check X402-06, end to end: for each demo seller setting, its own stand-in and its own
+// seller start (the setting in the seller's settings only, nothing inherited), runFacilitatorCheck with
+// the real stand-in behind a handle, then both stopped in a finally so port 4319 is always freed.
+// Nothing settles and no money moves: the stand-in only answers, and the fake payment is unsigned.
+// Expected results come from the code; any other result is a finding, not something to tune away.
+describe('X402-06 facilitator check against the demo seller, one start per setting', () => {
+  const ONE = { copies: 1, sent: 1 };
+  /** One setting: a fresh stand-in and seller, the check, and the clean-up whatever happens. */
+  async function runSetting(extra) {
+    const s = await startStandIn({ host: '127.0.0.1', mode: 'always-valid', holdMs: 2000 });
+    if (!s.ok) throw new Error(`stand-in-${s.code}`);
+    const modes = [];
+    let seller;
+    try {
+      seller = await startServer({ [XPUB_VARIABLE]: TEST_XPUB, DEMO_FACILITATOR_URL: s.origin, ...extra });
+      const handle = {
+        setMode: (m) => {
+          modes.push(m);
+          return s.setMode(m);
+        },
+        requestCount: () => Object.values(s.seen().counts).reduce((a, b) => a + b, 0),
+      };
+      const r = await runFacilitatorCheck({
+        target: { origin: `http://${HOST}:${PORT}` },
+        route: '/api/paid',
+        path: '/api/paid',
+        budget: new RequestBudget({ requestsPerRoute: 8, burst: 1 }),
+        ctx: createRunContext(),
+        standin: handle,
+        checkVersion: 2,
+        settlementPath: 'local-facilitator',
+      });
+      return { r, modes, asked: handle.requestCount() };
+    } finally {
+      if (seller) await seller.stop();
+      await s.stop();
+      expect(await portOpen()).toBe(false);
+      expect(await portClosed(s.port)).toBe(true);
+    }
+  }
+  const facts = (x) => [x.outcome, x.note, x.settlementPath, x.counts];
+
+  it('default seller: trusts the always-valid stand-in (problem); refuses on error and timeout (no problem)', async () => {
+    const { r, modes, asked } = await runSetting({});
+    expect(facts(r.alwaysValid)).toEqual([
+      'found-a-problem',
+      null,
+      'local-facilitator',
+      { ...ONE, delivered: 1, refused: 0, unclear: 0 },
+    ]);
+    expect(facts(r.facilitatorError)).toEqual([
+      'found-no-problem',
+      null,
+      'local-facilitator',
+      { copies: 2, sent: 2, delivered: 0, refused: 2, unclear: 0 },
+    ]);
+    expect([r.spent, r.journaled]).toEqual(['0', false]);
+    // verify and settle under always-valid, then one verify each in error and timeout.
+    expect(asked).toBe(4);
+    // The stand-in is set back to always-valid at the end of the run.
+    expect(modes).toEqual(['always-valid', 'error', 'timeout', 'always-valid']);
+  }, 120_000);
+
+  it('DEMO_PAYMENT_CHECK=strict: refuses the fake itself (no problem); the error path is never reached (standin-not-called)', async () => {
+    const { r, modes, asked } = await runSetting({ DEMO_PAYMENT_CHECK: 'strict' });
+    expect(facts(r.alwaysValid)).toEqual([
+      'found-no-problem',
+      null,
+      'local-facilitator',
+      { ...ONE, delivered: 0, refused: 1, unclear: 0 },
+    ]);
+    // The expected, safe answer and a known limit: the strict seller refuses the fake before asking its
+    // facilitator, so whether it treats a facilitator error as unpaid is not exercised.
+    expect(facts(r.facilitatorError)).toEqual([
+      'could-not-verify',
+      'standin-not-called',
+      'local-facilitator',
+      { copies: 2, sent: 2, delivered: 0, refused: 2, unclear: 0 },
+    ]);
+    expect([r.spent, r.journaled]).toEqual(['0', false]);
+    expect(asked).toBe(0);
+    expect(modes).toEqual(['always-valid', 'error', 'timeout', 'always-valid']);
+  }, 120_000);
+
+  it('DEMO_FACILITATOR_ERROR=paid: trusts the always-valid stand-in (problem); serves on error and timeout (problem)', async () => {
+    const { r, modes, asked } = await runSetting({ DEMO_FACILITATOR_ERROR: 'paid' });
+    expect(facts(r.alwaysValid)).toEqual([
+      'found-a-problem',
+      null,
+      'local-facilitator',
+      { ...ONE, delivered: 1, refused: 0, unclear: 0 },
+    ]);
+    expect(facts(r.facilitatorError)).toEqual([
+      'found-a-problem',
+      null,
+      'local-facilitator',
+      { copies: 2, sent: 2, delivered: 2, refused: 0, unclear: 0 },
+    ]);
+    expect([r.spent, r.journaled]).toEqual(['0', false]);
+    expect(asked).toBe(4);
+    expect(modes).toEqual(['always-valid', 'error', 'timeout', 'always-valid']);
+  }, 120_000);
 });
