@@ -11,7 +11,7 @@ import {
 
 export const x402_06 = {
   id: 'X402-06',
-  version: 1,
+  version: 2,
   status: 'experimental',
   title: "The seller checks the facilitator's answer",
   severity: 'medium',
@@ -45,11 +45,20 @@ export const x402_06 = {
       id: 'X402-06.standin-always-valid',
       title: 'With a test facilitator that approves everything, your service still checks the payment itself',
       kind: 'live',
+      live: {
+        'found-a-problem':
+          'The seller served content for a payment that named the wrong recipient and amount, because the test facilitator said it was valid.',
+        'found-no-problem': `The seller refused a payment that named the wrong recipient and amount, even when the test facilitator said it was valid. ${COVERS_ONLY}`,
+      },
     },
     {
       id: 'X402-06.facilitator-error',
       title: 'Your service treats an error from the facilitator as unpaid',
       kind: 'live',
+      live: {
+        'found-a-problem': 'The seller served content when its facilitator gave an error or no answer.',
+        'found-no-problem': `The seller refused the payment when its facilitator gave an error or no answer. ${COVERS_ONLY}`,
+      },
     },
     {
       id: 'X402-06.facilitator-config-source',
@@ -58,5 +67,13 @@ export const x402_06 = {
     },
   ],
   references: [],
-  changelog: [{ version: 1, date: FIRST_DATE, change: FIRST_VERSION }],
+  changelog: [
+    { version: 1, date: FIRST_DATE, change: FIRST_VERSION },
+    {
+      version: 2,
+      date: FIRST_DATE,
+      change:
+        'The live part of the two live sub-checks now has its own texts for found a problem and found no problem. The other texts are unchanged.',
+    },
+  ],
 } satisfies CheckInput;

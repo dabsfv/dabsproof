@@ -1103,6 +1103,11 @@ exports[`snapshots > registry 1`] = `
         "date": "2026-11-18",
         "version": 1,
       },
+      {
+        "change": "The live part of the two live sub-checks now has its own texts for found a problem and found no problem. The other texts are unchanged.",
+        "date": "2026-11-18",
+        "version": 2,
+      },
     ],
     "escalation": [
       {
@@ -1144,11 +1149,19 @@ exports[`snapshots > registry 1`] = `
       {
         "id": "X402-06.standin-always-valid",
         "kind": "live",
+        "live": {
+          "found-a-problem": "The seller served content for a payment that named the wrong recipient and amount, because the test facilitator said it was valid.",
+          "found-no-problem": "The seller refused a payment that named the wrong recipient and amount, even when the test facilitator said it was valid. This covers only what this check tried.",
+        },
         "title": "With a test facilitator that approves everything, your service still checks the payment itself",
       },
       {
         "id": "X402-06.facilitator-error",
         "kind": "live",
+        "live": {
+          "found-a-problem": "The seller served content when its facilitator gave an error or no answer.",
+          "found-no-problem": "The seller refused the payment when its facilitator gave an error or no answer. This covers only what this check tried.",
+        },
         "title": "Your service treats an error from the facilitator as unpaid",
       },
       {
@@ -1158,7 +1171,7 @@ exports[`snapshots > registry 1`] = `
       },
     ],
     "title": "The seller checks the facilitator's answer",
-    "version": 1,
+    "version": 2,
     "whatItTests": "Whether your service checks that the facilitator (the payment service that checks and settles payments) really approved and settled the payment, and what it does when the facilitator gives an error or an unexpected answer.",
     "whatSomeoneCouldDo": "Get paid content without paying, if your service treats an error, a timeout or a changed answer from the facilitator as success, or if someone else can change which facilitator your service uses.",
   },

@@ -112,6 +112,8 @@ describe('live texts across the registry', () => {
     expect(full.filter((s) => s.live !== undefined).map((s) => s.id)).toEqual([
       'X402-03.cross-route',
       'X402-03.query-variants',
+      'X402-06.standin-always-valid',
+      'X402-06.facilitator-error',
     ]);
     for (const s of full) if (s.live) expect(['live', 'both']).toContain(s.kind);
   });
