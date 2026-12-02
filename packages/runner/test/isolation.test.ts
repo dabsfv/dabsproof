@@ -1241,4 +1241,36 @@ describe('isolation', () => {
       .filter((f) => statSync(f).isFile() && basename(f) !== 'fake-payment-get.ts');
     expect(others.filter((f) => readFileSync(f, 'utf8').includes('fake-payment-get'))).toEqual([]);
   });
+
+  it('live-x402-06.ts is pure: its one import, no time, randomness, output, sending or payment code, and nothing calls it yet', () => {
+    const source = readFileSync(new URL('../src/live-x402-06.ts', import.meta.url), 'utf8');
+    const lines = source.match(/^import [^;]*? from ['"][^'"]+['"];$/gm) ?? [];
+    expect(lines).toEqual([
+      "import { LIVE_SETTLEMENT_PATHS, type LiveCounts, type LiveOutcome, type LiveSettlementPath } from './live-x402-01.js';",
+    ]);
+    expect(/\bimport\s*\(|\brequire\s*\(/.test(source)).toBe(false);
+    for (const banned of [
+      'node:',
+      'console',
+      'process.',
+      'Date.now',
+      'Math.random',
+      'fetch',
+      'pay.js',
+      'pay.ts',
+      'payOnce',
+      'payThenReplay',
+      'sendLocal',
+      'unpaid-get',
+      'fake-payment-get',
+    ]) {
+      expect(source.includes(banned), `live-x402-06.ts: ${banned}`).toBe(false);
+    }
+    // No other runner source file names it yet.
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const others = readdirSync(own, { recursive: true })
+      .map((f) => join(own, String(f)))
+      .filter((f) => statSync(f).isFile() && basename(f) !== 'live-x402-06.ts');
+    expect(others.filter((f) => readFileSync(f, 'utf8').includes('live-x402-06'))).toEqual([]);
+  });
 });
