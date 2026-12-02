@@ -25,6 +25,7 @@ import {
   MAX_READINGS,
   READING_PAUSE_MS,
   runBalanceRace,
+  SETTLE_DEADLINE_MS,
   settledCount,
   summarisePayment,
   unitsOf,
@@ -41,7 +42,7 @@ const T0 = 1_700_000_000;
 // A fake settlement transaction hash, 32 bytes of 0xef, made at run time.
 const TX_HASH = `0x${'ef'.repeat(32)}`;
 const PAID_TEXT = '{"content":"demo-paid-content"}';
-const RUN_FIELDS = ['journaled', 'reason', 'result', 'spent'];
+const RUN_FIELDS = ['journaled', 'reason', 'result', 'settled', 'spent'];
 const FIELDS = ['checkId', 'checkVersion', 'counts', 'note', 'outcome', 'settlementPath', 'subCheckId', 'verifiedBy'];
 
 // ---- the pure parts ----
@@ -354,30 +355,31 @@ describe('runBalanceRace, end to end', () => {
       // Both paid requests arrived before either was answered: the two were in flight together.
       expect(seller.log.filter((e) => e !== 'unpaid')).toEqual(PAID_THEN_ANSWERED);
       expect(seller.log.filter((e) => e === 'unpaid').length).toBe(2);
-      expect([b.calls, sleep.pauses]).toEqual([3, [READING_PAUSE_MS]]);
+      // A pause before each reading after the payments; the drop shows at once and the next agrees.
+      expect([b.calls, sleep.pauses, r.settled]).toEqual([3, [READING_PAUSE_MS, READING_PAUSE_MS], 1]);
     });
   });
 
-  it('balance moving 1000, 600, 0, 0: waited for until two in a row agree (3 pauses)', async () => {
+  it('balance moving 1000, 600, 0: a second change after the drop is unknown (balance-unclear)', async () => {
     const b = balances(['1000', '1000', '600', '0', '0']);
     const sleep = sleeper();
     await withSetup({ answer: correct, read: b.read, sleep: sleep.fn }, async ({ input }) => {
       const r = await runBalanceRace(input);
       shapeOf(r);
-      expect([r.result.outcome, r.result.note]).toEqual(['found-no-problem', null]);
-      expect([b.calls, sleep.pauses]).toEqual([5, [500, 500, 500]]);
+      expect([r.result.outcome, r.result.note, r.settled]).toEqual(['could-not-verify', 'balance-unclear', null]);
+      expect([b.calls, sleep.pauses]).toEqual([4, [500, 500, 500]]);
     });
   });
 
-  it(`a balance that never agrees twice in ${MAX_READINGS} readings: balance-unclear, after ${MAX_READINGS - 1} pauses`, async () => {
+  it('a balance that keeps changing after it drops (1000, 0, 1000, ...): balance-unclear at the second change', async () => {
     const b = balances((i) => (i === 0 ? '1000' : i % 2 === 0 ? '0' : '1000'));
     const sleep = sleeper();
     await withSetup({ answer: () => PLAIN, read: b.read, sleep: sleep.fn }, async ({ input }) => {
       const r = await runBalanceRace(input);
       shapeOf(r);
-      expect([r.result.outcome, r.result.note]).toEqual(['could-not-verify', 'balance-unclear']);
-      expect(b.calls).toBe(1 + MAX_READINGS);
-      expect(sleep.pauses).toEqual(Array.from({ length: MAX_READINGS - 1 }, () => READING_PAUSE_MS));
+      expect([r.result.outcome, r.result.note, r.settled]).toEqual(['could-not-verify', 'balance-unclear', null]);
+      expect(b.calls).toBe(4);
+      expect(sleep.pauses).toEqual([READING_PAUSE_MS, READING_PAUSE_MS, READING_PAUSE_MS]);
       expect(r.spent).toBe('2000');
     });
   });
@@ -385,18 +387,81 @@ describe('runBalanceRace, end to end', () => {
   it.each([
     { name: 'unreadable after the payments', readings: ['1000', null], calls: 2 },
     { name: 'unreadable on the second reading', readings: ['1000', '0', null], calls: 3 },
-    { name: 'higher after than before', readings: ['1000', '2000', '2000'], calls: 3 },
+    { name: 'higher after than before', readings: ['1000', '2000', '2000'], calls: 2 },
     { name: 'a fall that is not a whole price', readings: ['1000', '500', '500'], calls: 3 },
     { name: 'a reading that is not a whole number', readings: ['1000', '1e3', '1e3'], calls: 2 },
+    { name: 'unreadable part-way, before any drop', readings: ['1000', '1000', '1000', null], calls: 4 },
   ])('balance $name: could-not-verify (balance-unclear)', async ({ readings, calls }) => {
     const b = balances(readings);
     await withSetup({ answer: () => PLAIN, read: b.read, sleep: sleeper().fn }, async ({ input }) => {
       const r = await runBalanceRace(input);
       shapeOf(r);
-      expect([r.result.outcome, r.result.note]).toEqual(['could-not-verify', 'balance-unclear']);
+      expect([r.result.outcome, r.result.note, r.settled]).toEqual(['could-not-verify', 'balance-unclear', null]);
       expect([b.calls, r.spent]).toEqual([calls, '2000']);
     });
   });
+
+  it('a drop seen only at reading 5, then held: settled 1, after waiting past where two equal readings came first', async () => {
+    const b = balances(['1000', '1000', '1000', '1000', '1000', '0', '0']);
+    const sleep = sleeper();
+    await withSetup({ answer: correct, read: b.read, sleep: sleep.fn }, async ({ input }) => {
+      const r = await runBalanceRace(input);
+      shapeOf(r);
+      expect([r.result.outcome, r.result.note, r.settled]).toEqual(['found-no-problem', null, 1]);
+      // Readings 1 and 2 already agreed at 1000; the run kept reading until the drop at 5 and its
+      // confirmation at 6: 1 before and 6 after.
+      expect([b.calls, sleep.pauses.length]).toEqual([7, 6]);
+    });
+  });
+
+  it('a drop at reading 5 and a different reading next (500, then 0): settled null', async () => {
+    const b = balances(['1000', '1000', '1000', '1000', '1000', '500', '0']);
+    await withSetup({ answer: correct, read: b.read, sleep: sleeper().fn }, async ({ input }) => {
+      const r = await runBalanceRace(input);
+      shapeOf(r);
+      expect([r.result.outcome, r.result.note, r.settled]).toEqual(['could-not-verify', 'balance-unclear', null]);
+      expect(b.calls).toBe(7);
+    });
+  });
+
+  it(`never drops: exactly ${MAX_READINGS} readings after the payments (${SETTLE_DEADLINE_MS} ms), settled 0`, async () => {
+    const b = balances(['1000']);
+    const sleep = sleeper();
+    await withSetup({ answer: () => REFUSED, read: b.read, sleep: sleep.fn }, async ({ input }) => {
+      const r = await runBalanceRace(input);
+      shapeOf(r);
+      expect([r.result.outcome, r.result.note, r.settled]).toEqual(['could-not-verify', 'nothing-settled', 0]);
+      expect([MAX_READINGS, b.calls]).toEqual([16, 17]);
+      expect(sleep.pauses).toEqual(Array.from({ length: 16 }, () => 500));
+      expect(sleep.pauses.reduce((a, n) => a + n, 0)).toBe(8000);
+    });
+  });
+
+  it('drops at once and holds: stops after 2 readings, settled 1', async () => {
+    const b = balances(['1000', '0', '0', '0', '0']);
+    const sleep = sleeper();
+    await withSetup({ answer: correct, read: b.read, sleep: sleep.fn }, async ({ input }) => {
+      const r = await runBalanceRace(input);
+      expect([r.settled, b.calls, sleep.pauses.length]).toEqual([1, 3, 2]);
+    });
+  });
+
+  it.each([
+    { name: 'never drops', readings: ['1000'], settled: 0 },
+    { name: 'drops only at the last reading', readings: [...Array(16).fill('1000'), '0'], settled: null },
+    { name: 'drops at reading 15 and holds', readings: [...Array(15).fill('1000'), '0', '0'], settled: 1 },
+  ])(
+    'reads never above 17 (1 before, at most 16 after): $name gives settled $settled',
+    async ({ readings, settled }) => {
+      const b = balances(readings);
+      await withSetup({ answer: () => PLAIN, read: b.read, sleep: sleeper().fn }, async ({ input }) => {
+        const r = await runBalanceRace(input);
+        expect(r.settled).toBe(settled);
+        expect(b.calls <= 17).toBe(true);
+        expect(b.calls).toBe(17);
+      });
+    },
+  );
 
   it.each([
     { name: '0', before: '0' },
@@ -412,7 +477,7 @@ describe('runBalanceRace, end to end', () => {
       shapeOf(r);
       expect([r.result.outcome, r.result.note]).toEqual(['could-not-verify', 'payment-not-sent']);
       expect(r.result.counts).toEqual({ copies: 2, sent: 0, delivered: 0, refused: 0, unclear: 2 });
-      expect([r.spent, r.journaled, r.reason]).toEqual(['0', false, 'funding-unclear']);
+      expect([r.spent, r.journaled, r.reason, r.settled]).toEqual(['0', false, 'funding-unclear', null]);
       expect([seller.log, b.calls, sleep.pauses]).toEqual([[], 1, []]);
     });
   });
@@ -421,7 +486,7 @@ describe('runBalanceRace, end to end', () => {
     const b = balances([1000n, 0n, 0n]);
     await withSetup({ answer: correct, read: b.read, sleep: sleeper().fn }, async ({ input }) => {
       const r = await runBalanceRace(input);
-      expect([r.result.outcome, r.spent]).toEqual(['found-no-problem', '2000']);
+      expect([r.result.outcome, r.spent, r.settled]).toEqual(['found-no-problem', '2000', 1]);
     });
   });
 
@@ -433,7 +498,7 @@ describe('runBalanceRace, end to end', () => {
       shapeOf(r);
       expect([r.result.outcome, r.result.note]).toEqual(['could-not-verify', 'payment-not-sent']);
       expect(r.result.counts).toEqual({ copies: 2, sent: 1, delivered: 1, refused: 0, unclear: 1 });
-      expect([r.spent, r.journaled, r.reason]).toEqual(['1000', true, 'route-request-limit']);
+      expect([r.spent, r.journaled, r.reason, r.settled]).toEqual(['1000', true, 'route-request-limit', 1]);
       expect(seller.log.filter((e) => e === 'paid').length).toBe(1);
     });
   });
@@ -445,7 +510,7 @@ describe('runBalanceRace, end to end', () => {
       const r = await runBalanceRace({ ...input, second: { ...input.second, journal: full } } as BalanceRaceInput);
       shapeOf(r);
       expect([r.result.outcome, r.result.note]).toEqual(['could-not-verify', 'payment-not-sent']);
-      expect([r.spent, r.journaled, r.reason]).toEqual(['1000', false, 'journal-full']);
+      expect([r.spent, r.journaled, r.reason, r.settled]).toEqual(['1000', false, 'journal-full', 1]);
       expect(seller.log.filter((e) => e === 'paid').length).toBe(1);
     });
   });
@@ -458,7 +523,7 @@ describe('runBalanceRace, end to end', () => {
       const r = await runBalanceRace(input);
       shapeOf(r);
       expect([r.result.outcome, r.result.note, r.result.checkVersion]).toEqual(['could-not-verify', 'not-run', 2]);
-      expect([r.spent, r.journaled, r.reason, seller.log]).toEqual(['0', false, null, []]);
+      expect([r.spent, r.journaled, r.reason, seller.log, r.settled]).toEqual(['0', false, null, [], null]);
     });
     const b = balances(['1000', '0', '0']);
     const badSleep = async () => {
@@ -468,7 +533,7 @@ describe('runBalanceRace, end to end', () => {
       const r = await runBalanceRace(input);
       shapeOf(r);
       expect([r.result.outcome, r.result.note]).toEqual(['could-not-verify', 'not-run']);
-      expect([r.spent, r.journaled]).toEqual(['2000', true]);
+      expect([r.spent, r.journaled, r.settled]).toEqual(['2000', true, null]);
     });
   });
 
@@ -506,14 +571,14 @@ describe('runBalanceRace, end to end', () => {
       shapeOf(r);
       expect([r.result.outcome, r.result.note]).toEqual(['could-not-verify', 'input-invalid']);
       expect(r.result.counts).toEqual({ copies: 0, sent: 0, delivered: 0, refused: 0, unclear: 0 });
-      expect([r.spent, r.journaled, r.reason]).toEqual(['0', false, 'inputs-invalid']);
+      expect([r.spent, r.journaled, r.reason, r.settled]).toEqual(['0', false, 'inputs-invalid', null]);
       expect([seller.log, b.calls, sleep.pauses]).toEqual([[], 0, []]);
     });
   });
 
   it('input that is not an object, or a getter that throws: refused or not-run, never a throw', async () => {
     const r1 = await runBalanceRace(null as never);
-    expect([r1.result.note, r1.spent, r1.reason]).toEqual(['input-invalid', '0', 'inputs-invalid']);
+    expect([r1.result.note, r1.spent, r1.reason, r1.settled]).toEqual(['input-invalid', '0', 'inputs-invalid', null]);
     const hostile = new Proxy({} as BalanceRaceInput, {
       ownKeys() {
         throw new Error('trap');
@@ -521,7 +586,7 @@ describe('runBalanceRace, end to end', () => {
     });
     const r2 = await runBalanceRace(hostile);
     shapeOf(r2);
-    expect([r2.result.note, r2.spent]).toEqual(['not-run', '0']);
+    expect([r2.result.note, r2.spent, r2.settled]).toEqual(['not-run', '0', null]);
   });
 
   it('input fields: each of the 7 read once, nothing else read', async () => {
@@ -535,7 +600,7 @@ describe('runBalanceRace, end to end', () => {
         },
       });
       const r = await runBalanceRace(watched);
-      expect(r.result.outcome).toBe('found-no-problem');
+      expect([r.result.outcome, r.settled]).toEqual(['found-no-problem', 1]);
       expect(reads.sort()).toEqual([
         'checkVersion',
         'first',

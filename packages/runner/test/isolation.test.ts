@@ -384,6 +384,22 @@ describe('isolation', () => {
         // Its throwaway key and three journal folders per run, under a folder made by mkdtempSync.
         writesFiles: true,
       },
+      {
+        file: 'packages/runner/test/x402-02.fork.test.mjs',
+        port: String(18549 + 8),
+        switchLine: "const ASKED = process.env.DABSPROOF_PAID_E2E === '1';",
+        // The same forms as x402-03-cross.fork.test.mjs: the endpoint, the fork's loopback origin (for
+        // its reads and for the facilitator), and the demo seller's loopback origin (named once, for both
+        // payments).
+        urls: [
+          `https://${HOST}`,
+          `http://127.0.0.1:${'$'}{PORT}`,
+          `http://127.0.0.1:${'$'}{PORT}`,
+          `http://127.0.0.1:${'$'}{SELLER_PORT}`,
+        ],
+        // Its throwaway key and two journal folders per run, under a folder made by mkdtempSync.
+        writesFiles: true,
+      },
     ];
     // Tracked files and new files not yet committed (ignored files excluded), read as text.
     const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {

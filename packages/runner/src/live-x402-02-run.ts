@@ -3,11 +3,14 @@
 // file has no chain code of its own. If the starting balance is not exactly one price, or cannot be
 // read, nothing is sent. Otherwise two separate payments, each with its own paid budget, journal and
 // attempt, are started together through payOnce, so neither waits for the other; they share the
-// caller's route budget, so its burst limit covers both. Then the balance is read again until two
-// readings in a row agree, with a fixed pause between readings (through the caller's sleep function,
-// so this file keeps no clock), up to a fixed number of readings. The number of payments the chain
-// settled is the fall in the balance divided by the price, only if that is exact and 0 or 1; anything
-// else is unknown, and the judge then says balance-unclear.
+// caller's route budget, so its burst limit covers both. Then the balance is read once every fixed
+// pause (through the caller's sleep function, so this file keeps no clock) up to a fixed deadline, so
+// that a seller which settles some time after it replies is still seen. The wait ends early only once
+// the balance has dropped below the starting balance and the next reading agrees. A balance that has
+// not dropped by the deadline means nothing settled (0); a drop of exactly one price, confirmed by the
+// next reading, means one settled (1). Any other change (a rise, a second change after the drop, a drop
+// that is not one price, a drop seen only at the last reading) or a failed reading at any point is
+// unknown (null), and the judge then says balance-unclear.
 //
 // From each payment this keeps only whether it was sent, its status, and its reply's digest and
 // length through replyFacts; it reads no reply content and no receipt of its own. The judge in
@@ -41,11 +44,19 @@ export interface BalanceRaceRun {
   journaled: boolean;
   /** The first reason either payment gave, or this module's own code. */
   reason: string | null;
+  /** The payments the chain settled, from the wallet's change: 0, 1, or null when not known. */
+  settled: 0 | 1 | null;
 }
 
-/** The pause between balance readings, and the most readings taken after the payments. */
+/** The pause before each balance reading after the payments. */
 export const READING_PAUSE_MS = 500;
-export const MAX_READINGS = 20;
+/** How long after the payments a settle may take to show in the balance. */
+export const SETTLE_DEADLINE_MS = 8000;
+/**
+ * The most readings after the payments: 16. With the one reading before them that is 17, within a read
+ * budget of 20 requests.
+ */
+export const MAX_READINGS = SETTLE_DEADLINE_MS / READING_PAUSE_MS;
 
 const PRICE = /^[1-9][0-9]{0,77}$/;
 const DECIMAL = /^(?:0|[1-9][0-9]{0,77})$/;
@@ -164,7 +175,7 @@ export async function runBalanceRace(input: BalanceRaceInput): Promise<BalanceRa
         second: null,
         settled: null,
       });
-      return done({ result, spent: '0', journaled: false, reason: 'inputs-invalid' });
+      return done({ result, spent: '0', journaled: false, reason: 'inputs-invalid', settled: null });
     }
     checkVersion = version;
     const unit = BigInt(price as string);
@@ -181,25 +192,42 @@ export async function runBalanceRace(input: BalanceRaceInput): Promise<BalanceRa
         second: NOT_SENT,
         settled: null,
       });
-      return done({ result, spent: '0', journaled: false, reason: 'funding-unclear' });
+      return done({ result, spent: '0', journaled: false, reason: 'funding-unclear', settled: null });
     }
 
     // Both started together: neither waits for the other.
     started = true;
     paid = await Promise.all([payOnce(firstIn), payOnce(secondIn)]);
 
-    // Read until two readings in a row agree; an unreadable reading ends the wait with nothing known.
-    let after: bigint | null = null;
-    let last = await read();
-    for (let i = 1; i < MAX_READINGS && last !== null; i++) {
+    // A reading after each pause, up to the deadline. Until the balance drops, keep reading; once it
+    // has dropped, the next reading must agree (then stop) or the change is unknown. A failed reading,
+    // or a balance above the starting one, ends the wait with nothing known.
+    let known = true;
+    let dropped: bigint | null = null;
+    let confirmed: bigint | null = null;
+    for (let i = 0; i < MAX_READINGS; i++) {
       await wait(READING_PAUSE_MS);
-      const next = await read();
-      if (next !== null && next === last) {
-        after = next;
+      const now = await read();
+      if (now === null || now > before) {
+        known = false;
         break;
       }
-      last = next;
+      if (dropped === null) {
+        if (now < before) dropped = now;
+        continue;
+      }
+      if (now === dropped) confirmed = now;
+      else known = false;
+      break;
     }
+    // Never dropped by the deadline: nothing settled. Dropped but not confirmed: unknown.
+    const settled = !known
+      ? null
+      : dropped === null
+        ? settledCount(before, before, unit)
+        : confirmed === null
+          ? null
+          : settledCount(before, confirmed, unit);
 
     // pay.ts counts each payment's value as spent, so this reads 2000 for two payments of 1000 even
     // when the wallet, funded for one, could only settle 1000.
@@ -209,11 +237,12 @@ export async function runBalanceRace(input: BalanceRaceInput): Promise<BalanceRa
         settlementPath: label,
         first: summarisePayment(paid[0] as PayResult),
         second: summarisePayment(paid[1] as PayResult),
-        settled: settledCount(before, after, unit),
+        settled,
       }),
       spent: spentOf(paid),
       journaled: paid.every((r) => r.journaled),
       reason: paid.map((r) => r.reason).find((r) => r !== null) ?? null,
+      settled,
     });
   } catch {
     // What is known so far is passed on: nothing spent before the payments started; not known if they
@@ -223,6 +252,7 @@ export async function runBalanceRace(input: BalanceRaceInput): Promise<BalanceRa
       spent: !started ? '0' : paid.length === 0 ? null : spentOf(paid),
       journaled: paid.length > 0 && paid.every((r) => r.journaled),
       reason: null,
+      settled: null,
     });
   }
 }
