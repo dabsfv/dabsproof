@@ -50,3 +50,22 @@ export function strictPaymentCheck(env = process.env) {
 export function facilitatorErrorIsPaid(env = process.env) {
   return env?.DEMO_FACILITATOR_ERROR === ERROR_IS_PAID;
 }
+
+// One more test-only switch, for the settlement check (X402-02): with DEMO_SETTLE_ORDER=after, exactly,
+// /api/paid asks the facilitator to verify, serves the content at once if the payment is valid (with no
+// receipt), and only SETTLE_DELAY_MS later asks the facilitator to settle, ignoring the answer. This is
+// the weakened behaviour the check must find: two payments that can each pass verify can both be served
+// though only one can settle. By default the content is served only after settlement succeeds. Read per
+// request; off by default; never set by the seller itself; never logged, printed or sent. With strict
+// set too, the strict comparison still runs first. In this path DEMO_FACILITATOR_ERROR is not used: a
+// verify error or no answer gives the 402, so each switch serves only its own check.
+
+export const SETTLE_AFTER = 'after';
+
+/** Test-only: how long the weakened seller waits after serving before it asks the facilitator to settle. */
+export const SETTLE_DELAY_MS = 2000;
+
+/** true only when DEMO_SETTLE_ORDER is exactly "after"; any other value, or none, gives false. */
+export function settleAfterServing(env = process.env) {
+  return env?.DEMO_SETTLE_ORDER === SETTLE_AFTER;
+}

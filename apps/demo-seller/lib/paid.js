@@ -134,6 +134,49 @@ async function post(fetchImpl, url, body, timeoutMs, failedReason) {
   }
 }
 
+/** The settle or verify request body and deadlines, or null when there is nothing to send. */
+function prepared({ headerValue, requirement, facilitatorOrigin, fetch: fetchImpl, timeoutMs, settleTimeoutMs }) {
+  const decoded = decodeHeader(headerValue);
+  if (!decoded.payload) return null;
+  const origin = configuredOrigin(facilitatorOrigin);
+  if (!origin.ok || typeof fetchImpl !== 'function') return null;
+  const body = JSON.stringify({ x402Version: 2, paymentPayload: decoded.payload, paymentRequirements: requirement });
+  return { send: fetchImpl, origin: origin.origin, body, ...deadlinesOf({ timeoutMs, settleTimeoutMs }) };
+}
+
+/**
+ * For the test-only switch DEMO_SETTLE_ORDER=after (lib/mode.js) only: asks the facilitator to verify,
+ * and nothing else. { valid: true } only if verify answers 200 with isValid true; otherwise
+ * { valid: false } with a reason code. Never throws; keeps nothing from the payment.
+ */
+export async function verifyOnly(options) {
+  try {
+    const p = prepared(options ?? {});
+    if (p === null) return { valid: false, reason: 'not-sent' };
+    const verify = await post(p.send, `${p.origin}/verify`, p.body, p.verifyMs, 'verify-failed');
+    if (!verify.json) return { valid: false, reason: verify.reason };
+    return verify.json.isValid === true ? { valid: true } : { valid: false, reason: 'verify-not-valid' };
+  } catch {
+    return { valid: false, reason: 'verify-failed' };
+  }
+}
+
+/**
+ * For the test-only switch DEMO_SETTLE_ORDER=after only: asks the facilitator to settle, once. The
+ * caller ignores the answer; it is { settled: true } only for 200 with success true. Never throws;
+ * keeps nothing from the payment or the reply.
+ */
+export async function settleOnly(options) {
+  try {
+    const p = prepared(options ?? {});
+    if (p === null) return { settled: false };
+    const settle = await post(p.send, `${p.origin}/settle`, p.body, p.settleMs, 'settle-failed');
+    return { settled: settle.json?.success === true };
+  } catch {
+    return { settled: false };
+  }
+}
+
 /**
  * Decides whether a request carrying this payment header counts as paid. requirement is the route's
  * one accepts entry. Paid only if verify answers 200 with isValid true and then settle answers 200

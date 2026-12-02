@@ -1,8 +1,20 @@
 import { getPayToManager } from '@dabsproof/fixkit/next';
 import { entryFor } from '../../../lib/entry.js';
-import { demoMode, facilitatorErrorIsPaid, strictPaymentCheck } from '../../../lib/mode.js';
+import {
+  demoMode,
+  facilitatorErrorIsPaid,
+  SETTLE_DELAY_MS,
+  settleAfterServing,
+  strictPaymentCheck,
+} from '../../../lib/mode.js';
 import { configuredOrigin } from '../../../lib/origin.js';
-import { decidePaid, FACILITATOR_ERROR_REASONS, paymentMatchesTerms } from '../../../lib/paid.js';
+import {
+  decidePaid,
+  FACILITATOR_ERROR_REASONS,
+  paymentMatchesTerms,
+  settleOnly,
+  verifyOnly,
+} from '../../../lib/paid.js';
 import { routeOptions } from '../../../lib/payto.js';
 import { refusal, refusedWith } from '../../../lib/respond.js';
 import { paidHeaders, paymentRequired, paymentResponse } from '../../../lib/x402.js';
@@ -24,7 +36,8 @@ const ROUTE = '/api/paid';
 // receipt. Fix kit refusals stay 503 and come first, with no receipt. Two test-only switches for the
 // facilitator check change this, each off by default (lib/mode.js): DEMO_PAYMENT_CHECK=strict compares
 // the payment with this route's terms before the facilitator is asked, and DEMO_FACILITATOR_ERROR=paid
-// serves the content when the facilitator errs or does not answer in time.
+// serves the content when the facilitator errs or does not answer in time. A third, for the settlement
+// check, DEMO_SETTLE_ORDER=after, serves right after verify and settles a fixed delay later.
 export async function GET(request) {
   try {
     const manager = getPayToManager(routeOptions());
@@ -46,6 +59,17 @@ export async function GET(request) {
     // Test-only switches (lib/mode.js), read per request. Strict: a payment that does not name this
     // route's terms gets the 402 without the facilitator being asked.
     if (strictPaymentCheck() && !paymentMatchesTerms(headerValue, requirement)) return unpaid();
+    // Test-only, for the settlement check: verify, serve at once with no receipt, and settle only
+    // SETTLE_DELAY_MS later, ignoring the answer. Any failure of that later step is swallowed.
+    if (settleAfterServing()) {
+      const options = { headerValue, requirement, facilitatorOrigin: facilitator.origin, fetch: globalThis.fetch };
+      const verified = await verifyOnly(options);
+      if (!verified.valid) return unpaid();
+      setTimeout(() => {
+        settleOnly(options).catch(() => {});
+      }, SETTLE_DELAY_MS);
+      return Response.json({ content: 'demo-paid-content' }, { headers: paidHeaders(null, mode) });
+    }
     const decision = await decidePaid({
       headerValue,
       requirement,
