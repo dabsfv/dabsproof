@@ -1,0 +1,66 @@
+// The test-only mode switch, and what it does to the reply headers at the source. No server is
+// started and nothing is sent. The environment is passed in, so process.env is never changed here.
+import { decodePaymentRequiredHeader } from '@x402/core/http';
+import { describe, expect, it } from 'vitest';
+import { demoMode, WEAKENED } from '../lib/mode.js';
+import { paidHeaders, paymentRequired } from '../lib/x402.js';
+
+const entry = {
+  network: 'eip155:84532',
+  asset: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
+  price: '1000',
+};
+const payTo = `0x${'2'.repeat(40)}`;
+const url = 'http://127.0.0.1:4319/api/paid';
+
+describe('demoMode', () => {
+  it.each([
+    { name: 'the exact word', env: { DEMO_MODE: 'weakened' }, mode: 'weakened' },
+    { name: 'a capital letter', env: { DEMO_MODE: 'Weakened' }, mode: 'default' },
+    { name: 'a leading space', env: { DEMO_MODE: ' weakened' }, mode: 'default' },
+    { name: 'a trailing space', env: { DEMO_MODE: 'weakened ' }, mode: 'default' },
+    { name: 'empty', env: { DEMO_MODE: '' }, mode: 'default' },
+    { name: 'unset', env: {}, mode: 'default' },
+    { name: 'one', env: { DEMO_MODE: '1' }, mode: 'default' },
+    { name: 'true', env: { DEMO_MODE: 'true' }, mode: 'default' },
+    { name: 'default', env: { DEMO_MODE: 'default' }, mode: 'default' },
+  ])('$name gives $mode', ({ env, mode }) => {
+    expect(demoMode(env)).toBe(mode);
+  });
+
+  it('names the one value', () => {
+    expect(WEAKENED).toBe('weakened');
+  });
+});
+
+describe('reply headers in the weakened mode', () => {
+  it('a 402 has no Cache-Control at all; PAYMENT-REQUIRED, content-type, status and body are as in the default', () => {
+    const weak = paymentRequired({ entry, payTo, url, mode: 'weakened' });
+    const usual = paymentRequired({ entry, payTo, url });
+    expect(weak.ok && usual.ok).toBe(true);
+    expect(Object.keys(weak.headers).sort()).toEqual(['PAYMENT-REQUIRED', 'content-type']);
+    expect(Object.keys(weak.headers).some((k) => k.toLowerCase() === 'cache-control')).toBe(false);
+    expect(weak.headers['PAYMENT-REQUIRED']).toBe(usual.headers['PAYMENT-REQUIRED']);
+    expect(weak.headers['content-type']).toBe('application/json');
+    expect([weak.status, weak.body]).toEqual([usual.status, usual.body]);
+    expect(decodePaymentRequiredHeader(weak.headers['PAYMENT-REQUIRED']).resource).toEqual({ url });
+  });
+
+  it('the paid headers have no Cache-Control at all, and keep the receipt when there is one', () => {
+    expect(paidHeaders('cmVjZWlwdA==', 'weakened')).toEqual({ 'PAYMENT-RESPONSE': 'cmVjZWlwdA==' });
+    expect(paidHeaders(null, 'weakened')).toEqual({});
+  });
+
+  it('the default, and any mode other than weakened, is exactly as before', () => {
+    for (const mode of [undefined, 'default', 'Weakened', '']) {
+      const r = paymentRequired({ entry, payTo, url, mode });
+      expect(Object.keys(r.headers)).toEqual(['content-type', 'PAYMENT-REQUIRED', 'Cache-Control']);
+      expect(r.headers['Cache-Control']).toBe('no-store');
+      expect(paidHeaders('cmVjZWlwdA==', mode)).toEqual({
+        'Cache-Control': 'private, no-store',
+        'PAYMENT-RESPONSE': 'cmVjZWlwdA==',
+      });
+      expect(paidHeaders(null, mode)).toEqual({ 'Cache-Control': 'private, no-store' });
+    }
+  });
+});

@@ -1,5 +1,6 @@
 import { getPayToManager } from '@dabsproof/fixkit/next';
 import { entryFor, idText } from '../../../../lib/entry.js';
+import { demoMode } from '../../../../lib/mode.js';
 import { configuredOrigin } from '../../../../lib/origin.js';
 import { routeOptions } from '../../../../lib/payto.js';
 import { refusal, refusedWith } from '../../../../lib/respond.js';
@@ -28,7 +29,7 @@ export async function GET(_request, { params }) {
     if (entry === null) return refusedWith('price-not-found');
     const origin = configuredOrigin(process.env.DEMO_ORIGIN);
     if (!origin.ok) return refusedWith(origin.code);
-    const r = paymentRequired({ entry, payTo, url: `${origin.origin}/api/item/${item.id}` });
+    const r = paymentRequired({ entry, payTo, url: `${origin.origin}/api/item/${item.id}`, mode: demoMode() });
     if (!r.ok) return refusedWith(r.code);
     return new Response(r.body, { status: r.status, headers: r.headers });
   } catch (error) {

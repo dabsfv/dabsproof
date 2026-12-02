@@ -1,5 +1,6 @@
 import { getPayToManager } from '@dabsproof/fixkit/next';
 import { entryFor } from '../../../lib/entry.js';
+import { demoMode } from '../../../lib/mode.js';
 import { configuredOrigin } from '../../../lib/origin.js';
 import { decidePaid } from '../../../lib/paid.js';
 import { routeOptions } from '../../../lib/payto.js';
@@ -29,7 +30,9 @@ export async function GET(request) {
     if (entry === null) return refusedWith('price-not-found');
     const origin = configuredOrigin(process.env.DEMO_ORIGIN);
     if (!origin.ok) return refusedWith(origin.code);
-    const r = paymentRequired({ entry, payTo, url: `${origin.origin}${ROUTE}` });
+    // The test-only mode (lib/mode.js), read once per request and used for this request's reply only.
+    const mode = demoMode();
+    const r = paymentRequired({ entry, payTo, url: `${origin.origin}${ROUTE}`, mode });
     if (!r.ok) return refusedWith(r.code);
     const unpaid = () => new Response(r.body, { status: r.status, headers: r.headers });
     const headerValue = request.headers.get('payment-signature');
@@ -46,7 +49,7 @@ export async function GET(request) {
     if (!decision.paid) return unpaid();
     // Only here, after verify and settle both succeeded, does the reply carry a receipt.
     const receipt = paymentResponse(decision.settled);
-    return Response.json({ content: 'demo-paid-content' }, { headers: paidHeaders(receipt) });
+    return Response.json({ content: 'demo-paid-content' }, { headers: paidHeaders(receipt, mode) });
   } catch (error) {
     return refusal(error);
   }

@@ -33,16 +33,19 @@ const RECEIPT_TEXT = /^[\x21-\x7e]{1,256}$/;
 
 /**
  * Cache-Control for the paid reply and for every 402 reply, following the registry's X402-04 advice:
- * a paid reply is private and not to be stored, and a 402 reply is not to be stored.
+ * a paid reply is private and not to be stored, and a 402 reply is not to be stored. The one exception
+ * is the test-only weakened mode (lib/mode.js), which the caller passes in as mode: then there is no
+ * Cache-Control header at all, so the cache check has something to catch.
  */
 export const PAID_CACHE_CONTROL = 'private, no-store';
 export const REFUSED_CACHE_CONTROL = 'no-store';
 
-/** The paid reply's headers: Cache-Control always, and PAYMENT-RESPONSE when there is a receipt. */
-export function paidHeaders(receipt) {
-  return typeof receipt === 'string'
-    ? { 'Cache-Control': PAID_CACHE_CONTROL, 'PAYMENT-RESPONSE': receipt }
-    : { 'Cache-Control': PAID_CACHE_CONTROL };
+const weakened = (mode) => mode === 'weakened';
+
+/** The paid reply's headers: Cache-Control (unless weakened), and PAYMENT-RESPONSE when there is a receipt. */
+export function paidHeaders(receipt, mode) {
+  const cache = weakened(mode) ? {} : { 'Cache-Control': PAID_CACHE_CONTROL };
+  return typeof receipt === 'string' ? { ...cache, 'PAYMENT-RESPONSE': receipt } : cache;
 }
 
 /**
@@ -63,10 +66,11 @@ export function paymentResponse(settled) {
 
 /**
  * entry: the mapping's route or tier entry ({ scheme?, network, asset, price }); payTo: from the fix
- * kit; url: the URL to name in resource.url (the routes pass DEMO_ORIGIN plus their own path).
+ * kit; url: the URL to name in resource.url (the routes pass DEMO_ORIGIN plus their own path); mode:
+ * the test-only mode from lib/mode.js ('weakened' leaves Cache-Control out; anything else keeps it).
  * Returns { ok: true, status, headers, body } or { ok: false, code }.
  */
-export function paymentRequired({ entry, payTo, url }) {
+export function paymentRequired({ entry, payTo, url, mode }) {
   if (!entry || (entry.scheme ?? 'exact') !== 'exact') return { ok: false, code: 'unsupported-scheme' };
   if (entry.network !== BASE_SEPOLIA) return { ok: false, code: 'unsupported-network' };
   const extra = typeof entry.asset === 'string' ? EXTRA[`${entry.network}|${entry.asset.toLowerCase()}`] : undefined;
@@ -106,7 +110,7 @@ export function paymentRequired({ entry, payTo, url }) {
     headers: {
       'content-type': 'application/json',
       'PAYMENT-REQUIRED': header,
-      'Cache-Control': REFUSED_CACHE_CONTROL,
+      ...(weakened(mode) ? {} : { 'Cache-Control': REFUSED_CACHE_CONTROL }),
     },
     body: json,
   };
