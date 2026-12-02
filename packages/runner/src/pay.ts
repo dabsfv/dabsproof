@@ -25,6 +25,9 @@
 // this file while the copies are sent. One outcome line closes the attempt: paid if any copy is paid,
 // payment-refused if every copy that left got a 402, send-failed if none left, otherwise
 // could-not-verify with the first other copy's code. The value counts as spent once, never per copy.
+// For the query check, an optional firstPath or laterPath sends that wave's copies to a variant of
+// input.path that differs only in its query (checked before anything is signed); the unpaid request,
+// the terms, the journal route and the budget key stay with input.path.
 // Nothing in the runner uses this file yet.
 import { type RequestRecord, RunContext, recordRequest } from '@dabsproof/core';
 import { authorise } from './authorise.js';
@@ -535,6 +538,76 @@ export type ReplayResult =
 
 const MAX_LATER = 9;
 
+/** Where the paid copies go, for the query check: each defaults to input.path. */
+export interface ReplayPaths {
+  firstPath?: unknown;
+  laterPath?: unknown;
+}
+
+/** The longest variant path allowed: core keeps a path up to this many characters. input.path itself is not limited here. */
+export const PATH_VARIANT_MAX_CHARS = 256;
+
+// The same path shape send.ts's buildRequest accepts, copied here so that pay.ts imports nothing new;
+// a test compares the two on a table of paths so they cannot drift apart.
+const SEND_PATH = /^\/[^\\@#\s]*$/;
+const hasControl = (s: string): boolean =>
+  [...s].some((c) => {
+    const n = c.charCodeAt(0);
+    return n < 0x20 || n === 0x7f;
+  });
+
+/** True if buildRequest would send this path to this origin: a leading /, none of \ @ # or white space, no //, no control character, same origin. */
+export function sendablePath(origin: string, path: unknown): boolean {
+  if (typeof path !== 'string' || !SEND_PATH.test(path) || path.includes('//') || hasControl(path)) return false;
+  try {
+    return new URL(`${origin}${path}`).origin === new URL(origin).origin;
+  } catch {
+    return false;
+  }
+}
+
+const pathnameOf = (p: string): string => p.split('?')[0] ?? '';
+
+/** A variant of base: a string, not empty, at most PATH_VARIANT_MAX_CHARS, sendable, the same pathname, and not base itself. */
+function isVariant(origin: string, base: string, candidate: unknown): candidate is string {
+  if (typeof candidate !== 'string' || candidate === '' || candidate.length > PATH_VARIANT_MAX_CHARS) return false;
+  if (!sendablePath(origin, candidate)) return false;
+  return pathnameOf(candidate) === pathnameOf(base) && candidate !== base;
+}
+
+/**
+ * The paths for the two waves, checked against a copy of the input read once. Null means a given path
+ * is not a valid variant. A copy whose own target or path is not usable is left to the input checks.
+ */
+function pathsOf(
+  input: PayInput,
+  options: unknown,
+): { input: PayInput; first: string | null; later: string | null } | null {
+  try {
+    if (!isPlain(options)) return null;
+    const { firstPath, laterPath } = options;
+    if (!isPlain(input)) return { input, first: null, later: null };
+    const copy = { ...input } as PayInput;
+    const target = checkTarget((copy.target as { origin?: unknown } | null)?.origin, { local: true });
+    if (!target.ok || typeof copy.path !== 'string') return { input: copy, first: null, later: null };
+    const origin = target.target.origin;
+    const base = copy.path;
+    if (firstPath !== undefined && !isVariant(origin, base, firstPath)) return null;
+    if (laterPath !== undefined && !isVariant(origin, base, laterPath)) return null;
+    return {
+      input: copy,
+      first: firstPath === undefined ? null : (firstPath as string),
+      later: laterPath === undefined ? null : (laterPath as string),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** The send phase's facts for copies sent to another path: the path and the records' URL change, nothing else. */
+const atPath = (r: Ready, path: string | null): Ready =>
+  path === null ? r : { ...r, path, url: `${r.target.origin}${path}` };
+
 /** The waves, read once; null if either is not a whole number in range. */
 function wavesOf(copies: unknown): { first: number; later: number } | null {
   try {
@@ -603,10 +676,19 @@ function combine(copies: readonly CopyResult[]): Closing {
  * once and, only if that wave is paid, `later` copies. Each copy is a deliberate send that takes its
  * own shared slot; nothing is retried. One outcome line closes the attempt. Never throws.
  */
-export async function payThenReplay(input: PayInput, copies: ReplayCopies): Promise<ReplayResult> {
+export async function payThenReplay(
+  input: PayInput,
+  copies: ReplayCopies,
+  options?: ReplayPaths,
+): Promise<ReplayResult> {
   const waves = wavesOf(copies);
   const w = waves ?? { first: 1, later: 0 };
-  const r = await attempt(input, w.first, waves === null ? 'copies-invalid' : null, async (ready) => {
+  // With no options, the input goes to attempt exactly as given; with options, a copy read once.
+  const paths = options === undefined ? { input, first: null, later: null } : pathsOf(input, options);
+  const problem = waves === null ? 'copies-invalid' : paths === null ? 'path-variant-invalid' : null;
+  const r = await attempt(paths?.input ?? input, w.first, problem, async (sent) => {
+    const ready = atPath(sent, paths?.first ?? null);
+    const laterReady = atPath(sent, paths?.later ?? null);
     const firstWave = await Promise.all(ready.slots.map((slot) => copyTask(ready, 'first', slot.release)));
     const laterWave: Promise<CopyResult>[] = [];
     const firstPaid = combine(firstWave).outcome === 'paid';
@@ -615,8 +697,10 @@ export async function payThenReplay(input: PayInput, copies: ReplayCopies): Prom
         laterWave.push(Promise.resolve(notSent('later', 'later-skipped')));
         continue;
       }
-      const slot = ready.budget.begin(ready.route);
-      laterWave.push(slot.ok ? copyTask(ready, 'later', slot.release) : Promise.resolve(notSent('later', slot.code)));
+      const slot = laterReady.budget.begin(laterReady.route);
+      laterWave.push(
+        slot.ok ? copyTask(laterReady, 'later', slot.release) : Promise.resolve(notSent('later', slot.code)),
+      );
     }
     const all = [...firstWave, ...(await Promise.all(laterWave))];
     return { closing: combine(all), payload: all };
