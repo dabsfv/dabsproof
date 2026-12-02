@@ -15,7 +15,7 @@ These routes give each item its own address. X402-03.cross-route and X402-03.dup
 | could not verify | 0 |
 | not applicable | 2 |
 
-## X402-03: A payment is tied to the route it was made for (version 4, experimental)
+## X402-03: A payment is tied to the route it was made for (version 5, experimental)
 
 ### X402-03.dup-index: found no problem
 

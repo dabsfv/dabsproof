@@ -3,7 +3,7 @@ import { BASE_SEPOLIA, COULD_NOT_VERIFY, COVERS_ONLY, FIRST_DATE, FIRST_VERSION,
 
 export const x402_03 = {
   id: 'X402-03',
-  version: 4,
+  version: 5,
   status: 'experimental',
   title: 'A payment is tied to the route it was made for',
   severity: 'medium',
@@ -71,7 +71,16 @@ export const x402_03 = {
         'not-applicable': 'No route in your route manifest has a part that changes per request.',
       },
     },
-    { id: 'X402-03.query-variants', title: 'A payment for one query string is accepted for another', kind: 'live' },
+    {
+      id: 'X402-03.query-variants',
+      title: 'A payment for one query string is accepted for another',
+      kind: 'live',
+      live: {
+        'found-a-problem':
+          'A payment made for one query string was accepted for another, and different content was served.',
+        'found-no-problem': `A payment made for one query string was refused for another. ${COVERS_ONLY}`,
+      },
+    },
     {
       id: 'X402-03.tiers',
       title: 'Different price tiers share a payment address',
@@ -133,6 +142,12 @@ export const x402_03 = {
       date: FIRST_DATE,
       change:
         'Added static texts for .index-range-overlap, .dynamic-per-pattern, .tiers and .stale-mapping, and appliesTo.staticNetworks so that static checks read any EVM network while live runs stay on Base Sepolia. .dup-index now compares indexes within one payment scheme, network and asset.',
+    },
+    {
+      version: 5,
+      date: FIRST_DATE,
+      change:
+        'The live check .query-variants now has its own texts for found a problem and found no problem. The other texts are unchanged.',
     },
   ],
 } satisfies CheckInput;

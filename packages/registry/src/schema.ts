@@ -105,9 +105,31 @@ export const StaticTextSchema = z
   })
   .strict();
 
-export const SubCheckSchema = z
-  .object({ id: z.string(), title: Text, kind: KindSchema, static: StaticTextSchema.optional() })
+// Text for a result that a live run gave, kept apart from the static texts so that neither is ever
+// shown for the other kind of result. Added in X402-03 version 5. When could-not-verify or
+// not-applicable is absent, the entry's own outcome text is used.
+export const LiveTextSchema = z
+  .object({
+    'found-a-problem': Text,
+    'found-no-problem': EndsWithCoverage,
+    'could-not-verify': Text.optional(),
+    'not-applicable': Text.optional(),
+  })
   .strict();
+
+export const SubCheckSchema = z
+  .object({
+    id: z.string(),
+    title: Text,
+    kind: KindSchema,
+    static: StaticTextSchema.optional(),
+    live: LiveTextSchema.optional(),
+  })
+  .strict()
+  .refine((s) => s.live === undefined || s.kind !== 'static', {
+    message: 'live texts are allowed only on a live or both sub-check',
+    path: ['live'],
+  });
 
 export const AppliesToSchema = z
   .object({

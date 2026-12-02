@@ -28,6 +28,10 @@ export function registryText(entry: RegistryEntry): TextPart[] {
     for (const [outcome, text] of Object.entries(s.static))
       if (text !== undefined) add(`${s.id} static.${outcome}`, text);
   }
+  for (const s of entry.subChecks) {
+    for (const [outcome, text] of Object.entries(s.live ?? {}))
+      if (text !== undefined) add(`${s.id} live.${outcome}`, text);
+  }
   for (const [outcome, text] of Object.entries(entry.outcomes)) add(`outcomes.${outcome}`, text);
   add('remediation.summary', entry.remediation.summary);
   for (const [i, t] of entry.remediation.steps.entries()) add(`remediation.steps[${i}]`, t);

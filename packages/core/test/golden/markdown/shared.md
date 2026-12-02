@@ -11,7 +11,7 @@ Found from your route manifest, not from a live run.
 | could not verify | 0 |
 | not applicable | 4 |
 
-## X402-03: A payment is tied to the route it was made for (version 4, experimental)
+## X402-03: A payment is tied to the route it was made for (version 5, experimental)
 
 ### X402-03.dup-index: not applicable
 

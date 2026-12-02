@@ -20,7 +20,7 @@ These routes are on networks other than Base Sepolia. They were checked from you
 | could not verify | 0 |
 | not applicable | 4 |
 
-## X402-03: A payment is tied to the route it was made for (version 4, experimental)
+## X402-03: A payment is tied to the route it was made for (version 5, experimental)
 
 ### X402-03.dup-index: not applicable
 

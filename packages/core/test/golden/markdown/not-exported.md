@@ -17,7 +17,7 @@ These routes could not be checked, because the configuration does not fix their 
 | could not verify | 0 |
 | not applicable | 6 |
 
-## X402-03: A payment is tied to the route it was made for (version 4, experimental)
+## X402-03: A payment is tied to the route it was made for (version 5, experimental)
 
 ### X402-03.dup-index: not applicable
 

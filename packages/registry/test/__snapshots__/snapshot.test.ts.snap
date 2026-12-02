@@ -310,6 +310,32 @@ exports[`snapshots > JSON Schema 1`] = `
                 ],
                 "type": "string",
               },
+              "live": {
+                "additionalProperties": false,
+                "properties": {
+                  "could-not-verify": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "found-a-problem": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "found-no-problem": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "not-applicable": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "found-a-problem",
+                  "found-no-problem",
+                ],
+                "type": "object",
+              },
               "static": {
                 "additionalProperties": false,
                 "properties": {
@@ -756,6 +782,11 @@ exports[`snapshots > registry 1`] = `
         "date": "2026-11-18",
         "version": 4,
       },
+      {
+        "change": "The live check .query-variants now has its own texts for found a problem and found no problem. The other texts are unchanged.",
+        "date": "2026-11-18",
+        "version": 5,
+      },
     ],
     "escalation": [
       {
@@ -832,6 +863,10 @@ exports[`snapshots > registry 1`] = `
       {
         "id": "X402-03.query-variants",
         "kind": "live",
+        "live": {
+          "found-a-problem": "A payment made for one query string was accepted for another, and different content was served.",
+          "found-no-problem": "A payment made for one query string was refused for another. This covers only what this check tried.",
+        },
         "title": "A payment for one query string is accepted for another",
       },
       {
@@ -879,7 +914,7 @@ exports[`snapshots > registry 1`] = `
       },
     ],
     "title": "A payment is tied to the route it was made for",
-    "version": 4,
+    "version": 5,
     "whatItTests": "Whether a payment made for one paid route can be used on a different paid route that has the same price and terms.",
     "whatSomeoneCouldDo": "Pay for one route and use that payment to get a different route with the same price, or use one payment across many routes.",
   },
