@@ -11,3 +11,16 @@ export const WEAKENED = 'weakened';
 export function demoMode(env = process.env) {
   return env?.DEMO_MODE === WEAKENED ? WEAKENED : 'default';
 }
+
+// The second test-only switch, for the route check (X402-03): with DEMO_PAYTO=shared, exactly, every
+// paying route uses /api/paid's pay-to address, so a payment made for one paying route carries the
+// terms of the other. By default each paying route has its own address from the mapping, and a
+// payment made for one is refused on the other by the facilitator's recipient check. Read per request,
+// like demoMode(); off by default, never set by the seller itself, never logged, printed or sent.
+
+export const SHARED = 'shared';
+
+/** true only when DEMO_PAYTO is exactly "shared"; any other value, or none, gives false. */
+export function sharedPayTo(env = process.env) {
+  return env?.DEMO_PAYTO === SHARED;
+}
