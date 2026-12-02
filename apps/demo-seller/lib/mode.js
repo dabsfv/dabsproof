@@ -24,3 +24,29 @@ export const SHARED = 'shared';
 export function sharedPayTo(env = process.env) {
   return env?.DEMO_PAYTO === SHARED;
 }
+
+// Two more test-only switches, for the facilitator check (X402-06). Read per request, like demoMode();
+// off by default, never set by the seller itself, never logged, printed or sent. They are independent:
+// with both set, the strict comparison runs first, and only a payment that passes it reaches the
+// facilitator, whose errors then count as paid.
+//
+// DEMO_PAYMENT_CHECK=strict, exactly: /api/paid compares the payment's recipient, amount, network and
+// asset with its own terms before it asks the facilitator, and answers 402 on any difference without
+// asking. By default it asks the facilitator about any payment, which is what the check's "a test
+// facilitator that approves everything" case must catch.
+//
+// DEMO_FACILITATOR_ERROR=paid, exactly: /api/paid treats a facilitator error, or no answer in time, as
+// paid and serves the content (with no receipt). This is the weakened behaviour the check must find.
+
+export const STRICT = 'strict';
+export const ERROR_IS_PAID = 'paid';
+
+/** true only when DEMO_PAYMENT_CHECK is exactly "strict"; any other value, or none, gives false. */
+export function strictPaymentCheck(env = process.env) {
+  return env?.DEMO_PAYMENT_CHECK === STRICT;
+}
+
+/** true only when DEMO_FACILITATOR_ERROR is exactly "paid"; any other value, or none, gives false. */
+export function facilitatorErrorIsPaid(env = process.env) {
+  return env?.DEMO_FACILITATOR_ERROR === ERROR_IS_PAID;
+}

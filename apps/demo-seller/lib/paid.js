@@ -37,6 +37,46 @@ function decodeHeader(headerValue) {
   return { payload };
 }
 
+/**
+ * For the test-only strict switch (lib/mode.js): true only if the payment names the route's own terms,
+ * that is its signed recipient and amount (payload.authorization.to and .value) and its stated network
+ * and asset (accepted.network and .asset) equal the requirement's payTo, amount, network and asset.
+ * Addresses compare without regard to letter case. Anything missing, of the wrong type, or not
+ * decodable is false. It checks no signature and calls nothing; the header and its payload are never
+ * returned, logged or stored.
+ */
+export function paymentMatchesTerms(headerValue, requirement) {
+  try {
+    const decoded = decodeHeader(headerValue);
+    if (!decoded.payload || !isPlainObject(requirement)) return false;
+    const { accepted, payload } = decoded.payload;
+    const auth = isPlainObject(payload) ? payload.authorization : undefined;
+    if (!isPlainObject(accepted) || !isPlainObject(auth)) return false;
+    const sameText = (a, b) => typeof a === 'string' && typeof b === 'string' && a === b;
+    const sameAddress = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
+    return (
+      sameAddress(auth.to, requirement.payTo) &&
+      sameText(auth.value, requirement.amount) &&
+      sameText(accepted.network, requirement.network) &&
+      sameAddress(accepted.asset, requirement.asset)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The decidePaid reasons that mean the facilitator gave an error or no answer in time (not a clear
+ * answer that the payment is not valid or did not settle). Only the test-only switch
+ * DEMO_FACILITATOR_ERROR=paid (lib/mode.js) uses this list.
+ */
+export const FACILITATOR_ERROR_REASONS = Object.freeze([
+  'verify-failed',
+  'settle-failed',
+  'timeout',
+  'reply-bad-shape',
+]);
+
 /** Reads at most MAX_REPLY bytes of a reply as JSON; null if it is longer, unreadable or not an object. */
 async function readJson(res) {
   if (!res.body) return null;

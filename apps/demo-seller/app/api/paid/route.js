@@ -1,8 +1,8 @@
 import { getPayToManager } from '@dabsproof/fixkit/next';
 import { entryFor } from '../../../lib/entry.js';
-import { demoMode } from '../../../lib/mode.js';
+import { demoMode, facilitatorErrorIsPaid, strictPaymentCheck } from '../../../lib/mode.js';
 import { configuredOrigin } from '../../../lib/origin.js';
-import { decidePaid } from '../../../lib/paid.js';
+import { decidePaid, FACILITATOR_ERROR_REASONS, paymentMatchesTerms } from '../../../lib/paid.js';
 import { routeOptions } from '../../../lib/payto.js';
 import { refusal, refusedWith } from '../../../lib/respond.js';
 import { paidHeaders, paymentRequired, paymentResponse } from '../../../lib/x402.js';
@@ -21,7 +21,10 @@ const ROUTE = '/api/paid';
 // Paid gives 200 with a fixed test body, Cache-Control: private, no-store, and a PAYMENT-RESPONSE
 // settlement receipt holding only what the facilitator's settle reply gave; every unpaid outcome,
 // including a facilitator error or timeout, gives the same 402 (Cache-Control: no-store) with no
-// receipt. Fix kit refusals stay 503 and come first, with no receipt.
+// receipt. Fix kit refusals stay 503 and come first, with no receipt. Two test-only switches for the
+// facilitator check change this, each off by default (lib/mode.js): DEMO_PAYMENT_CHECK=strict compares
+// the payment with this route's terms before the facilitator is asked, and DEMO_FACILITATOR_ERROR=paid
+// serves the content when the facilitator errs or does not answer in time.
 export async function GET(request) {
   try {
     const manager = getPayToManager(routeOptions());
@@ -40,12 +43,20 @@ export async function GET(request) {
     const facilitator = configuredOrigin(process.env.DEMO_FACILITATOR_URL);
     if (!facilitator.ok) return refusedWith('facilitator-not-given');
     const requirement = JSON.parse(r.body).accepts[0];
+    // Test-only switches (lib/mode.js), read per request. Strict: a payment that does not name this
+    // route's terms gets the 402 without the facilitator being asked.
+    if (strictPaymentCheck() && !paymentMatchesTerms(headerValue, requirement)) return unpaid();
     const decision = await decidePaid({
       headerValue,
       requirement,
       facilitatorOrigin: facilitator.origin,
       fetch: globalThis.fetch,
     });
+    // Weakened: a facilitator error or no answer in time counts as paid, and the content is served with
+    // no receipt, as nothing settled.
+    if (!decision.paid && facilitatorErrorIsPaid() && FACILITATOR_ERROR_REASONS.includes(decision.reason)) {
+      return Response.json({ content: 'demo-paid-content' }, { headers: paidHeaders(null, mode) });
+    }
     if (!decision.paid) return unpaid();
     // Only here, after verify and settle both succeeded, does the reply carry a receipt.
     const receipt = paymentResponse(decision.settled);
