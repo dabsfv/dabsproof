@@ -1013,11 +1013,17 @@ describe('isolation', () => {
     const naming = (name: string, self: string) =>
       srcFiles.filter((f) => basename(f) !== self && readFileSync(f, 'utf8').includes(name)).map((f) => basename(f));
     expect(naming('live-x402-04-run', 'live-x402-04-run.ts')).toEqual([]);
-    // The query and cross-route run modules may also name the helper, for replyFacts only.
+    // The query and cross-route run modules, and the fake-payment helper, may also name the helper, for
+    // replyFacts only.
     expect(naming('unpaid-get', 'unpaid-get.ts').sort()).toEqual([
+      'fake-payment-get.ts',
       'live-x402-03-cross-run.ts',
       'live-x402-03-run.ts',
       'live-x402-04-run.ts',
+    ]);
+    const fakeGet = readFileSync(new URL('../src/fake-payment-get.ts', import.meta.url), 'utf8');
+    expect(fakeGet.match(/^import [^;]*? from '\.\/unpaid-get\.js';$/gm)).toEqual([
+      "import { replyFacts } from './unpaid-get.js';",
     ]);
     const queryRun = readFileSync(new URL('../src/live-x402-03-run.ts', import.meta.url), 'utf8');
     expect(queryRun.match(/^import [^;]*? from '\.\/unpaid-get\.js';$/gm)).toEqual([
@@ -1168,5 +1174,71 @@ describe('isolation', () => {
     expect(outside.length > 0).toBe(true);
     const NAMES = ['live-x402-03-cross', 'runCrossRouteCheck', 'judgeCrossRoute', 'summariseCross'];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
+  });
+
+  it('only these runner files import send.ts, and only these name the payment-signature header', () => {
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const srcFiles = readdirSync(own, { recursive: true })
+      .map((f) => join(own, String(f)))
+      .filter((f) => statSync(f).isFile());
+    const text = (f: string) => readFileSync(f, 'utf8');
+    expect(
+      srcFiles
+        .filter((f) => /from '\.\/send\.js'/.test(text(f)))
+        .map((f) => basename(f))
+        .sort(),
+    ).toEqual([
+      'chain-process.ts',
+      'fake-payment-get.ts',
+      'fund.ts',
+      'index.ts',
+      'pay.ts',
+      'probe.ts',
+      'unpaid-get.ts',
+    ]);
+    expect(
+      srcFiles
+        .filter((f) => /payment-signature/i.test(text(f)))
+        .map((f) => basename(f))
+        .sort(),
+    ).toEqual(['fake-payment-get.ts', 'pay.ts', 'payment-header.ts', 'probe.ts']);
+  });
+
+  it('fake-payment-get.ts: its imports, an unsigned fake only, one reply header read, no output, and nothing else names it', () => {
+    const source = readFileSync(new URL('../src/fake-payment-get.ts', import.meta.url), 'utf8');
+    const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '').sort();
+    // No signer, typed data, payment step, authorise or payment-header module: the fake is built by hand.
+    expect(specifiers).toEqual(['./send.js', './target.js', './terms.js', './unpaid-get.js', '@dabsproof/core']);
+    expect(/\bimport\s*\(|\brequire\s*\(/.test(source)).toBe(false);
+    for (const banned of [
+      'node:',
+      'console',
+      'process.',
+      'Date.now',
+      'Math.random',
+      'sendLocalJson',
+      'x-payment',
+      'buyer.key',
+      'readPlanForSigning',
+    ]) {
+      expect(source.includes(banned), `fake-payment-get.ts: ${banned}`).toBe(false);
+    }
+    expect(/\bfetch\s*\(/.test(source)).toBe(false);
+    // Unsigned: no signature or nonce field is ever built.
+    expect(/\bsignature\s*:|\bnonce\s*:|\bfrom\s*:/.test(source)).toBe(false);
+    // Exactly two sends; the only reply header read is the 402's PAYMENT-REQUIRED; the second reply's
+    // headers and body go only to recordRequest.
+    expect(source.match(/sendLocal\(/g)?.length).toBe(2);
+    expect(source.match(/\b\w+\.headers\b/g)).toEqual(['unpaid.headers', 'reply.headers']);
+    expect(source.includes("unpaid.headers['payment-required']")).toBe(true);
+    expect(source.includes('responseHeaders: reply.headers,')).toBe(true);
+    expect(source.match(/\.body\b/g)).toEqual(['.body']);
+    expect(source.includes('body: reply.body,')).toBe(true);
+    // No other runner source file names it yet.
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const others = readdirSync(own, { recursive: true })
+      .map((f) => join(own, String(f)))
+      .filter((f) => statSync(f).isFile() && basename(f) !== 'fake-payment-get.ts');
+    expect(others.filter((f) => readFileSync(f, 'utf8').includes('fake-payment-get'))).toEqual([]);
   });
 });
