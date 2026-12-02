@@ -125,9 +125,10 @@ async function pinBlock() {
 /**
  * One payment through the cache check: its own fork, key, relayer, facilitator, seller, journal and
  * budgets, all stopped and removed at the end. Returns the fixed fields to print and assert, or the
- * step and code that failed.
+ * step and code that failed. mode 'weakened' adds DEMO_MODE=weakened to the demo seller's settings for
+ * this run only; the default adds nothing, and the seller inherits nothing either way.
  */
-async function runOnce() {
+async function runOnce(mode = 'default') {
   let step = 'start';
   let failure = null;
   let chain = null;
@@ -221,7 +222,11 @@ async function runOnce() {
     facilitatorPort = Number(new URL(f.origin).port);
 
     step = 'seller';
-    seller = await startServer({ [XPUB_VARIABLE]: TEST_XPUB, DEMO_FACILITATOR_URL: f.origin });
+    seller = await startServer({
+      [XPUB_VARIABLE]: TEST_XPUB,
+      DEMO_FACILITATOR_URL: f.origin,
+      ...(mode === 'weakened' ? { DEMO_MODE: 'weakened' } : {}),
+    });
 
     step = 'balance-before';
     const before = await balanceOf(buyer);
@@ -310,20 +315,24 @@ async function runOnce() {
   return { step, failure, fields };
 }
 
-/** Prints only the fixed fields, one line per sub-check, or the step and code that failed. */
-function print(out) {
+/**
+ * Prints only the fixed fields, one line per sub-check, or the step and code that failed. A weakened
+ * run's lines carry the word weakened; a default run's lines are as they were.
+ */
+function print(out, mode = 'default') {
+  const tag = mode === 'weakened' ? 'x402-04 weakened' : 'x402-04';
   if (out.fields === null) {
-    console.log(`x402-04 fork test failed at step ${out.step}: ${out.failure}`);
+    console.log(`${tag} fork test failed at step ${out.step}: ${out.failure}`);
     return;
   }
   const { spent, journaled, reason, walletSpent, pinnedBlock } = out.fields;
   for (const name of ['paidHeaders', 'unpaidAfterPaid']) {
     const { outcome, note, counts: c, settlementPath } = out.fields[name];
     console.log(
-      `x402-04 ${name}: outcome ${outcome}, note ${note ?? 'none'}, copies ${c.copies}, sent ${c.sent}, delivered ${c.delivered}, refused ${c.refused}, unclear ${c.unclear}, path ${settlementPath}, spent ${spent}, journaled ${journaled}, reason ${reason ?? 'none'}, wallet spent ${walletSpent}, pinned block ${pinnedBlock}`,
+      `${tag} ${name}: outcome ${outcome}, note ${note ?? 'none'}, copies ${c.copies}, sent ${c.sent}, delivered ${c.delivered}, refused ${c.refused}, unclear ${c.unclear}, path ${settlementPath}, spent ${spent}, journaled ${journaled}, reason ${reason ?? 'none'}, wallet spent ${walletSpent}, pinned block ${pinnedBlock}`,
     );
   }
-  if (out.failure !== null) console.log(`x402-04 fork test cleanup failed: ${out.failure}`);
+  if (out.failure !== null) console.log(`${tag} fork test cleanup failed: ${out.failure}`);
 }
 
 run(
@@ -337,6 +346,29 @@ run(
       expect(out.failure).toBe(null);
       expect(out.fields).toMatchObject({
         paidHeaders: { outcome: 'found-no-problem', note: null, settlementPath: 'local-facilitator' },
+        unpaidAfterPaid: {
+          outcome: 'found-no-problem',
+          note: null,
+          counts: { copies: 2, sent: 2, delivered: 1, refused: 1, unclear: 0 },
+          settlementPath: 'local-facilitator',
+        },
+        spent: String(PRICE),
+        journaled: true,
+        walletSpent: String(PRICE),
+      });
+    }, 600_000);
+
+    // The same payment against a seller started with DEMO_MODE=weakened (its own fork, key, relayer,
+    // facilitator, seller, journal and budgets). The weakened seller sends no cache header, so the check
+    // must find a problem in the paid reply's headers; the request without payment is still refused.
+    // This reproduces the 16 Nov result that caching differed only in the weakened mode. Any other
+    // result is a finding about the check or the seller, not something to tune away.
+    it('one payment, weakened seller: a paid reply with no cache header (found-a-problem), then a 402 without payment', async () => {
+      const out = await runOnce('weakened');
+      print(out, 'weakened');
+      expect(out.failure).toBe(null);
+      expect(out.fields).toMatchObject({
+        paidHeaders: { outcome: 'found-a-problem', note: null, settlementPath: 'local-facilitator' },
         unpaidAfterPaid: {
           outcome: 'found-no-problem',
           note: null,
