@@ -1344,4 +1344,58 @@ describe('isolation', () => {
     ];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
   });
+
+  it('live-x402-02.ts is pure: its one import, no time, randomness, output, sending, payment, chain or wallet code, and nothing names it yet', () => {
+    const source = readFileSync(new URL('../src/live-x402-02.ts', import.meta.url), 'utf8');
+    const lines = source.match(/^import [^;]*? from ['"][^'"]+['"];$/gm) ?? [];
+    expect(lines).toEqual([
+      "import { LIVE_SETTLEMENT_PATHS, type LiveCounts, type LiveOutcome, type LiveSettlementPath } from './live-x402-01.js';",
+    ]);
+    expect(/\bimport\s*\(|\brequire\s*\(/.test(source)).toBe(false);
+    for (const banned of [
+      'node:',
+      'console',
+      'process.',
+      'Date.now',
+      'Math.random',
+      'fetch',
+      'pay.js',
+      'pay.ts',
+      'payOnce',
+      'payThenReplay',
+      'sendLocal',
+      'unpaid-get',
+      'fake-payment-get',
+      'balanceOf',
+      'eth_',
+      'fundBuyer',
+      'fund.js',
+      'chain.js',
+      'chain-process',
+      'wallet-path',
+      'signer',
+      'journal',
+      'viem',
+      '@x402',
+    ]) {
+      expect(source.includes(banned), `live-x402-02.ts: ${banned}`).toBe(false);
+    }
+    // No other runner source file names it yet, and nothing outside the runner does.
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const others = readdirSync(own, { recursive: true })
+      .map((f) => join(own, String(f)))
+      .filter((f) => statSync(f).isFile() && basename(f) !== 'live-x402-02.ts');
+    expect(others.filter((f) => readFileSync(f, 'utf8').includes('live-x402-02')).map((f) => basename(f))).toEqual([]);
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    expect(outside.length > 0).toBe(true);
+    const NAMES = ['live-x402-02', 'judgeBalanceRace'];
+    expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
+  });
 });
