@@ -42,6 +42,12 @@ describe('registry entries', () => {
   it('gives the upstream-binding watch entry the status "could not verify"', () => {
     const w = getCheck('X402-03.upstream-binding');
     expect(w?.status === 'watch' && w.watch.status).toBe('could-not-verify');
+    // Version 2: the note records the one upstream read on 3 December 2026, and still says the entry
+    // never reports a problem.
+    expect(w?.version).toBe(2);
+    expect(w?.status === 'watch' && w.watch.note).toBe(
+      'The upstream status was looked at once, on 3 December 2026, and is not watched after that. On that day, all four related upstream items were open and not merged. This entry gives information only and never reports a problem.',
+    );
   });
 
   it('uses sub-check IDs that are unique across the registry', () => {
