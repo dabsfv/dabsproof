@@ -302,7 +302,7 @@ exports[`JSON format > JSON Schema 1`] = `
           ],
         },
         "formatVersion": {
-          "const": 1,
+          "const": 2,
           "type": "number",
         },
         "information": {
@@ -401,7 +401,7 @@ exports[`JSON format > JSON Schema 1`] = `
           "type": "number",
         },
         "formatVersion": {
-          "const": 1,
+          "const": 2,
           "type": "number",
         },
         "issues": {
@@ -462,7 +462,7 @@ exports[`JSON format > JSON Schema 1`] = `
           "type": "number",
         },
         "formatVersion": {
-          "const": 1,
+          "const": 2,
           "type": "number",
         },
         "kind": {
@@ -497,7 +497,7 @@ exports[`JSON format > JSON Schema 1`] = `
           "type": "number",
         },
         "formatVersion": {
-          "const": 1,
+          "const": 2,
           "type": "number",
         },
         "kind": {
@@ -513,6 +513,380 @@ exports[`JSON format > JSON Schema 1`] = `
         "kind",
         "exitCode",
         "usage",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "checks": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "checkId": {
+                "type": "string",
+              },
+              "fix": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "escalation": {
+                        "items": {
+                          "type": "string",
+                        },
+                        "type": "array",
+                      },
+                      "guidance": {
+                        "type": "string",
+                      },
+                      "notAFix": {
+                        "items": {
+                          "type": "string",
+                        },
+                        "type": "array",
+                      },
+                      "steps": {
+                        "items": {
+                          "type": "string",
+                        },
+                        "type": "array",
+                      },
+                      "summary": {
+                        "type": "string",
+                      },
+                      "whatSomeoneCouldDo": {
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "whatSomeoneCouldDo",
+                      "escalation",
+                      "summary",
+                      "steps",
+                      "guidance",
+                      "notAFix",
+                    ],
+                    "type": "object",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "results": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "counts": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "copies": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer",
+                        },
+                        "delivered": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer",
+                        },
+                        "refused": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer",
+                        },
+                        "sent": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer",
+                        },
+                        "unclear": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer",
+                        },
+                      },
+                      "required": [
+                        "copies",
+                        "sent",
+                        "delivered",
+                        "refused",
+                        "unclear",
+                      ],
+                      "type": "object",
+                    },
+                    "label": {
+                      "type": "string",
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                    "noteCode": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "not-run",
+                            "input-invalid",
+                            "no-delivery",
+                            "copies-unclear",
+                            "first-not-paid",
+                            "later-not-sent",
+                            "later-unclear",
+                            "payment-not-sent",
+                            "balance-unclear",
+                            "reply-unclear",
+                            "nothing-settled",
+                            "settled-not-served",
+                            "baseline-not-paid",
+                            "control-not-paid",
+                            "content-varies",
+                            "no-reply",
+                            "variant-not-sent",
+                            "query-ignored",
+                            "variant-unclear",
+                            "cross-not-sent",
+                            "same-content",
+                            "no-receipt",
+                            "cross-unclear",
+                            "cache-needs-review",
+                            "cache-unreadable",
+                            "unpaid-not-sent",
+                            "unpaid-2xx-different",
+                            "unpaid-unclear",
+                            "not-a-paid-route",
+                            "standin-not-called",
+                          ],
+                          "type": "string",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                    },
+                    "outcome": {
+                      "enum": [
+                        "found-a-problem",
+                        "found-no-problem",
+                        "could-not-verify",
+                        "not-applicable",
+                      ],
+                      "type": "string",
+                    },
+                    "settlement": {
+                      "type": "string",
+                    },
+                    "settlementPath": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "public-facilitator",
+                            "local-facilitator",
+                            "own-relayer",
+                            "seller-facilitator",
+                          ],
+                          "type": "string",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                    },
+                    "severity": {
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                    "subCheckId": {
+                      "type": "string",
+                    },
+                    "testCopy": {
+                      "type": "boolean",
+                    },
+                    "text": {
+                      "type": "string",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "subCheckId",
+                    "title",
+                    "outcome",
+                    "label",
+                    "severity",
+                    "text",
+                    "note",
+                    "noteCode",
+                    "settlement",
+                    "settlementPath",
+                    "counts",
+                    "testCopy",
+                  ],
+                  "type": "object",
+                },
+                "type": "array",
+              },
+              "status": {
+                "type": "string",
+              },
+              "title": {
+                "type": "string",
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer",
+              },
+            },
+            "required": [
+              "checkId",
+              "title",
+              "version",
+              "status",
+              "results",
+              "fix",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
+        "counts": {
+          "additionalProperties": false,
+          "properties": {
+            "could-not-verify": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+            "found-a-problem": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+            "found-no-problem": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+            "not-applicable": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+          },
+          "required": [
+            "found-a-problem",
+            "found-no-problem",
+            "could-not-verify",
+            "not-applicable",
+          ],
+          "type": "object",
+        },
+        "coverage": {
+          "type": "string",
+        },
+        "exitCode": {
+          "anyOf": [
+            {
+              "const": 0,
+              "type": "number",
+            },
+            {
+              "const": 1,
+              "type": "number",
+            },
+            {
+              "const": 2,
+              "type": "number",
+            },
+          ],
+        },
+        "formatVersion": {
+          "const": 2,
+          "type": "number",
+        },
+        "kind": {
+          "const": "live-report",
+          "type": "string",
+        },
+        "notes": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "overall": {
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string",
+            },
+            "outcome": {
+              "enum": [
+                "found-a-problem",
+                "found-no-problem",
+                "could-not-verify",
+                "not-applicable",
+              ],
+              "type": "string",
+            },
+          },
+          "required": [
+            "outcome",
+            "label",
+          ],
+          "type": "object",
+        },
+        "service": {
+          "type": "string",
+        },
+        "unreadable": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": "string",
+              },
+              "note": {
+                "type": "string",
+              },
+              "noteCode": {
+                "const": "input-invalid",
+                "type": "string",
+              },
+              "outcome": {
+                "const": "could-not-verify",
+                "type": "string",
+              },
+            },
+            "required": [
+              "outcome",
+              "label",
+              "note",
+              "noteCode",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
+      },
+      "required": [
+        "formatVersion",
+        "kind",
+        "service",
+        "overall",
+        "exitCode",
+        "counts",
+        "notes",
+        "checks",
+        "unreadable",
+        "coverage",
       ],
       "type": "object",
     },

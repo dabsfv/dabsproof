@@ -3,7 +3,13 @@
 // layout only and never add words.
 import { BASE_SEPOLIA, type CheckEntry, getCheck, OUTCOME_LABEL, OUTCOMES, type Outcome } from '@dabsproof/registry';
 import { type ManifestRoute, NOT_EXPORTED_TEXT } from '../manifest/schema.js';
-import { LIVE_NOTE_TEXT, type LiveCheckResult, LiveCheckResultSchema } from '../results/live.js';
+import {
+  LIVE_NOTE_TEXT,
+  type LiveCheckResult,
+  LiveCheckResultSchema,
+  type LiveNoteCode,
+  type LiveSettlementLabel,
+} from '../results/live.js';
 import type { CheckResult, ResultGroup, RouteRef } from '../results/types.js';
 import { exitCodeFor, overallOf, type StaticReport } from '../static/analyse.js';
 import { LIVE_REPORT_TEXT as L, SETTLEMENT_PATH_TEXT, REPORT_TEXT as T } from './text.js';
@@ -26,7 +32,7 @@ export type Block =
   | { type: 'h3'; text: Line }
   | { type: 'rule' };
 
-export const REPORT_JSON_VERSION = 1;
+export const REPORT_JSON_VERSION = 2;
 
 export interface JsonRoute {
   route: string;
@@ -465,8 +471,8 @@ export function buildInvalidManifestDocument(
 // A report of live results, kept apart from the static report (a separate kind). For each result it
 // shows the registry's live text for its outcome when the sub-check has one, otherwise the entry's
 // outcome text, and never a static text. Every result that does not pass LiveCheckResultSchema is
-// shown, as could not verify, under its own heading; nothing is dropped. The JSON for this kind is
-// checked in R2-3; nothing calls this yet.
+// shown, as could not verify, under its own heading; nothing is dropped. Its JSON is the kind
+// 'live-report', checked by ReportJsonSchema in json.ts. Nothing calls this yet.
 
 /** One live result as the report shows it. */
 export interface LiveJsonResult {
@@ -477,7 +483,11 @@ export interface LiveJsonResult {
   severity: string | null;
   text: string;
   note: string | null;
+  /** The note's code, for a program to read; null exactly when there is no note. */
+  noteCode: LiveNoteCode | null;
   settlement: string;
+  /** The settlement label's code, for a program to read; null only with the note input-invalid. */
+  settlementPath: LiveSettlementLabel | null;
   counts: LiveCheckResult['counts'];
   testCopy: boolean;
 }
@@ -490,6 +500,7 @@ export interface LiveJsonCheck {
   fix: JsonCheck['fix'];
 }
 export interface LiveReportJson {
+  formatVersion: number;
   kind: 'live-report';
   service: string;
   overall: { outcome: Outcome; label: string };
@@ -497,7 +508,7 @@ export interface LiveReportJson {
   counts: Record<Outcome, number>;
   notes: string[];
   checks: LiveJsonCheck[];
-  unreadable: { outcome: 'could-not-verify'; label: string; note: string }[];
+  unreadable: { outcome: 'could-not-verify'; label: string; note: string; noteCode: 'input-invalid' }[];
   coverage: string;
 }
 
@@ -571,7 +582,9 @@ function liveResultBlocks(entry: CheckEntry, r: LiveCheckResult): { blocks: Bloc
       severity,
       text: sentence,
       note,
+      noteCode: r.note,
       settlement,
+      settlementPath: r.settlementPath,
       counts: { ...r.counts },
       testCopy,
     },
@@ -594,6 +607,7 @@ function unreadableOnly(productName: string, service: string): ReportDocument<Li
       { type: 'para', text: [text(L.coverage)] },
     ],
     json: {
+      formatVersion: REPORT_JSON_VERSION,
       kind: 'live-report',
       service,
       overall: { outcome: 'could-not-verify', label },
@@ -601,7 +615,7 @@ function unreadableOnly(productName: string, service: string): ReportDocument<Li
       counts: { 'found-a-problem': 0, 'found-no-problem': 0, 'could-not-verify': 1, 'not-applicable': 0 },
       notes: [L.fromLiveRun],
       checks: [],
-      unreadable: [{ outcome: 'could-not-verify', label, note }],
+      unreadable: [{ outcome: 'could-not-verify', label, note, noteCode: 'input-invalid' }],
       coverage: L.coverage,
     },
   };
@@ -681,7 +695,7 @@ export function buildLiveReportDocument(
         const label = OUTCOME_LABEL['could-not-verify'];
         const note = LIVE_NOTE_TEXT['input-invalid'];
         blocks.push({ type: 'h3', text: [text(label)] }, { type: 'para', text: [text(note)] });
-        unreadable.push({ outcome: 'could-not-verify', label, note });
+        unreadable.push({ outcome: 'could-not-verify', label, note, noteCode: 'input-invalid' });
       }
     }
     blocks.push({ type: 'rule' }, { type: 'para', text: [text(L.coverage)] });
@@ -689,6 +703,7 @@ export function buildLiveReportDocument(
     return {
       blocks,
       json: {
+        formatVersion: REPORT_JSON_VERSION,
         kind: 'live-report',
         service,
         overall: { outcome: overall, label: OUTCOME_LABEL[overall] },

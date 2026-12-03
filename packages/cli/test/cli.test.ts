@@ -160,7 +160,7 @@ describe('step 1.4: with --format json, standard output holds only the JSON docu
     expect(r.stderr).toBe('');
     expect(r.stdout.endsWith('}\n')).toBe(true);
     const doc = JSON.parse(r.stdout);
-    expect(doc.formatVersion).toBe(1);
+    expect(doc.formatVersion).toBe(2);
     expect(doc.kind).toBe(kind);
     expect(doc.exitCode).toBe(code);
   };

@@ -92,8 +92,8 @@ describe('one source of wording', () => {
 });
 
 describe('JSON format', () => {
-  it('has formatVersion 1', () => {
-    for (const c of CASES) expect(JSON.parse(renderJson(c.doc())).formatVersion).toBe(1);
+  it('has formatVersion 2', () => {
+    for (const c of CASES) expect(JSON.parse(renderJson(c.doc())).formatVersion).toBe(2);
   });
   it('JSON Schema', () => {
     expect(z.toJSONSchema(ReportJsonSchema)).toMatchSnapshot();

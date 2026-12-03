@@ -2,7 +2,9 @@
 // addresses, and no prices, assets or full addresses. formatVersion changes whenever the shape does.
 import { OUTCOMES } from '@dabsproof/registry';
 import { z } from 'zod';
+import { LIVE_NOTE_CODES, LIVE_NOTE_TEXT, LIVE_SETTLEMENT_LABELS, type LiveSettlementLabel } from '../results/live.js';
 import { fileName, REPORT_JSON_VERSION, type ReportDocument } from './document.js';
+import { LIVE_REPORT_TEXT, SETTLEMENT_PATH_TEXT } from './text.js';
 
 const Outcome = z.enum(OUTCOMES);
 const Version = z.literal(REPORT_JSON_VERSION);
@@ -106,11 +108,139 @@ const UsageErrorKind = z
   .object({ formatVersion: Version, kind: z.literal('usage-error'), exitCode: z.literal(2), usage: z.string() })
   .strict();
 
+// The live report (format version 2): its own kind, so a live result and a static one are never mixed.
+// It holds only what the live report shows. Each result carries its sentences and, so that a program
+// need not match English, the codes behind them: settlementPath (a label code, or null) and noteCode (a
+// note code, or null). The rules are checked by code: a missing label only with input-invalid; no note
+// code exactly when there is no note; each sentence exactly the fixed sentence for its code.
+const SETTLEMENT_LINES = [
+  ...Object.values(SETTLEMENT_PATH_TEXT).map((s) => `${LIVE_REPORT_TEXT.settlementPathLabel} ${s}`),
+  LIVE_REPORT_TEXT.settlementPathNotGiven,
+];
+const settlementLineFor = (path: LiveSettlementLabel | null): string =>
+  path === null
+    ? LIVE_REPORT_TEXT.settlementPathNotGiven
+    : `${LIVE_REPORT_TEXT.settlementPathLabel} ${SETTLEMENT_PATH_TEXT[path]}`;
+
+const LiveJsonResultSchema = z
+  .object({
+    subCheckId: z.string(),
+    title: z.string(),
+    outcome: Outcome,
+    label: z.string(),
+    severity: z.string().nullable(),
+    text: z.string(),
+    note: z.string().nullable(),
+    noteCode: z.enum(LIVE_NOTE_CODES).nullable(),
+    settlement: z.string(),
+    settlementPath: z.enum(LIVE_SETTLEMENT_LABELS).nullable(),
+    counts: z
+      .object({
+        copies: z.number().int().min(0),
+        sent: z.number().int().min(0),
+        delivered: z.number().int().min(0),
+        refused: z.number().int().min(0),
+        unclear: z.number().int().min(0),
+      })
+      .strict(),
+    testCopy: z.boolean(),
+  })
+  .strict()
+  .superRefine((r, ctx) => {
+    if (!SETTLEMENT_LINES.includes(r.settlement)) {
+      ctx.addIssue({ code: 'custom', message: 'not a settlement line', path: ['settlement'] });
+    }
+    if (r.settlement === LIVE_REPORT_TEXT.settlementPathNotGiven && r.note !== LIVE_NOTE_TEXT['input-invalid']) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'the settlement path may be missing only for a run refused before anything was sent',
+        path: ['settlement'],
+      });
+    }
+    if (r.settlementPath === null && r.noteCode !== 'input-invalid') {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'settlementPath may be null only with the note code input-invalid',
+        path: ['settlementPath'],
+      });
+    }
+    if (r.settlement !== settlementLineFor(r.settlementPath)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'the settlement sentence does not match its code',
+        path: ['settlement'],
+      });
+    }
+    if ((r.noteCode === null) !== (r.note === null)) {
+      ctx.addIssue({ code: 'custom', message: 'a note sentence needs a note code, and only then', path: ['noteCode'] });
+    }
+    if (r.noteCode !== null && r.note !== LIVE_NOTE_TEXT[r.noteCode]) {
+      ctx.addIssue({ code: 'custom', message: 'the note sentence does not match its code', path: ['note'] });
+    }
+  });
+
+const LiveJsonCheckSchema = z
+  .object({
+    checkId: z.string(),
+    title: z.string(),
+    version: z.number().int(),
+    status: z.string(),
+    results: z.array(LiveJsonResultSchema),
+    fix: z
+      .object({
+        whatSomeoneCouldDo: z.string(),
+        escalation: z.array(z.string()),
+        summary: z.string(),
+        steps: z.array(z.string()),
+        guidance: z.string(),
+        notAFix: z.array(z.string()),
+      })
+      .strict()
+      .nullable(),
+  })
+  .strict();
+
+const LiveReportKind = z
+  .object({
+    formatVersion: Version,
+    kind: z.literal('live-report'),
+    service: z.string(),
+    overall: z.object({ outcome: Outcome, label: z.string() }).strict(),
+    exitCode: ExitCode,
+    counts: z
+      .object({
+        'found-a-problem': z.number().int(),
+        'found-no-problem': z.number().int(),
+        'could-not-verify': z.number().int(),
+        'not-applicable': z.number().int(),
+      })
+      .strict(),
+    notes: z.array(z.string()),
+    checks: z.array(LiveJsonCheckSchema),
+    unreadable: z.array(
+      z
+        .object({
+          outcome: z.literal('could-not-verify'),
+          label: z.string(),
+          note: z.string(),
+          noteCode: z.literal('input-invalid'),
+        })
+        .strict()
+        .refine((u) => u.note === LIVE_NOTE_TEXT['input-invalid'], {
+          message: 'the note sentence does not match its code',
+          path: ['note'],
+        }),
+    ),
+    coverage: z.string(),
+  })
+  .strict();
+
 export const ReportJsonSchema = z.discriminatedUnion('kind', [
   ReportKind,
   InvalidManifestKind,
   RefusedKind,
   UsageErrorKind,
+  LiveReportKind,
 ]);
 export type ReportJsonOutput = z.infer<typeof ReportJsonSchema>;
 

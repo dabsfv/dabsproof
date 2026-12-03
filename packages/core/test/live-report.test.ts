@@ -215,7 +215,12 @@ describe('input that cannot be read', () => {
     const bad = { ...live(), subCheckId: 'X402-02.code-order' } as LiveCheckResult;
     const doc = build([live(), bad]);
     expect(doc.json.unreadable).toEqual([
-      { outcome: 'could-not-verify', label: 'could not verify', note: LIVE_NOTE_TEXT['input-invalid'] },
+      {
+        outcome: 'could-not-verify',
+        label: 'could not verify',
+        note: LIVE_NOTE_TEXT['input-invalid'],
+        noteCode: 'input-invalid',
+      },
     ]);
     expect([doc.json.overall.outcome, doc.json.exitCode]).toEqual(['could-not-verify', 2]);
     const out = renderTerminal(doc);
