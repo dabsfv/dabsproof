@@ -33,9 +33,13 @@ export { serialiseManifest } from './manifest/serialise.js';
 export {
   type Block,
   buildInvalidManifestDocument,
+  buildLiveReportDocument,
   buildStaticReportDocument,
   type InvalidManifestJson,
   type Line,
+  type LiveJsonCheck,
+  type LiveJsonResult,
+  type LiveReportJson,
   type PreviousManifests,
   plain,
   REPORT_JSON_VERSION,

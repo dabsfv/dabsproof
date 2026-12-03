@@ -3,9 +3,10 @@
 // layout only and never add words.
 import { BASE_SEPOLIA, type CheckEntry, getCheck, OUTCOME_LABEL, OUTCOMES, type Outcome } from '@dabsproof/registry';
 import { type ManifestRoute, NOT_EXPORTED_TEXT } from '../manifest/schema.js';
+import { LIVE_NOTE_TEXT, type LiveCheckResult, LiveCheckResultSchema } from '../results/live.js';
 import type { CheckResult, ResultGroup, RouteRef } from '../results/types.js';
-import type { StaticReport } from '../static/analyse.js';
-import { REPORT_TEXT as T } from './text.js';
+import { exitCodeFor, overallOf, type StaticReport } from '../static/analyse.js';
+import { LIVE_REPORT_TEXT as L, SETTLEMENT_PATH_TEXT, REPORT_TEXT as T } from './text.js';
 
 /** A run of text. code: shown as code (backticks in Markdown). strong: emphasised. */
 export interface Segment {
@@ -234,13 +235,14 @@ function resultBlocks(entry: CheckEntry, r: CheckResult, all: CheckResult[], sho
   return { blocks, json };
 }
 
-function fixBlocks(entry: CheckEntry): { blocks: Block[]; json: NonNullable<JsonCheck['fix']> } {
+/** The fix section; from is the sentence that says where the finding came from (manifest or live run). */
+function fixBlocks(entry: CheckEntry, from: string): { blocks: Block[]; json: NonNullable<JsonCheck['fix']> } {
   const rem = entry.remediation;
   const escalation = (entry.escalation ?? []).map((e) => `${T.escalationLead} ${e.to} ${T.escalationIf} ${e.when}.`);
   const blocks: Block[] = [
     { type: 'para', text: [text(`${T.whatSomeoneCouldDo} ${entry.whatSomeoneCouldDo}`)] },
     ...escalation.map((s): Block => ({ type: 'para', text: [text(s)] })),
-    { type: 'para', text: [text(T.fromManifest)] },
+    { type: 'para', text: [text(from)] },
     { type: 'h3', text: [text(T.howToFix)] },
     { type: 'para', text: [text(rem.summary)] },
     { type: 'numbered', items: rem.steps.map((s) => [text(s)]) },
@@ -391,7 +393,7 @@ export function buildStaticReportDocument(
     }
     let fix: JsonCheck['fix'] = null;
     if (results.some((r) => r.outcome === 'found-a-problem')) {
-      const built = fixBlocks(entry);
+      const built = fixBlocks(entry, T.fromManifest);
       blocks.push(...built.blocks);
       fix = built.json;
     }
@@ -456,4 +458,249 @@ export function buildInvalidManifestDocument(
       coverage: T.coverage,
     },
   };
+}
+
+// ---- Live runs ----
+//
+// A report of live results, kept apart from the static report (a separate kind). For each result it
+// shows the registry's live text for its outcome when the sub-check has one, otherwise the entry's
+// outcome text, and never a static text. Every result that does not pass LiveCheckResultSchema is
+// shown, as could not verify, under its own heading; nothing is dropped. The JSON for this kind is
+// checked in R2-3; nothing calls this yet.
+
+/** One live result as the report shows it. */
+export interface LiveJsonResult {
+  subCheckId: string;
+  title: string;
+  outcome: Outcome;
+  label: string;
+  severity: string | null;
+  text: string;
+  note: string | null;
+  settlement: string;
+  counts: LiveCheckResult['counts'];
+  testCopy: boolean;
+}
+export interface LiveJsonCheck {
+  checkId: string;
+  title: string;
+  version: number;
+  status: string;
+  results: LiveJsonResult[];
+  fix: JsonCheck['fix'];
+}
+export interface LiveReportJson {
+  kind: 'live-report';
+  service: string;
+  overall: { outcome: Outcome; label: string };
+  exitCode: 0 | 1 | 2;
+  counts: Record<Outcome, number>;
+  notes: string[];
+  checks: LiveJsonCheck[];
+  unreadable: { outcome: 'could-not-verify'; label: string; note: string }[];
+  coverage: string;
+}
+
+/** The sub-checks whose live results carry the extra line about a test copy of a seller. */
+const TEST_COPY_CHECKS = ['X402-06'];
+
+/** Each input checked once; a value that cannot be read, or fails the schema, is null. */
+function readLiveResults(results: unknown): (LiveCheckResult | null)[] {
+  let items: unknown[];
+  try {
+    items = Array.isArray(results) ? Array.from(results as unknown[]) : [results];
+  } catch {
+    return [null];
+  }
+  return items.map((v) => {
+    try {
+      const parsed = LiveCheckResultSchema.safeParse(v);
+      return parsed.success ? parsed.data : null;
+    } catch {
+      return null;
+    }
+  });
+}
+
+function liveEntry(checkId: string): CheckEntry | null {
+  const e = getCheck(checkId);
+  return e && (e.status === 'active' || e.status === 'experimental') ? e : null;
+}
+
+/** The live text for this outcome if the sub-check has one, else the entry's outcome text. Never a static text. */
+function liveResultText(entry: CheckEntry, r: LiveCheckResult): string {
+  const sub = entry.subChecks.find((s) => s.id === r.subCheckId);
+  return sub?.live?.[r.outcome] ?? entry.outcomes[r.outcome];
+}
+
+const settlementLine = (r: LiveCheckResult): string =>
+  r.settlementPath === null
+    ? L.settlementPathNotGiven
+    : `${L.settlementPathLabel} ${SETTLEMENT_PATH_TEXT[r.settlementPath]}`;
+
+const countsLine = (c: LiveCheckResult['counts']): string =>
+  `${L.countsLabel} ${c.copies} ${L.countMade}, ${c.sent} ${L.countSent}, ${c.delivered} ${L.countDelivered}, ${c.refused} ${L.countRefused}, ${c.unclear} ${L.countUnclear}.`;
+
+function liveResultBlocks(entry: CheckEntry, r: LiveCheckResult): { blocks: Block[]; json: LiveJsonResult } {
+  const sub = entry.subChecks.find((s) => s.id === r.subCheckId);
+  const title = sub?.title ?? r.subCheckId;
+  const severity = r.outcome === 'found-a-problem' ? entry.severity : null;
+  const heading: Line = [text(`${r.subCheckId}: ${OUTCOME_LABEL[r.outcome]}`)];
+  if (severity) heading.push(text(` (${T.severityLabel} ${severity})`));
+  const sentence = liveResultText(entry, r);
+  const note = r.note === null ? null : LIVE_NOTE_TEXT[r.note];
+  const settlement = settlementLine(r);
+  const testCopy = TEST_COPY_CHECKS.includes(r.checkId);
+  const blocks: Block[] = [
+    { type: 'h3', text: heading },
+    { type: 'para', text: [text(title)] },
+    { type: 'para', text: [text(sentence)] },
+    ...(note === null ? [] : [{ type: 'para', text: [text(note)] } as Block]),
+    { type: 'para', text: [text(settlement)] },
+    ...(testCopy ? [{ type: 'para', text: [text(L.testCopy)] } as Block] : []),
+    { type: 'para', text: [text(countsLine(r.counts))] },
+    { type: 'para', text: [text(L.fromLiveRun)] },
+  ];
+  return {
+    blocks,
+    json: {
+      subCheckId: r.subCheckId,
+      title,
+      outcome: r.outcome,
+      label: OUTCOME_LABEL[r.outcome],
+      severity,
+      text: sentence,
+      note,
+      settlement,
+      counts: { ...r.counts },
+      testCopy,
+    },
+  };
+}
+
+/** A report that says only that the results could not be read; used if building the full report fails. */
+function unreadableOnly(productName: string, service: string): ReportDocument<LiveReportJson> {
+  const label = OUTCOME_LABEL['could-not-verify'];
+  const note = LIVE_NOTE_TEXT['input-invalid'];
+  return {
+    blocks: [
+      { type: 'title', text: [text(`${productName} ${L.liveReportTitle}`)] },
+      { type: 'para', text: [text(`${L.serviceLabel} `), code(service)] },
+      { type: 'para', text: [text(L.fromLiveRun)] },
+      { type: 'h2', text: [text(L.unreadableHeading)] },
+      { type: 'h3', text: [text(label)] },
+      { type: 'para', text: [text(note)] },
+      { type: 'rule' },
+      { type: 'para', text: [text(L.coverage)] },
+    ],
+    json: {
+      kind: 'live-report',
+      service,
+      overall: { outcome: 'could-not-verify', label },
+      exitCode: 2,
+      counts: { 'found-a-problem': 0, 'found-no-problem': 0, 'could-not-verify': 1, 'not-applicable': 0 },
+      notes: [L.fromLiveRun],
+      checks: [],
+      unreadable: [{ outcome: 'could-not-verify', label, note }],
+      coverage: L.coverage,
+    },
+  };
+}
+
+/**
+ * The report of live results. Pure and never throws. Overall outcome and exit code come from the
+ * same rules as the static report: a problem gives 1, anything that could not be verified gives 2,
+ * otherwise 0. A result that cannot be read counts as could not verify, and so does an empty list.
+ * Every live report ends with the coverage line.
+ */
+export function buildLiveReportDocument(
+  productName: string,
+  targetName: string,
+  results: readonly LiveCheckResult[],
+): ReportDocument<LiveReportJson> {
+  const product = typeof productName === 'string' ? productName : '';
+  const service = typeof targetName === 'string' ? targetName : '';
+  try {
+    const read = readLiveResults(results);
+    const valid = read.filter((r): r is LiveCheckResult => r !== null && liveEntry(r.checkId) !== null);
+    const unreadableCount = read.length - valid.length;
+    const outcomes = [
+      ...valid.map((r) => ({ outcome: r.outcome })),
+      ...Array.from({ length: unreadableCount }, () => ({ outcome: 'could-not-verify' as const })),
+    ];
+    const counts = Object.fromEntries(
+      OUTCOMES.map((o) => [o, outcomes.filter((r) => r.outcome === o).length]),
+    ) as Record<Outcome, number>;
+    // No result at all says nothing about the service: could not verify, exit 2.
+    const noneRun = read.length === 0;
+    const notes = noneRun ? [L.fromLiveRun, L.noneRun] : [L.fromLiveRun];
+    const blocks: Block[] = [
+      { type: 'title', text: [text(`${product} ${L.liveReportTitle}`)] },
+      { type: 'para', text: [text(`${L.serviceLabel} `), code(service)] },
+      { type: 'para', text: [text(L.fromLiveRun)] },
+      ...(noneRun ? [{ type: 'para', text: [text(L.noneRun)] } as Block] : []),
+      {
+        type: 'table',
+        head: [T.outcomeCount, T.count],
+        rows: OUTCOMES.map((o) => [OUTCOME_LABEL[o], String(counts[o])]),
+      },
+    ];
+    const checks: LiveJsonCheck[] = [];
+    for (const id of [...new Set(valid.map((r) => r.checkId))]) {
+      const entry = liveEntry(id) as CheckEntry;
+      const results = valid.filter((r) => r.checkId === id);
+      blocks.push({
+        type: 'h2',
+        text: [text(`${entry.id}: ${entry.title} (${T.versionLabel} ${entry.version}, ${entry.status})`)],
+      });
+      const jsonResults: LiveJsonResult[] = [];
+      for (const r of results) {
+        const built = liveResultBlocks(entry, r);
+        blocks.push(...built.blocks);
+        jsonResults.push(built.json);
+      }
+      let fix: JsonCheck['fix'] = null;
+      if (results.some((r) => r.outcome === 'found-a-problem')) {
+        const built = fixBlocks(entry, L.fromLiveRun);
+        blocks.push(...built.blocks);
+        fix = built.json;
+      }
+      checks.push({
+        checkId: entry.id,
+        title: entry.title,
+        version: entry.version,
+        status: entry.status,
+        results: jsonResults,
+        fix,
+      });
+    }
+    const unreadable: LiveReportJson['unreadable'] = [];
+    if (unreadableCount > 0) {
+      blocks.push({ type: 'h2', text: [text(L.unreadableHeading)] });
+      for (let i = 0; i < unreadableCount; i++) {
+        const label = OUTCOME_LABEL['could-not-verify'];
+        const note = LIVE_NOTE_TEXT['input-invalid'];
+        blocks.push({ type: 'h3', text: [text(label)] }, { type: 'para', text: [text(note)] });
+        unreadable.push({ outcome: 'could-not-verify', label, note });
+      }
+    }
+    blocks.push({ type: 'rule' }, { type: 'para', text: [text(L.coverage)] });
+    const overall: Outcome = noneRun ? 'could-not-verify' : overallOf(outcomes);
+    return {
+      blocks,
+      json: {
+        kind: 'live-report',
+        service,
+        overall: { outcome: overall, label: OUTCOME_LABEL[overall] },
+        exitCode: noneRun ? 2 : exitCodeFor(outcomes),
+        counts,
+        notes,
+        checks,
+        unreadable,
+        coverage: L.coverage,
+      },
+    };
+  } catch {
+    return unreadableOnly(product, service);
+  }
 }

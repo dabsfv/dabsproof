@@ -159,11 +159,24 @@ describe('the fixed sentences', () => {
     }
   });
 
-  it('the live report text is exactly these three lines, and the wording lint reads all of it', () => {
+  it('the live report text is exactly these lines, and the wording lint reads all of it', () => {
     expect(LIVE_REPORT_TEXT).toEqual({
       fromLiveRun: 'From a live run.',
       settlementPathLabel: 'Settlement path:',
       settlementPathNotGiven: 'Settlement path: not given, because the run was refused before anything was sent.',
+      liveReportTitle: 'live check report',
+      serviceLabel: 'Service checked:',
+      countsLabel: 'Payment requests in this result:',
+      countMade: 'made',
+      countSent: 'sent',
+      countDelivered: 'answered with content',
+      countRefused: 'refused with a request for payment',
+      countUnclear: 'unclear',
+      testCopy: 'This check was run against a test copy of a seller, pointed at our test facilitator.',
+      unreadableHeading: 'Results that could not be read',
+      noneRun: 'No live checks produced a result, so this report cannot say anything about your service.',
+      coverage:
+        'This report covers only what these checks tried, through the settlement path shown with each result. It does not cover checks that were not run.',
     });
     const all = reportSentences();
     for (const s of [

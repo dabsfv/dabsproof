@@ -1,0 +1,298 @@
+// The live report builder: which text each live result shows, the settlement and count lines, the fix
+// section, the overall outcome and exit code, and what happens to input that cannot be read. Results
+// are written here by hand in the live result shape; nothing is run or sent.
+import { checks, getCheck, OUTCOMES } from '@dabsproof/registry';
+import { describe, expect, it } from 'vitest';
+import { buildLiveReportDocument } from '../src/report/document.js';
+import { renderMarkdown } from '../src/report/markdown.js';
+import { renderTerminal } from '../src/report/terminal.js';
+import { LIVE_REPORT_TEXT as L, SETTLEMENT_PATH_TEXT, REPORT_TEXT as T } from '../src/report/text.js';
+import { LIVE_NOTE_TEXT, LIVE_SETTLEMENT_LABELS, type LiveCheckResult } from '../src/results/live.js';
+
+const counts = (copies: number, sent: number, delivered: number, refused: number, unclear: number) => ({
+  copies,
+  sent,
+  delivered,
+  refused,
+  unclear,
+});
+const live = (o: Partial<LiveCheckResult> = {}): LiveCheckResult => ({
+  checkId: 'X402-02',
+  checkVersion: 2,
+  subCheckId: 'X402-02.balance-race',
+  outcome: 'found-no-problem',
+  verifiedBy: 'run',
+  settlementPath: 'local-facilitator',
+  counts: counts(2, 2, 1, 1, 0),
+  note: null,
+  ...o,
+});
+const build = (results: readonly LiveCheckResult[]) => buildLiveReportDocument('Product', '127.0.0.1:4319', results);
+const term = (results: readonly LiveCheckResult[]) => renderTerminal(build(results));
+const entryOf = (id: string) => {
+  const e = getCheck(id);
+  if (!e || (e.status !== 'active' && e.status !== 'experimental')) throw new Error(id);
+  return e;
+};
+const subOf = (checkId: string, subId: string) => entryOf(checkId).subChecks.find((s) => s.id === subId);
+/** Every static text of every sub-check in the registry. */
+const ALL_STATIC = checks.flatMap((e) =>
+  e.status === 'active' || e.status === 'experimental'
+    ? e.subChecks.flatMap((s) => Object.values(s.static ?? {}) as string[])
+    : [],
+);
+// One result per live sub-check that has a live result today.
+const LIVE_SUBS: [string, string][] = [
+  ['X402-01', 'X402-01.burst'],
+  ['X402-01', 'X402-01.late-replay'],
+  ['X402-02', 'X402-02.balance-race'],
+  ['X402-03', 'X402-03.query-variants'],
+  ['X402-03', 'X402-03.cross-route'],
+  ['X402-04', 'X402-04.paid-headers'],
+  ['X402-04', 'X402-04.unpaid-after-paid'],
+  ['X402-06', 'X402-06.standin-always-valid'],
+  ['X402-06', 'X402-06.facilitator-error'],
+];
+
+describe('the outcome text', () => {
+  it('uses the live text when the sub-check has one (X402-02.balance-race)', () => {
+    const want = subOf('X402-02', 'X402-02.balance-race')?.live?.['found-no-problem'];
+    expect(typeof want).toBe('string');
+    expect(term([live()])).toContain(want as string);
+  });
+
+  it.each([
+    ['X402-01', 'X402-01.burst'],
+    ['X402-04', 'X402-04.paid-headers'],
+  ])('uses the entry outcome text when %s has no live text (%s)', (checkId, subCheckId) => {
+    expect(subOf(checkId, subCheckId)?.live).toBeUndefined();
+    const r = live({ checkId, subCheckId, checkVersion: 1 });
+    expect(build([r]).json.checks[0]?.results[0]?.text).toBe(entryOf(checkId).outcomes['found-no-problem']);
+  });
+
+  it('for every live sub-check and outcome: the live text or the entry text, and never any static text', () => {
+    for (const [checkId, subCheckId] of LIVE_SUBS) {
+      for (const outcome of OUTCOMES) {
+        const r = live({
+          checkId,
+          subCheckId,
+          outcome,
+          note: outcome === 'could-not-verify' ? 'reply-unclear' : null,
+        });
+        const doc = build([r]);
+        const shown = doc.json.checks[0]?.results[0]?.text;
+        const want = subOf(checkId, subCheckId)?.live?.[outcome] ?? entryOf(checkId).outcomes[outcome];
+        expect(shown, `${subCheckId} ${outcome}`).toBe(want);
+        const out = renderTerminal(doc);
+        for (const s of ALL_STATIC) expect(out.includes(s), `${subCheckId} ${outcome}: ${s}`).toBe(false);
+      }
+    }
+  });
+
+  it('a sub-check with static texts (X402-03.cross-route) still shows its live text', () => {
+    const sub = subOf('X402-03', 'X402-03.cross-route');
+    expect(Object.keys(sub?.static ?? {}).length > 0).toBe(true);
+    const out = term([live({ checkId: 'X402-03', subCheckId: 'X402-03.cross-route', outcome: 'found-a-problem' })]);
+    expect(out).toContain(sub?.live?.['found-a-problem'] as string);
+    for (const s of Object.values(sub?.static ?? {})) expect(out.includes(s as string)).toBe(false);
+  });
+});
+
+describe('the lines for each result', () => {
+  it.each(LIVE_SETTLEMENT_LABELS)('the label %s shows its description', (label) => {
+    expect(term([live({ settlementPath: label })])).toContain(
+      `${L.settlementPathLabel} ${SETTLEMENT_PATH_TEXT[label]}`,
+    );
+  });
+
+  it('a missing label shows the "not given" sentence, for input-invalid only', () => {
+    const refused = live({
+      checkVersion: 0,
+      outcome: 'could-not-verify',
+      settlementPath: null,
+      note: 'input-invalid',
+      counts: counts(0, 0, 0, 0, 0),
+    });
+    expect(term([refused])).toContain(L.settlementPathNotGiven);
+    // Any other note with no label fails the schema, so it is shown as a result that could not be read.
+    const stopped = live({ outcome: 'could-not-verify', settlementPath: null, note: 'not-run' });
+    const doc = build([stopped]);
+    expect(renderTerminal(doc)).not.toContain(L.settlementPathNotGiven);
+    expect([doc.json.checks.length, doc.json.unreadable.length]).toEqual([0, 1]);
+  });
+
+  it('shows the note sentence, the counts, and "From a live run."', () => {
+    const out = term([live({ outcome: 'could-not-verify', note: 'balance-unclear', counts: counts(2, 2, 2, 0, 0) })]);
+    expect(out).toContain(LIVE_NOTE_TEXT['balance-unclear']);
+    expect(out).toContain(
+      `${L.countsLabel} 2 ${L.countMade}, 2 ${L.countSent}, 2 ${L.countDelivered}, 0 ${L.countRefused}, 0 ${L.countUnclear}.`,
+    );
+    expect(out).toContain(L.fromLiveRun);
+  });
+
+  it('only X402-06 results carry the line about a test copy of a seller', () => {
+    const x06 = live({ checkId: 'X402-06', subCheckId: 'X402-06.facilitator-error' });
+    expect(term([x06])).toContain(L.testCopy);
+    for (const [checkId, subCheckId] of LIVE_SUBS.filter(([c]) => c !== 'X402-06')) {
+      expect(term([live({ checkId, subCheckId })]), subCheckId).not.toContain(L.testCopy);
+    }
+  });
+
+  it('severity: the entry severity on found-a-problem only', () => {
+    const problem = build([live({ checkId: 'X402-01', subCheckId: 'X402-01.burst', outcome: 'found-a-problem' })]);
+    expect(problem.json.checks[0]?.results[0]?.severity).toBe(entryOf('X402-01').severity);
+    expect(renderTerminal(problem)).toContain(`X402-01.burst: found a problem (${T.severityLabel} high)`);
+    const fine = build([live({ checkId: 'X402-01', subCheckId: 'X402-01.burst' })]);
+    expect(fine.json.checks[0]?.results[0]?.severity).toBe(null);
+  });
+});
+
+describe('the fix section', () => {
+  it('appears only on found-a-problem, and says "From a live run." instead of the manifest sentence', () => {
+    const problem = term([live({ outcome: 'found-a-problem', counts: counts(2, 2, 2, 0, 0) })]);
+    expect(problem).toContain(T.howToFix);
+    expect(problem).toContain(entryOf('X402-02').remediation.summary);
+    expect(problem).not.toContain(T.fromManifest);
+    expect(problem.split(L.fromLiveRun).length - 1).toBe(3);
+    expect(term([live()])).not.toContain(T.howToFix);
+  });
+});
+
+describe('the overall outcome and exit code', () => {
+  const problem = live({ outcome: 'found-a-problem', counts: counts(2, 2, 2, 0, 0) });
+  const unclear = live({
+    checkId: 'X402-04',
+    subCheckId: 'X402-04.paid-headers',
+    outcome: 'could-not-verify',
+    note: 'no-reply',
+  });
+  const fine = live();
+  it.each([
+    { name: 'a problem among others', rs: [fine, unclear, problem], outcome: 'found-a-problem', exit: 1 },
+    { name: 'could not verify and no problem', rs: [fine, unclear], outcome: 'could-not-verify', exit: 2 },
+    { name: 'no problem only', rs: [fine], outcome: 'found-no-problem', exit: 0 },
+  ])('$name: $outcome, exit $exit', ({ rs, outcome, exit }) => {
+    const doc = build(rs);
+    expect([doc.json.overall.outcome, doc.json.exitCode]).toEqual([outcome, exit]);
+  });
+
+  it('an empty list: could not verify, exit 2, and the sentence that nothing produced a result', () => {
+    const doc = build([]);
+    expect([doc.json.overall.outcome, doc.json.exitCode]).toEqual(['could-not-verify', 2]);
+    expect([doc.json.checks, doc.json.unreadable]).toEqual([[], []]);
+    expect(doc.json.notes).toContain(L.noneRun);
+    expect(renderTerminal(doc)).toContain(L.noneRun);
+    expect(term([live()])).not.toContain(L.noneRun);
+  });
+});
+
+describe('the coverage line', () => {
+  const problem = live({ outcome: 'found-a-problem', counts: counts(2, 2, 2, 0, 0) });
+  it.each([
+    { name: 'an empty list', v: [] },
+    { name: 'one result', v: [live()] },
+    { name: 'a found problem, with its fix section', v: [problem] },
+    { name: 'a result that cannot be read', v: [null] },
+    {
+      name: 'input whose reads throw',
+      v: new Proxy([], {
+        get: () => {
+          throw new Error('trap');
+        },
+      }),
+    },
+  ])('every live report ends with it ($name), in the document and in both renders', ({ v }) => {
+    const doc = buildLiveReportDocument('Product', '127.0.0.1:4319', v as never);
+    expect(doc.json.coverage).toBe(L.coverage);
+    expect(doc.blocks.at(-1)).toEqual({ type: 'para', text: [{ t: L.coverage }] });
+    expect(renderTerminal(doc).endsWith(`${L.coverage}\n`)).toBe(true);
+    expect(renderMarkdown(doc).endsWith(`${L.coverage}\n`)).toBe(true);
+  });
+});
+
+describe('input that cannot be read', () => {
+  it('a result that fails the schema becomes a could-not-verify row with the input-invalid sentence', () => {
+    const bad = { ...live(), subCheckId: 'X402-02.code-order' } as LiveCheckResult;
+    const doc = build([live(), bad]);
+    expect(doc.json.unreadable).toEqual([
+      { outcome: 'could-not-verify', label: 'could not verify', note: LIVE_NOTE_TEXT['input-invalid'] },
+    ]);
+    expect([doc.json.overall.outcome, doc.json.exitCode]).toEqual(['could-not-verify', 2]);
+    const out = renderTerminal(doc);
+    expect(out).toContain(L.unreadableHeading);
+    expect(out.split(L.settlementPathLabel).length - 1).toBe(1);
+  });
+
+  const throwingArray = new Proxy([live()], {
+    get(t, k, r) {
+      if (k === 'length' || k === Symbol.iterator) throw new Error('trap');
+      return Reflect.get(t, k, r);
+    },
+  });
+  const throwingItem = new Proxy(
+    {},
+    {
+      get() {
+        throw new Error('trap');
+      },
+    },
+  );
+  it.each([
+    { name: 'null', v: null },
+    { name: 'an array of nulls', v: [null, null] },
+    { name: 'an array whose reads throw', v: throwingArray },
+    { name: 'a result whose reads throw', v: [throwingItem] },
+    { name: 'a string', v: 'x' },
+  ])('$name: never throws, and is could not verify', ({ v }) => {
+    const doc = buildLiveReportDocument('Product', '127.0.0.1:4319', v as never);
+    expect([doc.json.overall.outcome, doc.json.exitCode]).toEqual(['could-not-verify', 2]);
+    expect(doc.json.unreadable.length > 0).toBe(true);
+    expect(() => renderTerminal(doc)).not.toThrow();
+  });
+
+  it('a product or service name that is not text is left empty, with no throw', () => {
+    const doc = buildLiveReportDocument(null as never, 7 as never, [live()]);
+    expect(doc.json.service).toBe('');
+    expect(doc.json.overall.outcome).toBe('found-no-problem');
+  });
+});
+
+describe('the rendered report', () => {
+  const sample = [
+    live({ outcome: 'found-a-problem', counts: counts(2, 2, 2, 0, 0) }),
+    live({
+      checkId: 'X402-06',
+      subCheckId: 'X402-06.facilitator-error',
+      checkVersion: 2,
+      counts: counts(2, 2, 0, 2, 0),
+    }),
+    live({
+      checkId: 'X402-04',
+      subCheckId: 'X402-04.paid-headers',
+      checkVersion: 1,
+      outcome: 'could-not-verify',
+      note: 'cache-needs-review',
+      counts: counts(1, 1, 1, 0, 0),
+    }),
+  ];
+
+  it('the same input gives the same output twice', () => {
+    expect(build(sample)).toEqual(build(sample));
+    expect(renderMarkdown(build(sample))).toBe(renderMarkdown(build(sample)));
+  });
+
+  it('terminal and Markdown both hold the sentences, and no digest, address or key-like value', () => {
+    for (const out of [renderTerminal(build(sample)), renderMarkdown(build(sample))]) {
+      for (const s of [
+        L.fromLiveRun,
+        L.testCopy,
+        LIVE_NOTE_TEXT['cache-needs-review'],
+        SETTLEMENT_PATH_TEXT['local-facilitator'],
+      ]) {
+        expect(out).toContain(s);
+      }
+      expect(out).toContain(`${L.serviceLabel} `);
+      expect(/0x[0-9a-fA-F]{8,}|[0-9a-fA-F]{32,}/.test(out)).toBe(false);
+    }
+  });
+});

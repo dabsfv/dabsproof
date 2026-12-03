@@ -45,7 +45,8 @@ export function exitCodeFor(results: Pick<CheckResult, 'outcome'>[], unverifiedR
   return 0;
 }
 
-function overallOf(results: CheckResult[], unverifiedRoutes: number): Outcome {
+/** found-a-problem if any; else could-not-verify if anything could not be verified; else found-no-problem if any; else not-applicable. */
+export function overallOf(results: Pick<CheckResult, 'outcome'>[], unverifiedRoutes = 0): Outcome {
   if (results.some((r) => r.outcome === 'found-a-problem')) return 'found-a-problem';
   if (unverifiedRoutes > 0 || results.some((r) => r.outcome === 'could-not-verify')) return 'could-not-verify';
   if (results.some((r) => r.outcome === 'found-no-problem')) return 'found-no-problem';
