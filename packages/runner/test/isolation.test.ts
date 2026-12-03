@@ -1589,4 +1589,73 @@ describe('isolation', () => {
     ];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
   });
+
+  it('live-run-all.ts: imports only core types and the budget module, sends nothing, names no check, converter or payment module, and nothing names it yet', () => {
+    const source = readFileSync(new URL('../src/live-run-all.ts', import.meta.url), 'utf8');
+    const lines = source.match(/^import [^;]*? from ['"][^'"]+['"];$/gm) ?? [];
+    expect(lines).toEqual([
+      "import type { LiveCheckResult } from '@dabsproof/core';",
+      "import { type BudgetLimits, budgetFor, clampLimits, RequestBudget } from './budget.js';",
+    ]);
+    expect(/\bimport\s*\(|\brequire\s*\(/.test(source)).toBe(false);
+    // No reply content and no header of any kind; record never as a whole word (case-sensitive).
+    expect(/\bbody\b|\bheaders?\b|responseHeaders|\bfetch\b/i.test(source)).toBe(false);
+    expect(/\brecord\b/.test(source)).toBe(false);
+    for (const banned of [
+      'payment-signature',
+      'x-payment',
+      'payment-required',
+      'payment-response',
+      'PAYMENT-',
+      'node:',
+      'console',
+      'process.',
+      'Date.now',
+      'Math.random',
+      'setTimeout',
+      'setInterval',
+      'pay.js',
+      'pay.ts',
+      'payOnce',
+      'payThenReplay',
+      'sendLocal',
+      'send.js',
+      'unpaid-get',
+      'fake-payment-get',
+      'signer',
+      'openJournal',
+      'journal.js',
+      'buyer.key',
+      'live-x402-',
+      'live-report',
+      'standin',
+      'balanceOf',
+      'eth_',
+      'fundBuyer',
+      'fund.js',
+      'chain.js',
+      'chain-process',
+      'viem',
+      '@x402',
+    ]) {
+      expect(source.includes(banned), `live-run-all.ts: ${banned}`).toBe(false);
+    }
+    // No other runner source file names it yet, and nothing outside the runner names it or its exports.
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const srcFiles = readdirSync(own, { recursive: true })
+      .map((f) => join(own, String(f)))
+      .filter((f) => statSync(f).isFile() && basename(f) !== 'live-run-all.ts');
+    expect(srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-run-all'))).toEqual([]);
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    expect(outside.length > 0).toBe(true);
+    const NAMES = ['live-run-all', 'runLiveChecks', 'LiveRunEntry', 'LiveRunContext', 'LiveRunAll', 'ConvertedRun'];
+    expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
+  });
 });

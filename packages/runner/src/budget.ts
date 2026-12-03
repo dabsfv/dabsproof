@@ -66,4 +66,15 @@ export class RequestBudget {
       },
     };
   }
+
+  /**
+   * Read-only: the slots granted so far for this route, or over all routes when none is given. A refused
+   * slot is not counted, and a released one still is. It changes nothing.
+   */
+  sent(route?: string): number {
+    if (route !== undefined) return this.#sent.get(route) ?? 0;
+    let total = 0;
+    for (const n of this.#sent.values()) total += n;
+    return total;
+  }
 }
