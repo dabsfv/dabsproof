@@ -70,21 +70,29 @@ describe('the outcome text', () => {
     expect(build([r]).json.checks[0]?.results[0]?.text).toBe(entryOf(checkId).outcomes['found-no-problem']);
   });
 
-  it('for every live sub-check and outcome: the live text or the entry text, and never any static text', () => {
+  it('for every live sub-check and outcome: the note, the live text or the entry text, and never any static text', () => {
     for (const [checkId, subCheckId] of LIVE_SUBS) {
       for (const outcome of OUTCOMES) {
-        const r = live({
-          checkId,
-          subCheckId,
-          outcome,
-          note: outcome === 'could-not-verify' ? 'reply-unclear' : null,
-        });
-        const doc = build([r]);
-        const shown = doc.json.checks[0]?.results[0]?.text;
-        const want = subOf(checkId, subCheckId)?.live?.[outcome] ?? entryOf(checkId).outcomes[outcome];
-        expect(shown, `${subCheckId} ${outcome}`).toBe(want);
-        const out = renderTerminal(doc);
-        for (const s of ALL_STATIC) expect(out.includes(s), `${subCheckId} ${outcome}: ${s}`).toBe(false);
+        // could-not-verify is tried with a note and without one.
+        const notes = outcome === 'could-not-verify' ? (['reply-unclear', null] as const) : ([null] as const);
+        for (const note of notes) {
+          const r = live({ checkId, subCheckId, outcome, note });
+          const doc = build([r]);
+          const shown = doc.json.checks[0]?.results[0]?.text;
+          // A could-not-verify result with a note shows only its note sentence; otherwise the live
+          // text if the sub-check has one, else the entry's text.
+          const want =
+            note !== null
+              ? LIVE_NOTE_TEXT[note]
+              : (subOf(checkId, subCheckId)?.live?.[outcome] ?? entryOf(checkId).outcomes[outcome]);
+          expect(shown, `${subCheckId} ${outcome} ${note}`).toBe(want);
+          const out = renderTerminal(doc);
+          for (const s of ALL_STATIC) expect(out.includes(s), `${subCheckId} ${outcome}: ${s}`).toBe(false);
+          if (note !== null) {
+            expect(out.includes(entryOf(checkId).outcomes['could-not-verify']), subCheckId).toBe(false);
+            expect(out.split(LIVE_NOTE_TEXT[note]).length - 1, subCheckId).toBe(1);
+          }
+        }
       }
     }
   });
@@ -183,6 +191,18 @@ describe('the overall outcome and exit code', () => {
     expect(doc.json.notes).toContain(L.noneRun);
     expect(renderTerminal(doc)).toContain(L.noneRun);
     expect(term([live()])).not.toContain(L.noneRun);
+    // No table for an empty list: the overall label and the reason stand in its place; the JSON
+    // still holds the counts, all zero. A list with results keeps its table.
+    expect(renderTerminal(doc)).toContain(`could not verify: ${L.noneRun}`);
+    expect(renderMarkdown(doc)).toContain(`**could not verify**: ${L.noneRun}`);
+    for (const out of [renderTerminal(doc), renderMarkdown(doc)]) expect(out).not.toContain(T.outcomeCount);
+    expect(doc.json.counts).toEqual({
+      'found-a-problem': 0,
+      'found-no-problem': 0,
+      'could-not-verify': 0,
+      'not-applicable': 0,
+    });
+    expect(term([live()])).toContain(T.outcomeCount);
   });
 });
 
@@ -211,17 +231,18 @@ describe('the coverage line', () => {
 });
 
 describe('input that cannot be read', () => {
-  it('a result that fails the schema becomes a could-not-verify row with the input-invalid sentence', () => {
+  it('a result that fails the schema becomes a could-not-verify row with the result-unreadable sentence', () => {
     const bad = { ...live(), subCheckId: 'X402-02.code-order' } as LiveCheckResult;
     const doc = build([live(), bad]);
     expect(doc.json.unreadable).toEqual([
       {
         outcome: 'could-not-verify',
         label: 'could not verify',
-        note: LIVE_NOTE_TEXT['input-invalid'],
-        noteCode: 'input-invalid',
+        note: LIVE_NOTE_TEXT['result-unreadable'],
+        noteCode: 'result-unreadable',
       },
     ]);
+    expect(renderTerminal(doc)).not.toContain(LIVE_NOTE_TEXT['input-invalid']);
     expect([doc.json.overall.outcome, doc.json.exitCode]).toEqual(['could-not-verify', 2]);
     const out = renderTerminal(doc);
     expect(out).toContain(L.unreadableHeading);

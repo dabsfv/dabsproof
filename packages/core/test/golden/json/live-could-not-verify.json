@@ -1,0 +1,52 @@
+{
+  "formatVersion": 2,
+  "kind": "live-report",
+  "service": "127.0.0.1:4319",
+  "overall": {
+    "outcome": "could-not-verify",
+    "label": "could not verify"
+  },
+  "exitCode": 2,
+  "counts": {
+    "found-a-problem": 0,
+    "found-no-problem": 0,
+    "could-not-verify": 1,
+    "not-applicable": 0
+  },
+  "notes": [
+    "From a live run."
+  ],
+  "checks": [
+    {
+      "checkId": "X402-03",
+      "title": "A payment is tied to the route it was made for",
+      "version": 6,
+      "status": "experimental",
+      "results": [
+        {
+          "subCheckId": "X402-03.query-variants",
+          "title": "A payment for one query string is accepted for another",
+          "outcome": "could-not-verify",
+          "label": "could not verify",
+          "severity": null,
+          "text": "A paid request got no reply that could be read. This is not a finding about your service.",
+          "note": "A paid request got no reply that could be read. This is not a finding about your service.",
+          "noteCode": "no-reply",
+          "settlement": "Settlement path: Through a public facilitator (the payment service that checks and settles payments).",
+          "settlementPath": "public-facilitator",
+          "counts": {
+            "copies": 2,
+            "sent": 2,
+            "delivered": 0,
+            "refused": 0,
+            "unclear": 2
+          },
+          "testCopy": false
+        }
+      ],
+      "fix": null
+    }
+  ],
+  "unreadable": [],
+  "coverage": "This report covers only what these checks tried, through the settlement path shown with each result. It does not cover checks that were not run."
+}

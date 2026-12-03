@@ -17,8 +17,8 @@ export const LIVE_SETTLEMENT_LABELS = [
 export type LiveSettlementLabel = (typeof LIVE_SETTLEMENT_LABELS)[number];
 
 /**
- * Every note code the runner's live judges give, from all six live modules. A note comes only with
- * could-not-verify.
+ * Every note code the runner's live judges give, from all six live modules, and core's own
+ * result-unreadable for a result the report could not read. A note comes only with could-not-verify.
  */
 export const LIVE_NOTE_CODES = [
   'not-run',
@@ -51,6 +51,8 @@ export const LIVE_NOTE_CODES = [
   'unpaid-unclear',
   'not-a-paid-route',
   'standin-not-called',
+  // Core's own: given by the report to a result it could not read, never by a check.
+  'result-unreadable',
 ] as const;
 export type LiveNoteCode = (typeof LIVE_NOTE_CODES)[number];
 
@@ -88,6 +90,7 @@ export const LIVE_NOTE_TEXT: Readonly<Record<LiveNoteCode, string>> = Object.fre
   'unpaid-unclear': `The reply to the later request without payment could not be read clearly. ${NOT_A_FINDING}`,
   'not-a-paid-route': `The route did not ask for payment, so this check could not run on it. ${NOT_A_FINDING}`,
   'standin-not-called': `The test copy of your service never asked our test facilitator, so the error case was not tried. ${NOT_A_FINDING}`,
+  'result-unreadable': `A result from a check could not be read, so nothing is known about it. ${NOT_A_FINDING}`,
 });
 
 const Count = z.number().int().min(0);
@@ -138,6 +141,9 @@ export const LiveCheckResultSchema = z
     }
     if (r.note !== null && r.outcome !== 'could-not-verify') {
       ctx.addIssue({ code: 'custom', message: 'a note comes only with could-not-verify', path: ['note'] });
+    }
+    if (r.note === 'result-unreadable') {
+      ctx.addIssue({ code: 'custom', message: 'result-unreadable is given only by the report', path: ['note'] });
     }
   });
 

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildLiveReportDocument, REPORT_JSON_VERSION } from '../src/report/document.js';
 import { ReportJsonSchema, renderJson } from '../src/report/json.js';
-import type { LiveCheckResult } from '../src/results/live.js';
+import { LIVE_NOTE_TEXT, type LiveCheckResult } from '../src/results/live.js';
 
 const counts = (copies: number, sent: number, delivered: number, refused: number, unclear: number) => ({
   copies,
@@ -134,7 +134,7 @@ describe('the live-report kind', () => {
     it('carries the note code, and null with no note; a refused run has a null path and input-invalid', () => {
       expect([first([unclear])?.noteCode, first([live()])?.noteCode]).toEqual(['cache-needs-review', null]);
       expect([first([refused])?.settlementPath, first([refused])?.noteCode]).toEqual([null, 'input-invalid']);
-      expect(doc([null as never]).unreadable[0]?.noteCode).toBe('input-invalid');
+      expect(doc([null as never]).unreadable[0]?.noteCode).toBe('result-unreadable');
       for (const rs of [[unclear], [live()], [refused], [null as never]]) expect(ok(doc(rs))).toBe(true);
     });
 
@@ -166,14 +166,32 @@ describe('the live-report kind', () => {
       { name: 'a note code with no note sentence', rs: [unclear], change: (r: Result) => ({ ...r, note: null }) },
       { name: 'an unknown note code', rs: [unclear], change: (r: Result) => ({ ...r, noteCode: 'something-else' }) },
       { name: 'an unknown label code', rs: [live()], change: (r: Result) => ({ ...r, settlementPath: 'mainnet' }) },
+      {
+        name: 'the code result-unreadable on a result row',
+        rs: [unclear],
+        change: (r: Result) => ({
+          ...r,
+          noteCode: 'result-unreadable',
+          note: LIVE_NOTE_TEXT['result-unreadable'],
+          text: LIVE_NOTE_TEXT['result-unreadable'],
+        }),
+      },
+      {
+        name: 'a could-not-verify text that is not its note sentence',
+        rs: [unclear],
+        change: (r: Result) => ({ ...r, text: 'Something else.' }),
+      },
     ])('refuses $name', ({ rs, change }) => {
       expect(ok(withFirst(rs, change))).toBe(false);
     });
 
-    it('refuses an unreadable item whose note code is not input-invalid, or whose sentence does not match', () => {
+    it('refuses an unreadable item whose note code is not result-unreadable, or whose sentence does not match', () => {
       const j = doc([null as never]);
       const item = j.unreadable[0];
       expect(ok({ ...j, unreadable: [{ ...item, noteCode: 'not-run' }] })).toBe(false);
+      expect(
+        ok({ ...j, unreadable: [{ ...item, noteCode: 'input-invalid', note: LIVE_NOTE_TEXT['input-invalid'] }] }),
+      ).toBe(false);
       expect(ok({ ...j, unreadable: [{ ...item, note: 'Something else.' }] })).toBe(false);
     });
   });

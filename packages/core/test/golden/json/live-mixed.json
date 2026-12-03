@@ -1,0 +1,130 @@
+{
+  "formatVersion": 2,
+  "kind": "live-report",
+  "service": "127.0.0.1:4319",
+  "overall": {
+    "outcome": "found-a-problem",
+    "label": "found a problem"
+  },
+  "exitCode": 1,
+  "counts": {
+    "found-a-problem": 1,
+    "found-no-problem": 1,
+    "could-not-verify": 2,
+    "not-applicable": 0
+  },
+  "notes": [
+    "From a live run."
+  ],
+  "checks": [
+    {
+      "checkId": "X402-06",
+      "title": "The seller checks the facilitator's answer",
+      "version": 2,
+      "status": "experimental",
+      "results": [
+        {
+          "subCheckId": "X402-06.standin-always-valid",
+          "title": "With a test facilitator that approves everything, your service still checks the payment itself",
+          "outcome": "found-a-problem",
+          "label": "found a problem",
+          "severity": "medium",
+          "text": "The seller served content for a payment that named the wrong recipient and amount, because the test facilitator said it was valid.",
+          "note": null,
+          "noteCode": null,
+          "settlement": "Settlement path: Through our own facilitator, on a local copy of the test network.",
+          "settlementPath": "local-facilitator",
+          "counts": {
+            "copies": 1,
+            "sent": 1,
+            "delivered": 1,
+            "refused": 0,
+            "unclear": 0
+          },
+          "testCopy": true
+        }
+      ],
+      "fix": {
+        "whatSomeoneCouldDo": "Get paid content without paying, if your service treats an error, a timeout or a changed answer from the facilitator as success, or if someone else can change which facilitator your service uses.",
+        "escalation": [
+          "The severity could rise to high if a wrong answer from the facilitator leads to content being sent."
+        ],
+        "summary": "Treat anything other than a clear, successful settlement answer from the facilitator as unpaid.",
+        "steps": [
+          "Check that the answer says the payment settled, and that its amount, recipient and network match what the route asks for.",
+          "Treat errors, timeouts and unexpected answers as unpaid.",
+          "Read the facilitator's address from your own settings only, never from the request."
+        ],
+        "guidance": "General guidance. It has not been tested on your service.",
+        "notAFix": []
+      }
+    },
+    {
+      "checkId": "X402-03",
+      "title": "A payment is tied to the route it was made for",
+      "version": 6,
+      "status": "experimental",
+      "results": [
+        {
+          "subCheckId": "X402-03.cross-route",
+          "title": "A payment made for one route is accepted by another",
+          "outcome": "found-no-problem",
+          "label": "found no problem",
+          "severity": null,
+          "text": "A payment made for one route was refused by another route. This covers only what this check tried.",
+          "note": null,
+          "noteCode": null,
+          "settlement": "Settlement path: Through our own facilitator, on a local copy of the test network.",
+          "settlementPath": "local-facilitator",
+          "counts": {
+            "copies": 3,
+            "sent": 3,
+            "delivered": 2,
+            "refused": 1,
+            "unclear": 0
+          },
+          "testCopy": false
+        }
+      ],
+      "fix": null
+    },
+    {
+      "checkId": "X402-02",
+      "title": "Content only after the payment has settled",
+      "version": 2,
+      "status": "experimental",
+      "results": [
+        {
+          "subCheckId": "X402-02.balance-race",
+          "title": "Two fresh payments from a wallet that can pay for only one",
+          "outcome": "could-not-verify",
+          "label": "could not verify",
+          "severity": null,
+          "text": "The test wallet's balance could not be read clearly, so the settled payments could not be counted. This is not a finding about your service.",
+          "note": "The test wallet's balance could not be read clearly, so the settled payments could not be counted. This is not a finding about your service.",
+          "noteCode": "balance-unclear",
+          "settlement": "Settlement path: Through our own facilitator, on a local copy of the test network.",
+          "settlementPath": "local-facilitator",
+          "counts": {
+            "copies": 2,
+            "sent": 2,
+            "delivered": 2,
+            "refused": 0,
+            "unclear": 0
+          },
+          "testCopy": false
+        }
+      ],
+      "fix": null
+    }
+  ],
+  "unreadable": [
+    {
+      "outcome": "could-not-verify",
+      "label": "could not verify",
+      "note": "A result from a check could not be read, so nothing is known about it. This is not a finding about your service.",
+      "noteCode": "result-unreadable"
+    }
+  ],
+  "coverage": "This report covers only what these checks tried, through the settlement path shown with each result. It does not cover checks that were not run."
+}

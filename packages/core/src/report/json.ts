@@ -177,6 +177,17 @@ const LiveJsonResultSchema = z
     if (r.noteCode !== null && r.note !== LIVE_NOTE_TEXT[r.noteCode]) {
       ctx.addIssue({ code: 'custom', message: 'the note sentence does not match its code', path: ['note'] });
     }
+    if (r.noteCode === 'result-unreadable') {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'result-unreadable belongs only to the unreadable list',
+        path: ['noteCode'],
+      });
+    }
+    // A could-not-verify result with a note shows only its note sentence as its text.
+    if (r.outcome === 'could-not-verify' && r.note !== null && r.text !== r.note) {
+      ctx.addIssue({ code: 'custom', message: 'the text must be the note sentence', path: ['text'] });
+    }
   });
 
 const LiveJsonCheckSchema = z
@@ -223,10 +234,10 @@ const LiveReportKind = z
           outcome: z.literal('could-not-verify'),
           label: z.string(),
           note: z.string(),
-          noteCode: z.literal('input-invalid'),
+          noteCode: z.literal('result-unreadable'),
         })
         .strict()
-        .refine((u) => u.note === LIVE_NOTE_TEXT['input-invalid'], {
+        .refine((u) => u.note === LIVE_NOTE_TEXT['result-unreadable'], {
           message: 'the note sentence does not match its code',
           path: ['note'],
         }),

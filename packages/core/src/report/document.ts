@@ -508,7 +508,7 @@ export interface LiveReportJson {
   counts: Record<Outcome, number>;
   notes: string[];
   checks: LiveJsonCheck[];
-  unreadable: { outcome: 'could-not-verify'; label: string; note: string; noteCode: 'input-invalid' }[];
+  unreadable: { outcome: 'could-not-verify'; label: string; note: string; noteCode: 'result-unreadable' }[];
   coverage: string;
 }
 
@@ -538,8 +538,12 @@ function liveEntry(checkId: string): CheckEntry | null {
   return e && (e.status === 'active' || e.status === 'experimental') ? e : null;
 }
 
-/** The live text for this outcome if the sub-check has one, else the entry's outcome text. Never a static text. */
+/**
+ * The outcome text. A could-not-verify result with a note shows only its note sentence. Otherwise the
+ * live text for this outcome if the sub-check has one, else the entry's outcome text. Never a static text.
+ */
 function liveResultText(entry: CheckEntry, r: LiveCheckResult): string {
+  if (r.outcome === 'could-not-verify' && r.note !== null) return LIVE_NOTE_TEXT[r.note];
   const sub = entry.subChecks.find((s) => s.id === r.subCheckId);
   return sub?.live?.[r.outcome] ?? entry.outcomes[r.outcome];
 }
@@ -565,8 +569,9 @@ function liveResultBlocks(entry: CheckEntry, r: LiveCheckResult): { blocks: Bloc
   const blocks: Block[] = [
     { type: 'h3', text: heading },
     { type: 'para', text: [text(title)] },
+    // The note sentence is the outcome text when there is one, so it is shown once.
     { type: 'para', text: [text(sentence)] },
-    ...(note === null ? [] : [{ type: 'para', text: [text(note)] } as Block]),
+    ...(note === null || note === sentence ? [] : [{ type: 'para', text: [text(note)] } as Block]),
     { type: 'para', text: [text(settlement)] },
     ...(testCopy ? [{ type: 'para', text: [text(L.testCopy)] } as Block] : []),
     { type: 'para', text: [text(countsLine(r.counts))] },
@@ -594,7 +599,7 @@ function liveResultBlocks(entry: CheckEntry, r: LiveCheckResult): { blocks: Bloc
 /** A report that says only that the results could not be read; used if building the full report fails. */
 function unreadableOnly(productName: string, service: string): ReportDocument<LiveReportJson> {
   const label = OUTCOME_LABEL['could-not-verify'];
-  const note = LIVE_NOTE_TEXT['input-invalid'];
+  const note = LIVE_NOTE_TEXT['result-unreadable'];
   return {
     blocks: [
       { type: 'title', text: [text(`${productName} ${L.liveReportTitle}`)] },
@@ -615,7 +620,7 @@ function unreadableOnly(productName: string, service: string): ReportDocument<Li
       counts: { 'found-a-problem': 0, 'found-no-problem': 0, 'could-not-verify': 1, 'not-applicable': 0 },
       notes: [L.fromLiveRun],
       checks: [],
-      unreadable: [{ outcome: 'could-not-verify', label, note, noteCode: 'input-invalid' }],
+      unreadable: [{ outcome: 'could-not-verify', label, note, noteCode: 'result-unreadable' }],
       coverage: L.coverage,
     },
   };
@@ -652,12 +657,18 @@ export function buildLiveReportDocument(
       { type: 'title', text: [text(`${product} ${L.liveReportTitle}`)] },
       { type: 'para', text: [text(`${L.serviceLabel} `), code(service)] },
       { type: 'para', text: [text(L.fromLiveRun)] },
-      ...(noneRun ? [{ type: 'para', text: [text(L.noneRun)] } as Block] : []),
-      {
-        type: 'table',
-        head: [T.outcomeCount, T.count],
-        rows: OUTCOMES.map((o) => [OUTCOME_LABEL[o], String(counts[o])]),
-      },
+      // With no result there is nothing to count: the overall label and the reason replace the table,
+      // as in the invalid-manifest report. The JSON still holds the counts, all zero.
+      noneRun
+        ? {
+            type: 'para',
+            text: [{ t: OUTCOME_LABEL['could-not-verify'], strong: true }, text(`: ${L.noneRun}`)],
+          }
+        : {
+            type: 'table',
+            head: [T.outcomeCount, T.count],
+            rows: OUTCOMES.map((o) => [OUTCOME_LABEL[o], String(counts[o])]),
+          },
     ];
     const checks: LiveJsonCheck[] = [];
     for (const id of [...new Set(valid.map((r) => r.checkId))]) {
@@ -693,9 +704,9 @@ export function buildLiveReportDocument(
       blocks.push({ type: 'h2', text: [text(L.unreadableHeading)] });
       for (let i = 0; i < unreadableCount; i++) {
         const label = OUTCOME_LABEL['could-not-verify'];
-        const note = LIVE_NOTE_TEXT['input-invalid'];
+        const note = LIVE_NOTE_TEXT['result-unreadable'];
         blocks.push({ type: 'h3', text: [text(label)] }, { type: 'para', text: [text(note)] });
-        unreadable.push({ outcome: 'could-not-verify', label, note, noteCode: 'input-invalid' });
+        unreadable.push({ outcome: 'could-not-verify', label, note, noteCode: 'result-unreadable' });
       }
     }
     blocks.push({ type: 'rule' }, { type: 'para', text: [text(L.coverage)] });

@@ -117,6 +117,10 @@ describe('LiveCheckResultSchema', () => {
     { name: 'a missing label with no note', r: result({ settlementPath: null }) },
     { name: 'version 0 on a finished run', r: result({ checkVersion: 0 }) },
     { name: 'a note on a found result', r: result({ note: 'reply-unclear' }) },
+    {
+      name: 'the note result-unreadable, which only the report gives',
+      r: result({ outcome: 'could-not-verify', note: 'result-unreadable' }),
+    },
     { name: 'counts that do not add up', r: result({ counts: counts(2, 2, 2, 1, 0) }) },
     { name: 'more sent than copies', r: result({ counts: counts(1, 2, 1, 0, 0) }) },
   ])('refuses $name', ({ r }) => {

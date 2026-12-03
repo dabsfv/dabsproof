@@ -4,8 +4,10 @@ import { brand } from '@dabsproof/brand';
 import {
   analyse,
   buildInvalidManifestDocument,
+  buildLiveReportDocument,
   buildStaticReportDocument,
   describeIssues,
+  type LiveCheckResult,
   loadManifest,
   MANIFEST_TEXT,
   ManifestSchema,
@@ -61,6 +63,88 @@ export const CASES: Case[] = [
       );
     },
   },
+];
+
+// ---- Live report cases ----
+// Kept apart from CASES: the format tests read CASES, and a live report's JSON carries codes (such as
+// a settlement label) that its text does not show. Every input is invented and fixed: no time, digest,
+// address or key, and the service is named only by its loopback address and port.
+
+const SERVICE = '127.0.0.1:4319';
+const counts = (copies: number, sent: number, delivered: number, refused: number, unclear: number) => ({
+  copies,
+  sent,
+  delivered,
+  refused,
+  unclear,
+});
+const live = (o: Partial<LiveCheckResult>): LiveCheckResult => ({
+  checkId: 'X402-02',
+  checkVersion: 2,
+  subCheckId: 'X402-02.balance-race',
+  outcome: 'found-no-problem',
+  verifiedBy: 'run',
+  settlementPath: 'local-facilitator',
+  counts: counts(2, 2, 1, 1, 0),
+  note: null,
+  ...o,
+});
+const liveCase = (name: string, results: readonly unknown[]): Case => ({
+  name,
+  doc: () => buildLiveReportDocument(brand.productName, SERVICE, results as readonly LiveCheckResult[]),
+});
+
+export const LIVE_CASES: Case[] = [
+  liveCase('live-all-clear', [
+    live({ checkId: 'X402-01', checkVersion: 1, subCheckId: 'X402-01.burst', counts: counts(10, 10, 1, 9, 0) }),
+    live({}),
+    live({ checkId: 'X402-04', checkVersion: 1, subCheckId: 'X402-04.paid-headers', counts: counts(1, 1, 1, 0, 0) }),
+  ]),
+  liveCase('live-balance-race-problem', [live({ outcome: 'found-a-problem', counts: counts(2, 2, 2, 0, 0) })]),
+  liveCase('live-cache-problem', [
+    live({
+      checkId: 'X402-04',
+      checkVersion: 1,
+      subCheckId: 'X402-04.paid-headers',
+      outcome: 'found-a-problem',
+      counts: counts(1, 1, 1, 0, 0),
+    }),
+  ]),
+  liveCase('live-could-not-verify', [
+    live({
+      checkId: 'X402-03',
+      checkVersion: 6,
+      subCheckId: 'X402-03.query-variants',
+      outcome: 'could-not-verify',
+      settlementPath: 'public-facilitator',
+      counts: counts(2, 2, 0, 0, 2),
+      note: 'no-reply',
+    }),
+  ]),
+  liveCase('live-input-invalid', [
+    live({
+      checkId: 'X402-01',
+      checkVersion: 0,
+      subCheckId: 'X402-01.late-replay',
+      outcome: 'could-not-verify',
+      settlementPath: null,
+      counts: counts(0, 0, 0, 0, 0),
+      note: 'input-invalid',
+    }),
+  ]),
+  liveCase('live-empty', []),
+  liveCase('live-mixed', [
+    live({
+      checkId: 'X402-06',
+      subCheckId: 'X402-06.standin-always-valid',
+      outcome: 'found-a-problem',
+      counts: counts(1, 1, 1, 0, 0),
+    }),
+    live({ checkId: 'X402-03', checkVersion: 6, subCheckId: 'X402-03.cross-route', counts: counts(3, 3, 2, 1, 0) }),
+    live({ outcome: 'could-not-verify', counts: counts(2, 2, 2, 0, 0), note: 'balance-unclear' }),
+    // A result that cannot be read: a static sub-check given as a live result.
+    { ...live({}), subCheckId: 'X402-02.code-order' },
+  ]),
 ];
 
 /** Golden files hold <productName> instead of the name, so the name stays only in brand. */

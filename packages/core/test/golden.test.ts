@@ -1,10 +1,10 @@
-// Golden-file tests: every report case, in every format, must equal its file under test/golden
-// exactly. Files are written only when UPDATE_GOLDEN=1 is set, and never in CI.
+// Golden-file tests: every report case, static and live, in every format, must equal its file under
+// test/golden exactly. Files are written only when UPDATE_GOLDEN=1 is set, and never in CI.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { renderJson, renderMarkdown, renderTerminal } from '../src/index.js';
-import { CASES, withoutName } from './golden-cases.js';
+import { CASES, LIVE_CASES, withoutName } from './golden-cases.js';
 
 const FORMATS = [
   { dir: 'terminal', ext: 'txt', render: renderTerminal },
@@ -21,7 +21,8 @@ const goldenPath = (dir: string, name: string, ext: string) =>
 
 describe('golden files', () => {
   for (const f of FORMATS) {
-    for (const c of CASES) {
+    // The static cases, then the live ones (golden/<format>/live-*).
+    for (const c of [...CASES, ...LIVE_CASES]) {
       it(`${f.dir}/${c.name}.${f.ext}`, () => {
         const actual = withoutName(f.render(c.doc()));
         const path = goldenPath(f.dir, c.name, f.ext);

@@ -1,0 +1,65 @@
+{
+  "formatVersion": 2,
+  "kind": "live-report",
+  "service": "127.0.0.1:4319",
+  "overall": {
+    "outcome": "found-a-problem",
+    "label": "found a problem"
+  },
+  "exitCode": 1,
+  "counts": {
+    "found-a-problem": 1,
+    "found-no-problem": 0,
+    "could-not-verify": 0,
+    "not-applicable": 0
+  },
+  "notes": [
+    "From a live run."
+  ],
+  "checks": [
+    {
+      "checkId": "X402-02",
+      "title": "Content only after the payment has settled",
+      "version": 2,
+      "status": "experimental",
+      "results": [
+        {
+          "subCheckId": "X402-02.balance-race",
+          "title": "Two fresh payments from a wallet that can pay for only one",
+          "outcome": "found-a-problem",
+          "label": "found a problem",
+          "severity": "high",
+          "text": "Content was served for more payments than were settled, when two payments were sent together from a wallet that could pay for only one.",
+          "note": null,
+          "noteCode": null,
+          "settlement": "Settlement path: Through our own facilitator, on a local copy of the test network.",
+          "settlementPath": "local-facilitator",
+          "counts": {
+            "copies": 2,
+            "sent": 2,
+            "delivered": 2,
+            "refused": 0,
+            "unclear": 0
+          },
+          "testCopy": false
+        }
+      ],
+      "fix": {
+        "whatSomeoneCouldDo": "Get paid content without paying, by sending a payment that is valid when checked but never settles, for example because the same funds are spent elsewhere first.",
+        "escalation": [],
+        "summary": "Settle the payment first, then send the content. If settlement fails, send a 402 reply and no content.",
+        "steps": [
+          "Wait for the settlement answer before you write any of the response.",
+          "Treat a settlement error or timeout as unpaid.",
+          "Do not stream or cache any content before settlement succeeds."
+        ],
+        "guidance": "General guidance. It has not been tested on your service.",
+        "notAFix": [
+          "Verifying a payment without settling it. A verified payment can still fail to settle."
+        ]
+      }
+    }
+  ],
+  "unreadable": [],
+  "coverage": "This report covers only what these checks tried, through the settlement path shown with each result. It does not cover checks that were not run."
+}

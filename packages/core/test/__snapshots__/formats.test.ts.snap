@@ -659,6 +659,7 @@ exports[`JSON format > JSON Schema 1`] = `
                             "unpaid-unclear",
                             "not-a-paid-route",
                             "standin-not-called",
+                            "result-unreadable",
                           ],
                           "type": "string",
                         },
@@ -857,7 +858,7 @@ exports[`JSON format > JSON Schema 1`] = `
                 "type": "string",
               },
               "noteCode": {
-                "const": "input-invalid",
+                "const": "result-unreadable",
                 "type": "string",
               },
               "outcome": {

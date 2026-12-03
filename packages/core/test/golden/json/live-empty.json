@@ -1,0 +1,23 @@
+{
+  "formatVersion": 2,
+  "kind": "live-report",
+  "service": "127.0.0.1:4319",
+  "overall": {
+    "outcome": "could-not-verify",
+    "label": "could not verify"
+  },
+  "exitCode": 2,
+  "counts": {
+    "found-a-problem": 0,
+    "found-no-problem": 0,
+    "could-not-verify": 0,
+    "not-applicable": 0
+  },
+  "notes": [
+    "From a live run.",
+    "No live checks produced a result, so this report cannot say anything about your service."
+  ],
+  "checks": [],
+  "unreadable": [],
+  "coverage": "This report covers only what these checks tried, through the settlement path shown with each result. It does not cover checks that were not run."
+}
