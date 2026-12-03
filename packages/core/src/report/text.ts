@@ -1,5 +1,6 @@
 // Every fixed sentence the report prints. pnpm lint:wording checks all of them.
 import { MANIFEST_TEXT } from '../manifest/messages.js';
+import { LIVE_NOTE_TEXT, type LiveSettlementLabel } from '../results/live.js';
 
 export const REPORT_TEXT = Object.freeze({
   reportTitle: 'check report',
@@ -52,5 +53,29 @@ export const REPORT_TEXT = Object.freeze({
   count: 'Count',
 });
 
-/** Every fixed sentence a seller can read from the static check: report text and manifest messages. */
-export const reportSentences = (): string[] => [...Object.values(REPORT_TEXT), ...Object.values(MANIFEST_TEXT)];
+/** Fixed text for a report of a live run. Nothing uses it yet. */
+export const LIVE_REPORT_TEXT = Object.freeze({
+  fromLiveRun: 'From a live run.',
+  settlementPathLabel: 'Settlement path:',
+  settlementPathNotGiven: 'Settlement path: not given, because the run was refused before anything was sent.',
+});
+
+/** One plain line for each settlement label, shown after "Settlement path:". */
+export const SETTLEMENT_PATH_TEXT: Readonly<Record<LiveSettlementLabel, string>> = Object.freeze({
+  'public-facilitator': 'Through a public facilitator (the payment service that checks and settles payments).',
+  'local-facilitator': 'Through our own facilitator, on a local copy of the test network.',
+  'own-relayer': 'Through our own relayer, with no facilitator.',
+  'seller-facilitator': 'Through the facilitator your service uses.',
+});
+
+/**
+ * Every fixed sentence a seller can read: the static report text, the manifest messages, and the live
+ * report text, settlement lines and note sentences.
+ */
+export const reportSentences = (): string[] => [
+  ...Object.values(REPORT_TEXT),
+  ...Object.values(MANIFEST_TEXT),
+  ...Object.values(LIVE_REPORT_TEXT),
+  ...Object.values(SETTLEMENT_PATH_TEXT),
+  ...Object.values(LIVE_NOTE_TEXT),
+];
