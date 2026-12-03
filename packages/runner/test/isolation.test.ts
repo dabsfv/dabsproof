@@ -1491,4 +1491,102 @@ describe('isolation', () => {
     const NAMES = ['live-x402-02-run', 'runBalanceRace', 'summarisePayment', 'settledCount'];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
   });
+
+  // live-report.ts writes out the registry sub-check id 'X402-04.paid-headers', which names a check, not a
+  // read. That exact quoted string, and nothing wider, is removed before the content scan.
+  const LIVE_REPORT_READS = /\bbody\b|\bheaders?\b|responseHeaders|\bfetch\b/i;
+  const liveReportReads = (s: string) => LIVE_REPORT_READS.test(s.split("'X402-04.paid-headers'").join(''));
+
+  it('the live-report.ts content scan exempts only the exact sub-check id, and still catches a real read', () => {
+    expect(liveReportReads("'X402-04.paid-headers'")).toBe(false);
+    for (const sample of [
+      'const h = res.headers;',
+      "const v = reply.headers['x'];",
+      'const b = reply.body;',
+      'BODY',
+      'await fetch(url)',
+      'r.responseHeaders',
+      "'X402-04.paid-headers', res.headers",
+      "'X402-04.paid-headers', reply.body",
+      'X402-04.paid-headers',
+      "'x402-04.paid-headers'",
+      "'X402-05.paid-headers'",
+    ]) {
+      expect(liveReportReads(sample), sample).toBe(true);
+    }
+  });
+
+  it('live-report.ts: imports core only, is pure, reads no reply content or payment, names no live module or chain code, and nothing names it yet', () => {
+    const source = readFileSync(new URL('../src/live-report.ts', import.meta.url), 'utf8');
+    const lines = source.match(/^import [^;]*? from ['"][^'"]+['"];$/gm) ?? [];
+    expect(lines).toEqual([
+      "import { LIVE_SETTLEMENT_LABELS, type LiveCheckResult, LiveCheckResultSchema } from '@dabsproof/core';",
+    ]);
+    expect(/\bimport\s*\(|\brequire\s*\(/.test(source)).toBe(false);
+    // No reply content and no header of any kind (the one sub-check id above aside); record never as a
+    // whole word (case-sensitive, so a type named Record is not counted).
+    expect(liveReportReads(source)).toBe(false);
+    expect(/\brecord\b/.test(source)).toBe(false);
+    for (const banned of [
+      'payment-signature',
+      'x-payment',
+      'payment-required',
+      'payment-response',
+      'PAYMENT-',
+      'node:',
+      'console',
+      'process.',
+      'Date.now',
+      'Math.random',
+      'setTimeout',
+      'pay.js',
+      'pay.ts',
+      'payOnce',
+      'payThenReplay',
+      'sendLocal',
+      'send.js',
+      'unpaid-get',
+      'fake-payment-get',
+      'signer',
+      'openJournal',
+      'journal.js',
+      'buyer.key',
+      'live-x402-',
+      'balanceOf',
+      'eth_',
+      'fundBuyer',
+      'fund.js',
+      'chain.js',
+      'chain-process',
+      'viem',
+      '@x402',
+    ]) {
+      expect(source.includes(banned), `live-report.ts: ${banned}`).toBe(false);
+    }
+    // No other runner source file names it yet, and nothing outside the runner names its functions.
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const srcFiles = readdirSync(own, { recursive: true })
+      .map((f) => join(own, String(f)))
+      .filter((f) => statSync(f).isFile() && basename(f) !== 'live-report.ts');
+    expect(srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-report'))).toEqual([]);
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    expect(outside.length > 0).toBe(true);
+    const NAMES = [
+      'fromReplayRun',
+      'fromBalanceRaceRun',
+      'fromQueryRun',
+      'fromCrossRouteRun',
+      'fromCacheRun',
+      'fromFacilitatorRun',
+      'LiveReportPart',
+    ];
+    expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
+  });
 });
