@@ -374,7 +374,7 @@ describe('isolation', () => {
         switchLine: "const ASKED = process.env.DABSPROOF_PAID_E2E === '1';",
         // The same forms as x402-03.fork.test.mjs: the endpoint, the fork's loopback origin (for its
         // reads and for the facilitator), and the demo seller's loopback origin (named once, for all
-        // three payments). 18549 + 6 stays reserved for the report test.
+        // three payments). 18549 + 6 is the report test's, x402-report.fork.test.mjs below.
         urls: [
           `https://${HOST}`,
           `http://127.0.0.1:${'$'}{PORT}`,
@@ -398,6 +398,22 @@ describe('isolation', () => {
           `http://127.0.0.1:${'$'}{SELLER_PORT}`,
         ],
         // Its throwaway key and two journal folders per run, under a folder made by mkdtempSync.
+        writesFiles: true,
+      },
+      {
+        file: 'packages/runner/test/x402-report.fork.test.mjs',
+        port: String(18549 + 6),
+        switchLine: "const ASKED = process.env.DABSPROOF_PAID_E2E === '1';",
+        // The same forms as x402-03-cross.fork.test.mjs: the endpoint, the fork's loopback origin (for the
+        // chain reads and for the facilitator), and the demo seller's loopback origin (named once, for
+        // every check, including the second seller start for X402-06).
+        urls: [
+          `https://${HOST}`,
+          `http://127.0.0.1:${'$'}{PORT}`,
+          `http://127.0.0.1:${'$'}{PORT}`,
+          `http://127.0.0.1:${'$'}{SELLER_PORT}`,
+        ],
+        // Its two throwaway keys and one journal folder per payment, under a folder made by mkdtempSync.
         writesFiles: true,
       },
     ];
