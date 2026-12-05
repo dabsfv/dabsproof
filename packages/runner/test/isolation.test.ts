@@ -551,6 +551,23 @@ describe('isolation', () => {
     }
   });
 
+  it('only the demo seller’s facilitator module and its unit test name the public facilitator', () => {
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    // Built from parts so that this file does not hold the text it looks for.
+    const PUBLIC_HOST = ['x402', 'org'].join('.');
+    const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && existsSync(join(root, f)) && statSync(join(root, f)).isFile());
+    expect(files.length > 0).toBe(true);
+    expect(files.filter((f) => readFileSync(join(root, f), 'utf8').includes(PUBLIC_HOST)).sort()).toEqual([
+      'apps/demo-seller/lib/facilitator.js',
+      'apps/demo-seller/unit/facilitator.test.mjs',
+    ]);
+  });
+
   it('the built-script spawn pins hold for the live script fork test, and catch a changed spawn, a second spawn or a moved SCRIPT', () => {
     const real = readFileSync(new URL('./x402-live-script.fork.test.mjs', import.meta.url), 'utf8');
     expect(builtScriptSpawnProblems(real)).toEqual([]);

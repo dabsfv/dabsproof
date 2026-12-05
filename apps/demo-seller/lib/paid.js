@@ -1,6 +1,7 @@
 // A test-only fake paid path: it approves whatever the configured facilitator approves. It says
 // nothing about real facilitators, buyers or settlement, and it is not a model for a real seller.
-// The facilitator must be on the literal 127.0.0.1 (lib/origin.js's rule); its request shapes copy
+// The facilitator must be on the literal 127.0.0.1 (lib/origin.js's rule), or be the one public
+// address lib/facilitator.js allows by its test-only switch; its request shapes copy
 // what the installed @x402/core 2.31.0 client sends to /verify and /settle. Verify and settle each
 // have their own deadline: verify 1000 ms by default, settle 8000 ms. Settle is longer because the
 // facilitator can wait about 5 seconds for the transaction to be confirmed, and giving up before then
@@ -8,7 +9,7 @@
 // client's own comment; treating it as unpaid is a demo choice. The payment
 // header and its decoded payload are never logged, stored or returned: only a short reason code and,
 // when paid, the transaction, network and payer the facilitator's settle reply gave (for the receipt).
-import { configuredOrigin } from './origin.js';
+import { facilitatorFromBase } from './facilitator.js';
 
 const MAX_HEADER = 8 * 1024;
 const MAX_REPLY = 64 * 1024;
@@ -138,10 +139,10 @@ async function post(fetchImpl, url, body, timeoutMs, failedReason) {
 function prepared({ headerValue, requirement, facilitatorOrigin, fetch: fetchImpl, timeoutMs, settleTimeoutMs }) {
   const decoded = decodeHeader(headerValue);
   if (!decoded.payload) return null;
-  const origin = configuredOrigin(facilitatorOrigin);
-  if (!origin.ok || typeof fetchImpl !== 'function') return null;
+  const facilitator = facilitatorFromBase(facilitatorOrigin);
+  if (!facilitator.ok || typeof fetchImpl !== 'function') return null;
   const body = JSON.stringify({ x402Version: 2, paymentPayload: decoded.payload, paymentRequirements: requirement });
-  return { send: fetchImpl, origin: origin.origin, body, ...deadlinesOf({ timeoutMs, settleTimeoutMs }) };
+  return { send: fetchImpl, origin: facilitator.base, body, ...deadlinesOf({ timeoutMs, settleTimeoutMs }) };
 }
 
 /**
@@ -195,18 +196,18 @@ export async function decidePaid({
 }) {
   const decoded = decodeHeader(headerValue);
   if (!decoded.payload) return unpaid(decoded.reason);
-  const origin = configuredOrigin(facilitatorOrigin);
+  const facilitator = facilitatorFromBase(facilitatorOrigin);
   // The caller passes fetch in; without one nothing is sent, so a test can never reach the network.
-  if (!origin.ok || typeof fetchImpl !== 'function') return unpaid('facilitator-missing');
+  if (!facilitator.ok || typeof fetchImpl !== 'function') return unpaid('facilitator-missing');
   const send = fetchImpl;
   const { verifyMs, settleMs } = deadlinesOf({ timeoutMs, settleTimeoutMs });
   const body = JSON.stringify({ x402Version: 2, paymentPayload: decoded.payload, paymentRequirements: requirement });
 
-  const verify = await post(send, `${origin.origin}/verify`, body, verifyMs, 'verify-failed');
+  const verify = await post(send, `${facilitator.base}/verify`, body, verifyMs, 'verify-failed');
   if (!verify.json) return unpaid(verify.reason);
   if (verify.json.isValid !== true) return unpaid('verify-not-valid');
 
-  const settle = await post(send, `${origin.origin}/settle`, body, settleMs, 'settle-failed');
+  const settle = await post(send, `${facilitator.base}/settle`, body, settleMs, 'settle-failed');
   if (!settle.json) return unpaid(settle.reason);
   if (settle.json.success !== true) return unpaid('settle-not-success');
   if (typeof settle.json.transaction !== 'string') return unpaid('reply-bad-shape');

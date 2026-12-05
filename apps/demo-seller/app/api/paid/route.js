@@ -1,5 +1,6 @@
 import { getPayToManager } from '@dabsproof/fixkit/next';
 import { entryFor } from '../../../lib/entry.js';
+import { configuredFacilitator } from '../../../lib/facilitator.js';
 import {
   demoMode,
   facilitatorErrorIsPaid,
@@ -28,7 +29,8 @@ const ROUTE = '/api/paid';
 // nothing about real facilitators, buyers or settlement. It never logs or stores the payment header
 // or its payload. Without a payment-signature header it gives the same 402 as the other routes; it
 // reads that one header only (an X-PAYMENT header is never read). With one, the facilitator must be
-// set in DEMO_FACILITATOR_URL as a literal 127.0.0.1 origin, else 503 facilitator-not-given. The
+// set in DEMO_FACILITATOR_URL as a literal 127.0.0.1 origin, or chosen by the test-only switch
+// DEMO_PUBLIC_FACILITATOR (lib/facilitator.js), else 503 with that file's refusal code. The
 // facilitator calls use decidePaid's default deadlines: 1000 ms for verify, 8000 ms for settle.
 // Paid gives 200 with a fixed test body, Cache-Control: private, no-store, and a PAYMENT-RESPONSE
 // settlement receipt holding only what the facilitator's settle reply gave; every unpaid outcome,
@@ -53,8 +55,8 @@ export async function GET(request) {
     const unpaid = () => new Response(r.body, { status: r.status, headers: r.headers });
     const headerValue = request.headers.get('payment-signature');
     if (headerValue === null) return unpaid();
-    const facilitator = configuredOrigin(process.env.DEMO_FACILITATOR_URL);
-    if (!facilitator.ok) return refusedWith('facilitator-not-given');
+    const facilitator = configuredFacilitator(process.env);
+    if (!facilitator.ok) return refusedWith(facilitator.code);
     const requirement = JSON.parse(r.body).accepts[0];
     // Test-only switches (lib/mode.js), read per request. Strict: a payment that does not name this
     // route's terms gets the 402 without the facilitator being asked.
@@ -62,7 +64,7 @@ export async function GET(request) {
     // Test-only, for the settlement check: verify, serve at once with no receipt, and settle only
     // SETTLE_DELAY_MS later, ignoring the answer. Any failure of that later step is swallowed.
     if (settleAfterServing()) {
-      const options = { headerValue, requirement, facilitatorOrigin: facilitator.origin, fetch: globalThis.fetch };
+      const options = { headerValue, requirement, facilitatorOrigin: facilitator.base, fetch: globalThis.fetch };
       const verified = await verifyOnly(options);
       if (!verified.valid) return unpaid();
       setTimeout(() => {
@@ -73,7 +75,7 @@ export async function GET(request) {
     const decision = await decidePaid({
       headerValue,
       requirement,
-      facilitatorOrigin: facilitator.origin,
+      facilitatorOrigin: facilitator.base,
       fetch: globalThis.fetch,
     });
     // Weakened: a facilitator error or no answer in time counts as paid, and the content is served with

@@ -3,10 +3,12 @@
 // DEMO_FACILITATOR_URL pointing at a small fake facilitator on 127.0.0.1 (port 0, in this test only)
 // that approves everything, answers 500, or holds a request past the route's 1000 ms verify deadline.
 // The fake payments are base64 of JSON texts made at run time; they are not payments, and nothing here
-// signs, verifies or settles anything.
+// signs, verifies or settles anything. Two more starts show the public facilitator switch refused (a
+// value other than the one allowed, and both settings at once) before anything is sent.
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PUBLIC_FACILITATOR } from '../lib/facilitator.js';
 import { portOpen, startServer } from './harness.mjs';
 import { TEST_XPUB, XPUB_VARIABLE } from './helpers.mjs';
 
@@ -151,5 +153,30 @@ describe('DEMO_FACILITATOR_ERROR=paid: a facilitator error or no answer counts a
     const terms = termsOf(await ref.seller.get('paid', '/api/paid'));
     const r = await ref.seller.get('paid', '/api/paid', { 'payment-signature': paymentFor(terms) });
     expect(r.status).toBe(402);
+  });
+});
+
+describe('the public facilitator switch, refused (two server starts in turn; nothing is sent anywhere)', () => {
+  it('a value other than the one allowed, and both settings at once: 503 with their codes, no facilitator asked', async () => {
+    facilitator.mode = 'valid';
+    for (const [extra, code] of [
+      [{ DEMO_PUBLIC_FACILITATOR: `${PUBLIC_FACILITATOR}/` }, 'facilitator-not-given'],
+      [
+        { DEMO_PUBLIC_FACILITATOR: PUBLIC_FACILITATOR, DEMO_FACILITATOR_URL: facilitator.origin },
+        'facilitator-ambiguous',
+      ],
+    ]) {
+      const seller = await startServer({ [XPUB_VARIABLE]: TEST_XPUB, ...extra });
+      try {
+        const terms = termsOf(await seller.get('paid', '/api/paid'));
+        const before = facilitator.calls;
+        const r = await seller.get('paid', '/api/paid', { 'payment-signature': paymentFor(terms) });
+        expect([r.status, r.body]).toEqual([503, { refused: code }]);
+        expect(r.headers['payment-response']).toBeUndefined();
+        expect(facilitator.calls).toBe(before);
+      } finally {
+        expect((await seller.stop()).processesLeft).toBe(false);
+      }
+    }
   });
 });

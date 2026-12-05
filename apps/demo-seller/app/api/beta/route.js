@@ -1,5 +1,6 @@
 import { getPayToManager } from '@dabsproof/fixkit/next';
 import { entryFor } from '../../../lib/entry.js';
+import { configuredFacilitator } from '../../../lib/facilitator.js';
 import { demoMode, sharedPayTo } from '../../../lib/mode.js';
 import { configuredOrigin } from '../../../lib/origin.js';
 import { decidePaid } from '../../../lib/paid.js';
@@ -35,13 +36,13 @@ export async function GET(request) {
     const unpaid = () => new Response(r.body, { status: r.status, headers: r.headers });
     const headerValue = request.headers.get('payment-signature');
     if (headerValue === null) return unpaid();
-    const facilitator = configuredOrigin(process.env.DEMO_FACILITATOR_URL);
-    if (!facilitator.ok) return refusedWith('facilitator-not-given');
+    const facilitator = configuredFacilitator(process.env);
+    if (!facilitator.ok) return refusedWith(facilitator.code);
     const requirement = JSON.parse(r.body).accepts[0];
     const decision = await decidePaid({
       headerValue,
       requirement,
-      facilitatorOrigin: facilitator.origin,
+      facilitatorOrigin: facilitator.base,
       fetch: globalThis.fetch,
     });
     if (!decision.paid) return unpaid();
