@@ -2,6 +2,7 @@
 // with invented facts (short plain strings stand in for digests); nothing is sent or settled.
 import { LIVE_NOTE_CODES, LIVE_NOTE_TEXT, type LiveNoteCode } from '@dabsproof/core';
 import { describe, expect, it } from 'vitest';
+import type { LeftOutNote } from '../src/live-entries.js';
 import {
   fromBalanceRaceRun,
   fromCacheRun,
@@ -346,13 +347,13 @@ describe('labels, rejects and hostile input', () => {
 describe('note codes: the runner and core stay in step', () => {
   // Compile time: every note code any runner judge can give must be one of core's codes. If one is
   // missing, the type below is false and assigning true to it fails the typecheck.
-  type RunnerNote = LiveNote | Live02Note | Live03Note | Live03CrossNote | Live04Note | Live06Note;
+  type RunnerNote = LiveNote | Live02Note | Live03Note | Live03CrossNote | Live04Note | Live06Note | LeftOutNote;
   const inCore: [Exclude<RunnerNote, LiveNoteCode>] extends [never] ? true : false = true;
   // The same check with a made-up code must fail, which shows the check works.
   // @ts-expect-error: 'made-up-code' is not one of core's codes, so the type is false.
   const madeUpFails: [Exclude<RunnerNote | 'made-up-code', LiveNoteCode>] extends [never] ? true : false = true;
 
-  // The runner's 30 codes, copied here from the six judges.
+  // The runner's 31 codes: 30 copied here from the six judges, and left-out from the entry builder.
   const RUNNER_CODES = [
     'not-run',
     'input-invalid',
@@ -384,16 +385,17 @@ describe('note codes: the runner and core stay in step', () => {
     'unpaid-unclear',
     'not-a-paid-route',
     'standin-not-called',
+    'left-out',
   ] as const satisfies readonly RunnerNote[];
 
   it('the compile-time check passed (and fails for a made-up code)', () => {
     expect([inCore, madeUpFails]).toEqual([true, true]);
   });
 
-  it("core's codes are exactly the runner's 30 and its own two, result-unreadable and left-out, each with a sentence", () => {
-    expect(new Set(RUNNER_CODES).size).toBe(30);
-    // Core adds two codes of its own, which no runner judge gives: result-unreadable and left-out.
-    expect([...LIVE_NOTE_CODES].sort()).toEqual([...RUNNER_CODES, 'result-unreadable', 'left-out'].sort());
+  it("core's codes are exactly the runner's 31 and its own result-unreadable, each with a sentence", () => {
+    expect(new Set(RUNNER_CODES).size).toBe(31);
+    // Core adds only one code of its own, which no runner module gives: result-unreadable.
+    expect([...LIVE_NOTE_CODES].sort()).toEqual([...RUNNER_CODES, 'result-unreadable'].sort());
     for (const c of LIVE_NOTE_CODES) expect(typeof LIVE_NOTE_TEXT[c], c).toBe('string');
   });
 });

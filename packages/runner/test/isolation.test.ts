@@ -978,7 +978,7 @@ describe('isolation', () => {
     expect(outside.filter((f) => readFileSync(join(root, f), 'utf8').includes('ack-cli'))).toEqual([]);
   });
 
-  it('live-x402-01-run.ts is the only runner file that imports pay.ts, reads no header, body or record, and nothing else names it', () => {
+  it('live-x402-01-run.ts is the only runner file that imports pay.ts, reads no header, body or record, and only the entry builder names it', () => {
     const source = readFileSync(new URL('../src/live-x402-01-run.ts', import.meta.url), 'utf8');
     const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
     expect(specifiers.sort()).toEqual(['./live-x402-01.js', './pay.js']);
@@ -999,12 +999,14 @@ describe('isolation', () => {
     ]) {
       expect(source.includes(banned), banned).toBe(false);
     }
-    // No other runner source file names it, and nothing outside the runner does.
+    // Among the other runner source files only the entry builder names it, and nothing outside the runner does.
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
       .filter((f) => statSync(f).isFile() && basename(f) !== 'live-x402-01-run.ts');
-    expect(srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-x402-01-run'))).toEqual([]);
+    expect(
+      srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-x402-01-run')).map((f) => basename(f)),
+    ).toEqual(['live-entries.ts']);
     const root = fileURLToPath(new URL('../../../', import.meta.url));
     const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
       cwd: root,
@@ -1018,7 +1020,7 @@ describe('isolation', () => {
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
   });
 
-  it('live-x402-04-run.ts and unpaid-get.ts: their imports, no reply content or payment header, and nothing else names them', () => {
+  it('live-x402-04-run.ts and unpaid-get.ts: their imports, no reply content or payment header, and only the listed files name them', () => {
     const specifiersOf = (s: string) =>
       [...s.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '').sort();
     const PAYMENT_HEADERS = ['payment-signature', 'x-payment', 'payment-required', 'payment-response', 'PAYMENT-'];
@@ -1044,14 +1046,15 @@ describe('isolation', () => {
     for (const banned of [...PAYMENT_HEADERS, ...COMMON_BANS]) {
       expect(get.includes(banned), `unpaid-get.ts: ${banned}`).toBe(false);
     }
-    // No other runner source file names either, except the run module importing the helper.
+    // No other runner source file names either, except the entry builder importing the run module and the
+    // run modules importing the helper.
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
       .filter((f) => statSync(f).isFile());
     const naming = (name: string, self: string) =>
       srcFiles.filter((f) => basename(f) !== self && readFileSync(f, 'utf8').includes(name)).map((f) => basename(f));
-    expect(naming('live-x402-04-run', 'live-x402-04-run.ts')).toEqual([]);
+    expect(naming('live-x402-04-run', 'live-x402-04-run.ts')).toEqual(['live-entries.ts']);
     // The settlement, query and cross-route run modules, and the fake-payment helper, may also name the
     // helper, for replyFacts only.
     expect(naming('unpaid-get', 'unpaid-get.ts').sort()).toEqual([
@@ -1091,7 +1094,7 @@ describe('isolation', () => {
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
   });
 
-  it('live-x402-03-run.ts: its imports, no reply content, header or payment header of its own, and nothing else names it', () => {
+  it('live-x402-03-run.ts: its imports, no reply content, header or payment header of its own, and only the entry builder names it', () => {
     const source = readFileSync(new URL('../src/live-x402-03-run.ts', import.meta.url), 'utf8');
     const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '').sort();
     expect(specifiers).toEqual(['./live-x402-03.js', './pay.js', './unpaid-get.js']);
@@ -1119,12 +1122,14 @@ describe('isolation', () => {
     const records = source.match(/\brecord\b/g) ?? [];
     const handed = source.match(/replyFacts\([A-Za-z0-9_.]*\.record\)/g) ?? [];
     expect(records.length > 0 && records.length === handed.length).toBe(true);
-    // No other runner source file names it, and nothing outside the runner does.
+    // Among the other runner source files only the entry builder names it, and nothing outside the runner does.
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
       .filter((f) => statSync(f).isFile() && basename(f) !== 'live-x402-03-run.ts');
-    expect(srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-x402-03-run'))).toEqual([]);
+    expect(
+      srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-x402-03-run')).map((f) => basename(f)),
+    ).toEqual(['live-entries.ts']);
     const root = fileURLToPath(new URL('../../../', import.meta.url));
     const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
       cwd: root,
@@ -1138,7 +1143,7 @@ describe('isolation', () => {
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
   });
 
-  it('live-x402-03-cross.ts is pure: its two imports, no time, randomness, output or payment code, and only its run module names it', () => {
+  it('live-x402-03-cross.ts is pure: its two imports, no time, randomness, output or payment code, and only its run module and the entry builder name it', () => {
     const source = readFileSync(new URL('../src/live-x402-03-cross.ts', import.meta.url), 'utf8');
     const lines = source.match(/^import [^;]*? from ['"][^'"]+['"];$/gm) ?? [];
     expect(lines).toEqual([
@@ -1162,17 +1167,21 @@ describe('isolation', () => {
     ]) {
       expect(source.includes(banned), `live-x402-03-cross.ts: ${banned}`).toBe(false);
     }
-    // Only its run module names it among the other runner source files.
+    // Only its run module, and the entry builder (whose import of the run module holds this name), name it
+    // among the other runner source files. Sorted, as the folder's own order is not fixed.
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const others = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
       .filter((f) => statSync(f).isFile() && basename(f) !== 'live-x402-03-cross.ts');
     expect(
-      others.filter((f) => readFileSync(f, 'utf8').includes('live-x402-03-cross')).map((f) => basename(f)),
-    ).toEqual(['live-x402-03-cross-run.ts']);
+      others
+        .filter((f) => readFileSync(f, 'utf8').includes('live-x402-03-cross'))
+        .map((f) => basename(f))
+        .sort(),
+    ).toEqual(['live-entries.ts', 'live-x402-03-cross-run.ts']);
   });
 
-  it('live-x402-03-cross-run.ts: its imports, no reply content, header or payment header of its own, and nothing else names it', () => {
+  it('live-x402-03-cross-run.ts: its imports, no reply content, header or payment header of its own, and only the entry builder names it', () => {
     const source = readFileSync(new URL('../src/live-x402-03-cross-run.ts', import.meta.url), 'utf8');
     const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '').sort();
     expect(specifiers).toEqual(['./live-x402-03-cross.js', './live-x402-03.js', './pay.js', './unpaid-get.js']);
@@ -1201,12 +1210,14 @@ describe('isolation', () => {
     const records = source.match(/\brecord\b/g) ?? [];
     const handed = source.match(/replyFacts\([A-Za-z0-9_.]*\.record\)/g) ?? [];
     expect(records.length > 0 && records.length === handed.length).toBe(true);
-    // No other runner source file names it, and nothing outside the runner does.
+    // Among the other runner source files only the entry builder names it, and nothing outside the runner does.
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
       .filter((f) => statSync(f).isFile() && basename(f) !== 'live-x402-03-cross-run.ts');
-    expect(srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-x402-03-cross-run'))).toEqual([]);
+    expect(
+      srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-x402-03-cross-run')).map((f) => basename(f)),
+    ).toEqual(['live-entries.ts']);
     const root = fileURLToPath(new URL('../../../', import.meta.url));
     const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
       cwd: root,
@@ -1389,7 +1400,7 @@ describe('isolation', () => {
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
   });
 
-  it('live-x402-02.ts is pure: its one import, no time, randomness, output, sending, payment, chain or wallet code, and only its run module names it', () => {
+  it('live-x402-02.ts is pure: its one import, no time, randomness, output, sending, payment, chain or wallet code, and only its run module and the entry builder name it', () => {
     const source = readFileSync(new URL('../src/live-x402-02.ts', import.meta.url), 'utf8');
     const lines = source.match(/^import [^;]*? from ['"][^'"]+['"];$/gm) ?? [];
     expect(lines).toEqual([
@@ -1424,14 +1435,19 @@ describe('isolation', () => {
     ]) {
       expect(source.includes(banned), `live-x402-02.ts: ${banned}`).toBe(false);
     }
-    // Only its run module names it among the other runner source files, and nothing outside the runner does.
+    // Only its run module, and the entry builder (whose import of the run module holds this name), name it
+    // among the other runner source files, and nothing outside the runner does. Sorted, as the folder's own
+    // order is not fixed.
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const others = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
       .filter((f) => statSync(f).isFile() && basename(f) !== 'live-x402-02.ts');
-    expect(others.filter((f) => readFileSync(f, 'utf8').includes('live-x402-02')).map((f) => basename(f))).toEqual([
-      'live-x402-02-run.ts',
-    ]);
+    expect(
+      others
+        .filter((f) => readFileSync(f, 'utf8').includes('live-x402-02'))
+        .map((f) => basename(f))
+        .sort(),
+    ).toEqual(['live-entries.ts', 'live-x402-02-run.ts']);
     const root = fileURLToPath(new URL('../../../', import.meta.url));
     const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
       cwd: root,
@@ -1445,7 +1461,7 @@ describe('isolation', () => {
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
   });
 
-  it('live-x402-02-run.ts: its imports, no reply content, header, payment header, clock, timer, chain or wallet code of its own, and nothing else names it', () => {
+  it('live-x402-02-run.ts: its imports, no reply content, header, payment header, clock, timer, chain or wallet code of its own, and only the entry builder names it', () => {
     const source = readFileSync(new URL('../src/live-x402-02-run.ts', import.meta.url), 'utf8');
     const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '').sort();
     expect(specifiers).toEqual(['./live-x402-01.js', './live-x402-02.js', './pay.js', './unpaid-get.js']);
@@ -1489,12 +1505,14 @@ describe('isolation', () => {
     // The paid reply's kept record is only ever handed, unopened, to replyFacts, once.
     expect(source.match(/paidRecord/g)).toEqual(['paidRecord']);
     expect(source.includes('replyFacts(r.ok ? r.paidRecord : null)')).toBe(true);
-    // No other runner source file names it, and nothing outside the runner does.
+    // Among the other runner source files only the entry builder names it, and nothing outside the runner does.
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
       .filter((f) => statSync(f).isFile() && basename(f) !== 'live-x402-02-run.ts');
-    expect(srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-x402-02-run'))).toEqual([]);
+    expect(
+      srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-x402-02-run')).map((f) => basename(f)),
+    ).toEqual(['live-entries.ts']);
     const root = fileURLToPath(new URL('../../../', import.meta.url));
     const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
       cwd: root,
@@ -1532,7 +1550,7 @@ describe('isolation', () => {
     }
   });
 
-  it('live-report.ts: imports core only, is pure, reads no reply content or payment, names no live module or chain code, and nothing names it yet', () => {
+  it('live-report.ts: imports core only, is pure, reads no reply content or payment, names no live module or chain code, and only the entry builder names it', () => {
     const source = readFileSync(new URL('../src/live-report.ts', import.meta.url), 'utf8');
     const lines = source.match(/^import [^;]*? from ['"][^'"]+['"];$/gm) ?? [];
     expect(lines).toEqual([
@@ -1579,12 +1597,15 @@ describe('isolation', () => {
     ]) {
       expect(source.includes(banned), `live-report.ts: ${banned}`).toBe(false);
     }
-    // No other runner source file names it yet, and nothing outside the runner names its functions.
+    // Among the other runner source files only the entry builder names it, and nothing outside the runner
+    // names its functions.
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
       .filter((f) => statSync(f).isFile() && basename(f) !== 'live-report.ts');
-    expect(srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-report'))).toEqual([]);
+    expect(srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-report')).map((f) => basename(f))).toEqual([
+      'live-entries.ts',
+    ]);
     const root = fileURLToPath(new URL('../../../', import.meta.url));
     const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
       cwd: root,
@@ -1606,7 +1627,7 @@ describe('isolation', () => {
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
   });
 
-  it('live-run-all.ts: imports only core types and the budget module, sends nothing, names no check, converter or payment module, and nothing names it yet', () => {
+  it('live-run-all.ts: imports only core types and the budget module, sends nothing, names no check, converter or payment module, and only the entry builder names it', () => {
     const source = readFileSync(new URL('../src/live-run-all.ts', import.meta.url), 'utf8');
     const lines = source.match(/^import [^;]*? from ['"][^'"]+['"];$/gm) ?? [];
     expect(lines).toEqual([
@@ -1656,12 +1677,15 @@ describe('isolation', () => {
     ]) {
       expect(source.includes(banned), `live-run-all.ts: ${banned}`).toBe(false);
     }
-    // No other runner source file names it yet, and nothing outside the runner names it or its exports.
+    // Among the other runner source files only the entry builder names it, and nothing outside the runner
+    // names it or its exports.
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
       .filter((f) => statSync(f).isFile() && basename(f) !== 'live-run-all.ts');
-    expect(srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-run-all'))).toEqual([]);
+    expect(srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-run-all')).map((f) => basename(f))).toEqual([
+      'live-entries.ts',
+    ]);
     const root = fileURLToPath(new URL('../../../', import.meta.url));
     const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
       cwd: root,
@@ -1672,6 +1696,88 @@ describe('isolation', () => {
       .filter((f) => statSync(join(root, f)).isFile());
     expect(outside.length > 0).toBe(true);
     const NAMES = ['live-run-all', 'runLiveChecks', 'LiveRunEntry', 'LiveRunContext', 'LiveRunAll', 'ConvertedRun'];
+    expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
+  });
+
+  it('live-entries.ts: its imports, no payment step, signer, wallet file, environment, home folder or command line of its own, and nothing names it yet', () => {
+    const source = readFileSync(new URL('../src/live-entries.ts', import.meta.url), 'utf8');
+    const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '').sort();
+    expect(specifiers).toEqual([
+      './budget.js',
+      './live-report.js',
+      './live-run-all.js',
+      './live-x402-01-run.js',
+      './live-x402-02-run.js',
+      './live-x402-03-cross-run.js',
+      './live-x402-03-run.js',
+      './live-x402-04-run.js',
+      '@dabsproof/core',
+      '@dabsproof/registry',
+    ]);
+    // From the run-all module, its types only.
+    expect(source.match(/^import [^;]*? from '\.\/live-run-all\.js';$/gm)).toEqual([
+      "import type { ConvertedRun, LiveRunEntry, LiveRunPair } from './live-run-all.js';",
+    ]);
+    expect(/\bimport\s*\(|\brequire\s*\(/.test(source)).toBe(false);
+    for (const banned of [
+      'pay.js',
+      'pay.ts',
+      'payOnce',
+      'payThenReplay',
+      'signer',
+      'signPlan',
+      '.key',
+      'process.',
+      'homedir',
+      'argv',
+      'node:',
+      'console',
+      'fetch',
+      'sendLocal',
+      'send.js',
+      'Date.now',
+      'Math.random',
+      'setTimeout',
+      'openJournal',
+      'journal.js',
+      'acknowledgeUnfinished',
+      'standin',
+      'live-x402-06',
+      'unpaid-get',
+      'fake-payment-get',
+      'payment-signature',
+      'balanceOf',
+      'eth_',
+      'fundBuyer',
+      'chain.js',
+      'viem',
+      '@x402',
+    ]) {
+      expect(source.includes(banned), `live-entries.ts: ${banned}`).toBe(false);
+    }
+    // No other runner source file names it yet, and nothing outside the runner names it or its exports.
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const srcFiles = readdirSync(own, { recursive: true })
+      .map((f) => join(own, String(f)))
+      .filter((f) => statSync(f).isFile() && basename(f) !== 'live-entries.ts');
+    expect(srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-entries'))).toEqual([]);
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    expect(outside.length > 0).toBe(true);
+    const NAMES = [
+      'live-entries',
+      'buildLiveEntries',
+      'leftOutResults',
+      'LIVE_PAYMENT_NAMES',
+      'LIVE_ENTRY_CHECKS',
+      'LiveEntriesInput',
+    ];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
   });
 });

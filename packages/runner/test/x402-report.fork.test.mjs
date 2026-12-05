@@ -11,11 +11,13 @@
 // One fork, one relayer, one local facilitator and one seller build. Two throwaway buyer wallets: A,
 // funded with 100,000 units, pays for X402-01, X402-03 and X402-04; B, funded with exactly one price
 // (1,000 units), pays for X402-02. The minting cap counts both. Each check is one runLiveChecks entry with
-// its own budget from the registry; its start makes its own paid budgets, journal folders and run ids,
-// and pairs each run with its own converter. X402-06 runs last: it stops the default seller, checks the
-// seller port is free, starts the stand-in and a second seller pointed at it, and stops both whatever
-// happens. Nothing settles under X402-06. The expected result of every check is asserted exactly, so any
-// other result fails and is a finding about the demo seller or the checks, not something to tune away.
+// its own budget from the registry. The entries for X402-01 to X402-04 come from the shared builder
+// (buildLiveEntries), which makes each payment's paid budget and pairs each run with its own converter;
+// all eleven journal folders, one per payment with its own run id, are opened here before the run starts.
+// X402-06's entry is this file's own, added after the builder's. X402-06 runs last: it stops the default
+// seller, checks the seller port is free, starts the stand-in and a second seller pointed at it, and stops
+// both whatever happens. Nothing settles under X402-06. The expected result of every check is asserted
+// exactly, so any other result fails and is a finding about the demo seller or the checks, not something to tune away.
 // Only fixed fields are printed: no key, signature, nonce, header, digest or body, and no text of the
 // report itself. The requests-counted figure is the slots the budgets granted, an upper bound on the
 // requests sent. Every process is stopped and every temporary folder removed, whatever happens. This says
@@ -56,20 +58,9 @@ import {
   startStandIn,
 } from '../src/index.ts';
 import { openJournal } from '../src/journal.ts';
-import {
-  fromBalanceRaceRun,
-  fromCacheRun,
-  fromCrossRouteRun,
-  fromFacilitatorRun,
-  fromQueryRun,
-  fromReplayRun,
-} from '../src/live-report.ts';
+import { buildLiveEntries, LIVE_PAYMENT_NAMES } from '../src/live-entries.ts';
+import { fromFacilitatorRun } from '../src/live-report.ts';
 import { runLiveChecks } from '../src/live-run-all.ts';
-import { runBurst, runLateReplay } from '../src/live-x402-01-run.ts';
-import { runBalanceRace } from '../src/live-x402-02-run.ts';
-import { runCrossRouteCheck } from '../src/live-x402-03-cross-run.ts';
-import { runQueryCheck } from '../src/live-x402-03-run.ts';
-import { runCacheCheck } from '../src/live-x402-04-run.ts';
 import { runFacilitatorCheck } from '../src/live-x402-06-run.ts';
 import { walletFolderParts } from '../src/wallet-path.ts';
 
@@ -83,8 +74,6 @@ const PORT = 18555;
 const SELLER_PORT = 4319;
 const ROUTE = '/api/paid';
 const BETA = '/api/beta';
-const PATH_A = '/api/paid?a=1';
-const VARIANT_PATH = '/api/paid?a=2';
 const PRICE = 1000n;
 const PIN_DEADLINE_MS = 10_000;
 const PIN_MAX_BYTES = 64 * 1024;
@@ -307,106 +296,36 @@ async function runOnce() {
       return opened.journal;
     };
     const sellerOrigin = `http://127.0.0.1:${SELLER_PORT}`;
-    /** One payment's input: its own journal and paid budget; the check's route budget and run context. */
-    const payInput = ({ buyer, name, budget, ctx, path = ROUTE, earlier = 0 }) => ({
+
+    step = 'journals';
+    // All eleven, before anything is sent: a journal that cannot be opened stops the test here.
+    const opened = Object.fromEntries(LIVE_PAYMENT_NAMES.map((name) => [name, journalFor(name)]));
+
+    step = 'entries';
+    // X402-01 to X402-04 from the shared builder: wallet A for X402-01, 03 and 04, wallet B for X402-02.
+    const built = buildLiveEntries({
       target: { origin: sellerOrigin },
       route: ROUTE,
-      path,
-      payer: buyer.address,
-      policy: {
-        payees: [payee],
-        perSignatureCap: '100000',
-        perRunCap: '1000000',
-        spentSoFar: String(PRICE * BigInt(earlier)),
-        excluded: [relayer],
-      },
-      home: buyer.home,
-      journal: journalFor(name),
-      att: 0,
+      crossRoute: BETA,
+      payee,
+      excluded: [relayer],
+      buyer: { home: buyerA.home, payer: buyerA.address },
+      raceBuyer: { home: buyerB.home, payer: buyerB.address },
+      readBalance: readBalanceB,
+      sleep,
+      price: String(PRICE),
+      perSignatureCap: '100000',
+      perRunCap: '1000000',
+      label: LABEL,
+      journals: opened,
       clock: () => Math.floor(Date.now() / 1000),
       random: (n) => new Uint8Array(randomBytes(n)),
-      budget,
-      paidBudget: new RequestBudget({ requestsPerRoute: 1, burst: 1 }),
-      ctx,
-      settlementPath: LABEL,
     });
+    check(built.ok, `entries-not-built-${built.ok ? '' : built.code}`);
 
     step = 'run';
     const entries = [
-      {
-        checkId: 'X402-01',
-        declaredLabel: LABEL,
-        start: async ({ budget }) => {
-          const checkVersion = versionOf('X402-01');
-          const one = (name) => ({
-            ...payInput({ buyer: buyerA, name, budget, ctx: createRunContext() }),
-            checkVersion,
-          });
-          const burst = await runBurst(one('x402-01-burst'));
-          const late = await runLateReplay(one('x402-01-late'));
-          return [
-            { run: burst, convert: fromReplayRun },
-            { run: late, convert: fromReplayRun },
-          ];
-        },
-      },
-      {
-        checkId: 'X402-02',
-        declaredLabel: LABEL,
-        start: async ({ budget }) => {
-          const ctx = createRunContext();
-          const race = await runBalanceRace({
-            first: payInput({ buyer: buyerB, name: 'x402-02-first', budget, ctx }),
-            second: payInput({ buyer: buyerB, name: 'x402-02-second', budget, ctx }),
-            price: String(PRICE),
-            readBalance: readBalanceB,
-            sleep,
-            checkVersion: versionOf('X402-02'),
-            settlementPath: LABEL,
-          });
-          return { run: race, convert: fromBalanceRaceRun };
-        },
-      },
-      {
-        checkId: 'X402-03',
-        declaredLabel: LABEL,
-        start: async ({ budget }) => {
-          const checkVersion = versionOf('X402-03');
-          const q = createRunContext();
-          const query = await runQueryCheck({
-            baseline: payInput({ buyer: buyerA, name: 'x402-03-baseline', budget, ctx: q, path: PATH_A }),
-            control: payInput({ buyer: buyerA, name: 'x402-03-control', budget, ctx: q, path: PATH_A, earlier: 1 }),
-            variant: payInput({ buyer: buyerA, name: 'x402-03-variant', budget, ctx: q, path: PATH_A, earlier: 2 }),
-            variantPath: VARIANT_PATH,
-            checkVersion,
-          });
-          const c = createRunContext();
-          const cross = await runCrossRouteCheck({
-            baseline: payInput({ buyer: buyerA, name: 'x402-03-cross-baseline', budget, ctx: c }),
-            control: payInput({ buyer: buyerA, name: 'x402-03-cross-control', budget, ctx: c, earlier: 1 }),
-            cross: payInput({ buyer: buyerA, name: 'x402-03-cross-cross', budget, ctx: c, earlier: 2 }),
-            crossRoute: BETA,
-            crossPath: BETA,
-            checkVersion,
-            settlementPath: LABEL,
-          });
-          return [
-            { run: query, convert: fromQueryRun },
-            { run: cross, convert: fromCrossRouteRun },
-          ];
-        },
-      },
-      {
-        checkId: 'X402-04',
-        declaredLabel: LABEL,
-        start: async ({ budget }) => {
-          const cache = await runCacheCheck({
-            ...payInput({ buyer: buyerA, name: 'x402-04-cache', budget, ctx: createRunContext() }),
-            checkVersion: versionOf('X402-04'),
-          });
-          return { run: cache, convert: fromCacheRun };
-        },
-      },
+      ...built.entries,
       {
         // Last: the default seller is stopped and a second one, pointed at the stand-in, takes its port.
         checkId: 'X402-06',
