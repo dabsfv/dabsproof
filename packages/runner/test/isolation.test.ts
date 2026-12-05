@@ -551,7 +551,7 @@ describe('isolation', () => {
     }
   });
 
-  it('only the demo seller’s facilitator module and its unit test name the public facilitator', () => {
+  it('only the demo seller’s facilitator module, its unit test and its authorisation record name the public facilitator', () => {
     const root = fileURLToPath(new URL('../../../', import.meta.url));
     // Built from parts so that this file does not hold the text it looks for.
     const PUBLIC_HOST = ['x402', 'org'].join('.');
@@ -565,6 +565,7 @@ describe('isolation', () => {
     expect(files.filter((f) => readFileSync(join(root, f), 'utf8').includes(PUBLIC_HOST)).sort()).toEqual([
       'apps/demo-seller/lib/facilitator.js',
       'apps/demo-seller/unit/facilitator.test.mjs',
+      'docs/authorisations/x402-org-facilitator.md',
     ]);
   });
 
