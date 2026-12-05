@@ -1,7 +1,12 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: { index: 'src/index.ts', 'wallet-cli': 'src/wallet-cli.ts', 'ack-cli': 'src/ack-cli-main.ts' },
+  entry: {
+    index: 'src/index.ts',
+    'wallet-cli': 'src/wallet-cli.ts',
+    'ack-cli': 'src/ack-cli-main.ts',
+    'live-cli': 'src/live-cli-main.ts',
+  },
   format: ['esm'],
   platform: 'node',
   target: 'es2022',

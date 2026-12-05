@@ -1788,7 +1788,7 @@ describe('isolation', () => {
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
   });
 
-  it('live-cli.ts: its imports, sends nothing, reads no setting, home folder, wallet or command line of its own, and nothing names it yet', () => {
+  it('live-cli.ts: its imports, sends nothing, reads no setting, home folder, wallet or command line of its own, and only its wrapper names it', () => {
     const source = readFileSync(new URL('../src/live-cli.ts', import.meta.url), 'utf8');
     const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '').sort();
     expect(specifiers).toEqual([
@@ -1849,12 +1849,15 @@ describe('isolation', () => {
     ]) {
       expect(source.includes(banned), `live-cli.ts: ${banned}`).toBe(false);
     }
-    // No other runner source file names it yet, and nothing outside the runner names it or its exports.
+    // Among the other runner source files only its wrapper names it, and nothing outside the runner names it
+    // or its exports.
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
       .filter((f) => statSync(f).isFile() && basename(f) !== 'live-cli.ts');
-    expect(srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-cli'))).toEqual([]);
+    expect(srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-cli')).map((f) => basename(f))).toEqual([
+      'live-cli-main.ts',
+    ]);
     const root = fileURLToPath(new URL('../../../', import.meta.url));
     const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
       cwd: root,
@@ -1866,5 +1869,66 @@ describe('isolation', () => {
     expect(outside.length > 0).toBe(true);
     const NAMES = ['live-cli', 'parseLiveArgs', 'prepareLiveRun', 'LivePrepareDeps', 'LiveArgsCode'];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
+  });
+
+  it('live-cli-main.ts: the only live file that touches the process, its pinned imports, runLiveCli only, no environment, home folder or key, and nothing imports or names it', () => {
+    const source = readFileSync(new URL('../src/live-cli-main.ts', import.meta.url), 'utf8');
+    const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '').sort();
+    expect(specifiers).toEqual(['./live-cli.js', 'node:crypto', 'node:fs', 'node:url']);
+    // From each module only these names: the three folder helpers' calls and realpath, the random source,
+    // file URLs, and from the live script runLiveCli and its deps type only.
+    expect(source.match(/^import [^;]*? from ['"][^'"]+['"];$/gm)?.sort()).toEqual([
+      "import { chmodSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';",
+      "import { fileURLToPath } from 'node:url';",
+      "import { randomBytes } from 'node:crypto';",
+      "import { type LiveRunDeps, runLiveCli } from './live-cli.js';",
+    ]);
+    expect(/\bimport\s*\(|\brequire\s*\(/.test(source)).toBe(false);
+    // The senders, as whole words, are never named.
+    for (const word of [/\bsend\.js\b/, /\bsendLocal\b/, /\bsendLocalJson\b/]) {
+      expect(word.test(source), `live-cli-main.ts: ${word}`).toBe(false);
+    }
+    for (const banned of [
+      'process.env',
+      'homedir',
+      'HOME',
+      'USERPROFILE',
+      '.key',
+      'fetch',
+      'pay.js',
+      'pay.ts',
+      'signer',
+      'runners',
+      'raceReader',
+      'runPreparedEntries',
+      'liveRunEntries',
+      'buildLiveEntries',
+      'standin',
+      'live-x402-06',
+      'node:net',
+      'node:http',
+      'node:https',
+      'child_process',
+      'console',
+      '@noble',
+    ]) {
+      expect(source.includes(banned), `live-cli-main.ts: ${banned}`).toBe(false);
+    }
+    // No runner source file imports or names it, and nothing outside the runner names it.
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const srcFiles = readdirSync(own, { recursive: true })
+      .map((f) => join(own, String(f)))
+      .filter((f) => statSync(f).isFile() && basename(f) !== 'live-cli-main.ts');
+    expect(srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-cli-main'))).toEqual([]);
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    expect(outside.length > 0).toBe(true);
+    expect(outside.filter((f) => readFileSync(join(root, f), 'utf8').includes('live-cli-main'))).toEqual([]);
   });
 });
