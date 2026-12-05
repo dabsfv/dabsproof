@@ -9,6 +9,37 @@ import { describe, expect, it } from 'vitest';
 const CLI = fileURLToPath(new URL('../../cli/', import.meta.url));
 const NAME = '@dabsproof/runner';
 
+/**
+ * The pins on a fork test that spawns the built live script, one code per pin that does not hold; empty if
+ * every pin holds. One import of spawn only; one spawn call, of the current node running SCRIPT with the
+ * arguments as an array, an empty environment and no shell; no other way to start a process; SCRIPT defined
+ * once, from the test file's own place only, ending in dist/live-cli.js, and never assigned again; and no
+ * command built from text.
+ */
+function builtScriptSpawnProblems(source: string): string[] {
+  const problems: string[] = [];
+  const imports = source.match(/^import [^;]*? from ['"](?:node:)?child_process['"];$/gm) ?? [];
+  if (JSON.stringify(imports) !== JSON.stringify(["import { spawn } from 'node:child_process';"])) {
+    problems.push('child-process-import');
+  }
+  if ((source.match(/\bspawn\s*\(/g) ?? []).length !== 1) problems.push('spawn-count');
+  if (!source.includes('spawn(process.execPath, [SCRIPT, ...args], { env: {}, shell: false,')) {
+    problems.push('spawn-call');
+  }
+  if (/\bexec(?:File)?(?:Sync)?\s*\(|\bspawnSync\b|\bfork\s*\(/.test(source)) problems.push('other-process-call');
+  const definitions = source.match(/^\s*(?:const|let|var)\s+SCRIPT\b[^\n]*$/gm) ?? [];
+  if (
+    JSON.stringify(definitions) !==
+    JSON.stringify(["const SCRIPT = fileURLToPath(new URL('../dist/live-cli.js', import.meta.url));"])
+  ) {
+    problems.push('script-definition');
+  }
+  if ((source.match(/\bSCRIPT\s*=(?!=)/g) ?? []).length !== 1) problems.push('script-assigned');
+  // The command is process.execPath itself: never a template, a quoted text or something joined with +.
+  if (/\bspawn\s*\(\s*(?:[`'"]|[^,()]*\+)/.test(source)) problems.push('command-built');
+  return problems;
+}
+
 describe('isolation', () => {
   it('the CLI does not depend on or import the runner', () => {
     const pkg = JSON.parse(readFileSync(join(CLI, 'package.json'), 'utf8'));
@@ -416,6 +447,18 @@ describe('isolation', () => {
         // Its two throwaway keys and one journal folder per payment, under a folder made by mkdtempSync.
         writesFiles: true,
       },
+      {
+        file: 'packages/runner/test/x402-live-script.fork.test.mjs',
+        port: String(18549 + 10),
+        switchLine: "const ASKED = process.env.DABSPROOF_PAID_E2E === '1';",
+        // The endpoint, the fork's loopback origin (for the chain reads, the facilitator and --chain), and
+        // the demo seller's loopback origin (for --target).
+        urls: [`https://${HOST}`, `http://127.0.0.1:${'$'}{PORT}`, `http://127.0.0.1:${'$'}{SELLER_PORT}`],
+        // Its two throwaway keys and one journal folder, under a folder made by mkdtempSync.
+        writesFiles: true,
+        // It spawns the built live script, and nothing else.
+        spawnsBuiltScript: true,
+      },
     ];
     // Tracked files and new files not yet committed (ignored files excluded), read as text.
     const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
@@ -469,7 +512,23 @@ describe('isolation', () => {
       const IMPORTS_VIEM =
         /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)['"`]viem(?:\/[^'"`]*)?['"`]/m;
       expect(IMPORTS_VIEM.test(source), spec.file).toBe(false);
-      expect(/['"`](?:node:)?(?:fs\/promises|child_process)['"`]/.test(source), spec.file).toBe(false);
+      expect(/['"`](?:node:)?fs\/promises['"`]/.test(source), spec.file).toBe(false);
+      if ('spawnsBuiltScript' in spec && spec.spawnsBuiltScript === true) {
+        // One import of spawn only, one spawn call, of the current node running the built script with an
+        // empty environment and no shell; no other way to start a process.
+        expect(source.match(/^import [^;]*? from ['"](?:node:)?child_process['"];$/gm), spec.file).toEqual([
+          "import { spawn } from 'node:child_process';",
+        ]);
+        expect(source.match(/\bspawn\s*\(/g)?.length, spec.file).toBe(1);
+        expect(source.includes('spawn(process.execPath, [SCRIPT, ...args], { env: {}, shell: false,'), spec.file).toBe(
+          true,
+        );
+        expect(/\bexec(?:File)?(?:Sync)?\s*\(|\bspawnSync\b|\bfork\s*\(/.test(source), spec.file).toBe(false);
+        // And SCRIPT is defined once, from the file's own place only, and no command is built from text.
+        expect(builtScriptSpawnProblems(source), spec.file).toEqual([]);
+      } else {
+        expect(/['"`](?:node:)?child_process['"`]/.test(source), spec.file).toBe(false);
+      }
       expect(/\b(?:appendFile|appendFileSync|createWriteStream)\b/.test(source), spec.file).toBe(false);
       if (spec.writesFiles) {
         // Files only under a folder it made in the system temp folder; never the real home.
@@ -490,6 +549,65 @@ describe('isolation', () => {
         expect(source.includes(m), `${spec.file}: ${m}`).toBe(false);
       }
     }
+  });
+
+  it('the built-script spawn pins hold for the live script fork test, and catch a changed spawn, a second spawn or a moved SCRIPT', () => {
+    const real = readFileSync(new URL('./x402-live-script.fork.test.mjs', import.meta.url), 'utf8');
+    expect(builtScriptSpawnProblems(real)).toEqual([]);
+    const CALL = 'spawn(process.execPath, [SCRIPT, ...args], { env: {}, shell: false,';
+    const DEFINITION = "const SCRIPT = fileURLToPath(new URL('../dist/live-cli.js', import.meta.url));";
+    const IMPORT = "import { spawn } from 'node:child_process';";
+    const swap = (from: string, to: string) => {
+      expect(real.includes(from), from).toBe(true);
+      return real.replace(from, to);
+    };
+    const cases: { name: string; source: string; code: string }[] = [
+      { name: 'a second spawn', source: `${real}\nspawn(process.execPath, [SCRIPT]);\n`, code: 'spawn-count' },
+      {
+        name: 'the environment passed on',
+        source: swap(CALL, CALL.replace('env: {}', 'env: process.env')),
+        code: 'spawn-call',
+      },
+      { name: 'a shell', source: swap(CALL, CALL.replace('shell: false', 'shell: true')), code: 'spawn-call' },
+      {
+        name: 'a command made from a template',
+        source: swap(CALL, CALL.replace('spawn(process.execPath,', `spawn(\`${'$'}{process.execPath}\`,`)),
+        code: 'command-built',
+      },
+      {
+        name: 'a command joined from text',
+        source: swap(CALL, CALL.replace('spawn(process.execPath,', "spawn(process.execPath + ' ' + SCRIPT,")),
+        code: 'command-built',
+      },
+      { name: 'execFile as well', source: `${real}\nexecFile(process.execPath, []);\n`, code: 'other-process-call' },
+      {
+        name: 'another import from child_process',
+        source: swap(IMPORT, "import { execFileSync, spawn } from 'node:child_process';"),
+        code: 'child-process-import',
+      },
+      {
+        name: 'SCRIPT from the environment',
+        source: swap(DEFINITION, 'const SCRIPT = process.env.LIVE_SCRIPT;'),
+        code: 'script-definition',
+      },
+      {
+        name: 'SCRIPT from an argument',
+        source: swap(DEFINITION, 'const SCRIPT = process.argv[2];'),
+        code: 'script-definition',
+      },
+      {
+        name: 'SCRIPT pointing at another built file',
+        source: swap(DEFINITION, DEFINITION.replace('dist/live-cli.js', 'dist/wallet-cli.js')),
+        code: 'script-definition',
+      },
+      { name: 'SCRIPT defined twice', source: `${real}\n${DEFINITION}\n`, code: 'script-definition' },
+      {
+        name: 'SCRIPT assigned again',
+        source: `${real}\nSCRIPT = '/elsewhere/live-cli.js';\n`,
+        code: 'script-assigned',
+      },
+    ];
+    for (const c of cases) expect(builtScriptSpawnProblems(c.source), c.name).toContain(c.code);
   });
 
   it('typed-data.ts imports only hashing and the shared constants, does no input or output, and stays inside the runner', () => {
