@@ -1247,6 +1247,7 @@ describe('isolation', () => {
       'fake-payment-get.ts',
       'fund.ts',
       'index.ts',
+      'live-cli.ts',
       'pay.ts',
       'probe.ts',
       'unpaid-get.ts',
@@ -1683,9 +1684,12 @@ describe('isolation', () => {
     const srcFiles = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
       .filter((f) => statSync(f).isFile() && basename(f) !== 'live-run-all.ts');
-    expect(srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-run-all')).map((f) => basename(f))).toEqual([
-      'live-entries.ts',
-    ]);
+    expect(
+      srcFiles
+        .filter((f) => readFileSync(f, 'utf8').includes('live-run-all'))
+        .map((f) => basename(f))
+        .sort(),
+    ).toEqual(['live-cli.ts', 'live-entries.ts']);
     const root = fileURLToPath(new URL('../../../', import.meta.url));
     const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
       cwd: root,
@@ -1790,31 +1794,42 @@ describe('isolation', () => {
     expect(specifiers).toEqual([
       './ack-cli.js',
       './authorise.js',
+      './budget.js',
+      './fund.js',
       './journal.js',
       './live-entries.js',
+      './live-run-all.js',
+      './send.js',
       './target.js',
       '@dabsproof/brand',
+      '@dabsproof/core',
       'node:path',
     ]);
     // From each module only these names: the journal's open step (never the closing route), the ack
-    // command's text, the two hard caps, the entry builder's lists (never the builder itself), and path joining.
+    // command's text, the two hard caps, the request budget, the token address and selectors (no funding
+    // call), the entry builder, its lists and left-out rows (never its run functions input), the run-all
+    // function and its entry type, the local JSON sender (never the GET sender), and path joining.
     expect(source.match(/^import [^;]*? from '(?:\.\/[a-z-]+\.js|node:path)';$/gm)?.sort()).toEqual([
+      "import {\n  buildLiveEntries,\n  LIVE_ENTRY_CHECKS,\n  LIVE_PAYMENT_NAMES,\n  type LiveEntryCheck,\n  type LivePaymentName,\n  leftOutResults,\n} from './live-entries.js';",
       "import { ACK_COMMAND } from './ack-cli.js';",
-      "import { LIVE_ENTRY_CHECKS, LIVE_PAYMENT_NAMES, type LiveEntryCheck, type LivePaymentName } from './live-entries.js';",
+      "import { FUND_SELECTORS, FUND_USDC_ADDRESS } from './fund.js';",
       "import { MAX_PER_RUN_UNITS, MAX_PER_SIGNATURE_UNITS } from './authorise.js';",
+      "import { RequestBudget } from './budget.js';",
       "import { checkTarget, type LocalTarget } from './target.js';",
       "import { join } from 'node:path';",
+      "import { sendLocalJson } from './send.js';",
       "import { type JournalHandle, openJournal } from './journal.js';",
+      "import { type LiveRunEntry, runLiveChecks } from './live-run-all.js';",
     ]);
     expect(/\bimport\s*\(|\brequire\s*\(/.test(source)).toBe(false);
+    // The GET sender, as a whole word, is never named (the JSON sender is).
+    expect(/\bsendLocal\b/.test(source)).toBe(false);
     for (const banned of [
       'process.',
       'homedir',
       'argv',
       'env',
       'fetch',
-      'sendLocal',
-      'send.js',
       'signer',
       'pay.js',
       'pay.ts',
@@ -1823,8 +1838,6 @@ describe('isolation', () => {
       'standin',
       'live-x402-06',
       'acknowledgeUnfinished',
-      'buildLiveEntries',
-      'runLiveChecks',
       'node:fs',
       'node:net',
       'node:http',
