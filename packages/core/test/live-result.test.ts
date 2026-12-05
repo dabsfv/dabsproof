@@ -138,6 +138,30 @@ describe('LiveCheckResultSchema', () => {
   });
 });
 
+describe('the note code left-out', () => {
+  const leftOut = (o: Record<string, unknown> = {}) =>
+    result({ outcome: 'could-not-verify', counts: counts(0, 0, 0, 0, 0), note: 'left-out', ...o });
+
+  it('is accepted with could-not-verify and every count 0', () => {
+    expect(ok(leftOut())).toBe(true);
+  });
+
+  it.each(['found-a-problem', 'found-no-problem', 'not-applicable'])('is refused with the outcome %s', (outcome) => {
+    expect(ok(leftOut({ outcome }))).toBe(false);
+  });
+
+  it('has exactly its fixed sentence', () => {
+    expect(LIVE_NOTE_TEXT['left-out']).toBe(
+      'This check was left out of this run, so this report says nothing about it. This is not a finding about your service.',
+    );
+  });
+
+  it('brings core to 32 note codes', () => {
+    expect(LIVE_NOTE_CODES.length).toBe(32);
+    expect(LIVE_NOTE_CODES.includes('left-out')).toBe(true);
+  });
+});
+
 describe('the fixed sentences', () => {
   it('every note code has exactly one sentence, and there are no others', () => {
     expect(Object.keys(LIVE_NOTE_TEXT).sort()).toEqual([...LIVE_NOTE_CODES].sort());

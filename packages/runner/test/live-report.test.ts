@@ -390,9 +390,10 @@ describe('note codes: the runner and core stay in step', () => {
     expect([inCore, madeUpFails]).toEqual([true, true]);
   });
 
-  it("core's codes are exactly the runner's 30 and its own result-unreadable, each with a sentence", () => {
+  it("core's codes are exactly the runner's 30 and its own two, result-unreadable and left-out, each with a sentence", () => {
     expect(new Set(RUNNER_CODES).size).toBe(30);
-    expect([...LIVE_NOTE_CODES].sort()).toEqual([...RUNNER_CODES, 'result-unreadable'].sort());
+    // Core adds two codes of its own, which no runner judge gives: result-unreadable and left-out.
+    expect([...LIVE_NOTE_CODES].sort()).toEqual([...RUNNER_CODES, 'result-unreadable', 'left-out'].sort());
     for (const c of LIVE_NOTE_CODES) expect(typeof LIVE_NOTE_TEXT[c], c).toBe('string');
   });
 });

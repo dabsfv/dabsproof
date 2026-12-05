@@ -17,8 +17,9 @@ export const LIVE_SETTLEMENT_LABELS = [
 export type LiveSettlementLabel = (typeof LIVE_SETTLEMENT_LABELS)[number];
 
 /**
- * Every note code the runner's live judges give, from all six live modules, and core's own
- * result-unreadable for a result the report could not read. A note comes only with could-not-verify.
+ * Every note code the runner's live judges give, from all six live modules, and core's own two:
+ * result-unreadable for a result the report could not read, and left-out for a check the caller left
+ * out of a run. A note comes only with could-not-verify.
  */
 export const LIVE_NOTE_CODES = [
   'not-run',
@@ -53,6 +54,8 @@ export const LIVE_NOTE_CODES = [
   'standin-not-called',
   // Core's own: given by the report to a result it could not read, never by a check.
   'result-unreadable',
+  // Core's own: for a check the caller left out of a run, so nothing was sent for it.
+  'left-out',
 ] as const;
 export type LiveNoteCode = (typeof LIVE_NOTE_CODES)[number];
 
@@ -91,6 +94,7 @@ export const LIVE_NOTE_TEXT: Readonly<Record<LiveNoteCode, string>> = Object.fre
   'not-a-paid-route': `The route did not ask for payment, so this check could not run on it. ${NOT_A_FINDING}`,
   'standin-not-called': `The test copy of your service never asked our test facilitator, so the error case was not tried. ${NOT_A_FINDING}`,
   'result-unreadable': `A result from a check could not be read, so nothing is known about it. ${NOT_A_FINDING}`,
+  'left-out': `This check was left out of this run, so this report says nothing about it. ${NOT_A_FINDING}`,
 });
 
 const Count = z.number().int().min(0);

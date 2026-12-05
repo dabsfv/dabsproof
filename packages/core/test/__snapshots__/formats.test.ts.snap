@@ -660,6 +660,7 @@ exports[`JSON format > JSON Schema 1`] = `
                             "not-a-paid-route",
                             "standin-not-called",
                             "result-unreadable",
+                            "left-out",
                           ],
                           "type": "string",
                         },
