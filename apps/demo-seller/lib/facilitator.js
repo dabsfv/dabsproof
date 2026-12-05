@@ -1,5 +1,6 @@
-// Where the demo seller's paid routes send verify and settle. Pure: no environment of its own (the caller
-// passes it in), no network, no logging. Two test-only settings, both off by default:
+// Where the demo seller's paid routes send verify and settle, and the limits on calls to the public
+// address. No environment of its own (the caller passes it in), no network, no logging. Two test-only
+// settings, both off by default:
 //
 //   DEMO_FACILITATOR_URL     a facilitator on the literal http://127.0.0.1:<port>, as lib/origin.js checks
 //                            it. This path is unchanged.
@@ -45,4 +46,107 @@ export function facilitatorFromBase(value) {
   return configuredFacilitator(
     value === PUBLIC_FACILITATOR ? { DEMO_PUBLIC_FACILITATOR: value } : { DEMO_FACILITATOR_URL: value },
   );
+}
+
+// ---- limits on calls to the public address (the public kind only; the loopback path has none) ----
+//
+// One call in flight at a time, across both routes: each Next.js route has its own copy of this module,
+// so the state lives on globalThis under one symbol from the global symbol registry, and nowhere else.
+// Settle calls go ahead of waiting verify calls; each kind keeps its own first-in, first-out order.
+//   verify: at most PUBLIC_MAX_WAITING may wait; one more is refused at once (facilitator-busy). A waiting
+//           verify that is not let through within PUBLIC_WAIT_LIMIT_MS is refused (facilitator-busy). Its
+//           timer is the only timer here: it is held in the waiter inside the shared state, started when
+//           the verify joins the queue, cleared when it is let through, and unref'd.
+//   settle: already admitted, so it neither counts towards the waiting limit nor times out while waiting.
+// Caps per seller process: PUBLIC_MAX_VERIFY verify calls and PUBLIC_MAX_SETTLE settle calls, counted when
+// a call's slot is granted (before it is sent), so each count is an upper bound on calls sent. A call past
+// its cap is refused (facilitator-cap-reached) and does not count. A refused call sends nothing.
+
+/** The two refusal codes of the public limits; the routes answer them with a 503. */
+export const PUBLIC_REFUSALS = Object.freeze(['facilitator-busy', 'facilitator-cap-reached']);
+/** The public kind's call deadlines, fixed: verify 3000 ms, settle 8000 ms. No retries. */
+export const PUBLIC_DEADLINES = Object.freeze({ verifyMs: 3000, settleMs: 8000 });
+export const PUBLIC_MAX_WAITING = 10;
+export const PUBLIC_WAIT_LIMIT_MS = 30_000;
+export const PUBLIC_MAX_VERIFY = 20;
+export const PUBLIC_MAX_SETTLE = 20;
+/** The one key the shared state lives under. */
+export const PUBLIC_GATE_KEY = Symbol.for('demo-seller.public-facilitator.gate');
+
+const freshGate = () => ({ inFlight: false, verifyWaiting: [], settleWaiting: [], counts: { verify: 0, settle: 0 } });
+const gate = () => {
+  globalThis[PUBLIC_GATE_KEY] ??= freshGate();
+  return globalThis[PUBLIC_GATE_KEY];
+};
+const capOf = (kind) => (kind === 'verify' ? PUBLIC_MAX_VERIFY : PUBLIC_MAX_SETTLE);
+const refused = (code) => ({ ok: false, code });
+
+/** A read-only copy of the shared counts and queue lengths, for tests. */
+export function publicGateSnapshot() {
+  const g = gate();
+  return {
+    inFlight: g.inFlight,
+    verifyWaiting: g.verifyWaiting.length,
+    settleWaiting: g.settleWaiting.length,
+    counts: { ...g.counts },
+  };
+}
+
+/** Lets the next waiter through: settles first, then verifies; a waiter past its cap is refused instead. */
+function letNextThrough(g) {
+  while (!g.inFlight) {
+    const waiter = g.settleWaiting.shift() ?? g.verifyWaiting.shift();
+    if (waiter === undefined) return;
+    if (waiter.timer !== null) clearTimeout(waiter.timer);
+    if (g.counts[waiter.kind] >= capOf(waiter.kind)) {
+      waiter.resolve(refused('facilitator-cap-reached'));
+      continue;
+    }
+    waiter.resolve(grant(g, waiter.kind));
+  }
+}
+
+/** Marks the slot taken, counts the call, and gives back a release that frees it once. */
+function grant(g, kind) {
+  g.inFlight = true;
+  g.counts[kind] += 1;
+  let released = false;
+  return {
+    ok: true,
+    release: () => {
+      if (released) return;
+      released = true;
+      g.inFlight = false;
+      letNextThrough(g);
+    },
+  };
+}
+
+/**
+ * Asks for the one slot for a call to the public address. kind is 'verify' or 'settle'. Resolves to
+ * { ok: true, release } (the caller sends its one call, then calls release) or { ok: false, code } with
+ * code facilitator-busy or facilitator-cap-reached, in which case nothing may be sent. Never rejects.
+ */
+export function publicSlot(kind) {
+  const g = gate();
+  if (kind !== 'verify' && kind !== 'settle') return Promise.resolve(refused('facilitator-busy'));
+  if (g.counts[kind] >= capOf(kind)) return Promise.resolve(refused('facilitator-cap-reached'));
+  if (!g.inFlight && g.settleWaiting.length === 0 && g.verifyWaiting.length === 0) {
+    return Promise.resolve(grant(g, kind));
+  }
+  if (kind === 'settle') {
+    return new Promise((resolve) => g.settleWaiting.push({ kind, resolve, timer: null }));
+  }
+  if (g.verifyWaiting.length >= PUBLIC_MAX_WAITING) return Promise.resolve(refused('facilitator-busy'));
+  return new Promise((resolve) => {
+    const waiter = { kind, resolve, timer: null };
+    waiter.timer = setTimeout(() => {
+      const at = g.verifyWaiting.indexOf(waiter);
+      if (at === -1) return;
+      g.verifyWaiting.splice(at, 1);
+      resolve(refused('facilitator-busy'));
+    }, PUBLIC_WAIT_LIMIT_MS);
+    waiter.timer.unref?.();
+    g.verifyWaiting.push(waiter);
+  });
 }

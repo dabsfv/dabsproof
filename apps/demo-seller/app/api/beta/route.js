@@ -1,6 +1,6 @@
 import { getPayToManager } from '@dabsproof/fixkit/next';
 import { entryFor } from '../../../lib/entry.js';
-import { configuredFacilitator } from '../../../lib/facilitator.js';
+import { configuredFacilitator, PUBLIC_REFUSALS } from '../../../lib/facilitator.js';
 import { demoMode, sharedPayTo } from '../../../lib/mode.js';
 import { configuredOrigin } from '../../../lib/origin.js';
 import { decidePaid } from '../../../lib/paid.js';
@@ -45,6 +45,7 @@ export async function GET(request) {
       facilitatorOrigin: facilitator.base,
       fetch: globalThis.fetch,
     });
+    if (PUBLIC_REFUSALS.includes(decision.reason)) return refusedWith(decision.reason);
     if (!decision.paid) return unpaid();
     // Only here, after verify and settle both succeeded, does the reply carry a receipt.
     const receipt = paymentResponse(decision.settled);

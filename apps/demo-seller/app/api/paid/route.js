@@ -1,6 +1,6 @@
 import { getPayToManager } from '@dabsproof/fixkit/next';
 import { entryFor } from '../../../lib/entry.js';
-import { configuredFacilitator } from '../../../lib/facilitator.js';
+import { configuredFacilitator, PUBLIC_REFUSALS } from '../../../lib/facilitator.js';
 import {
   demoMode,
   facilitatorErrorIsPaid,
@@ -78,6 +78,7 @@ export async function GET(request) {
       facilitatorOrigin: facilitator.base,
       fetch: globalThis.fetch,
     });
+    if (PUBLIC_REFUSALS.includes(decision.reason)) return refusedWith(decision.reason);
     // Weakened: a facilitator error or no answer in time counts as paid, and the content is served with
     // no receipt, as nothing settled.
     if (!decision.paid && facilitatorErrorIsPaid() && FACILITATOR_ERROR_REASONS.includes(decision.reason)) {

@@ -9,7 +9,7 @@
 // client's own comment; treating it as unpaid is a demo choice. The payment
 // header and its decoded payload are never logged, stored or returned: only a short reason code and,
 // when paid, the transaction, network and payer the facilitator's settle reply gave (for the receipt).
-import { facilitatorFromBase } from './facilitator.js';
+import { facilitatorFromBase, PUBLIC_DEADLINES, publicSlot } from './facilitator.js';
 
 const MAX_HEADER = 8 * 1024;
 const MAX_REPLY = 64 * 1024;
@@ -135,6 +135,25 @@ async function post(fetchImpl, url, body, timeoutMs, failedReason) {
   }
 }
 
+/**
+ * One call to the facilitator. The local kind posts as it always has. The public kind first takes the one
+ * slot from the shared gate (lib/facilitator.js) and frees it when the call ends; if the gate refuses,
+ * nothing is sent and the gate's code is the reason.
+ */
+async function callFacilitator(kind, gateKind, send, url, body, timeoutMs, failedReason) {
+  if (kind !== 'public') return post(send, url, body, timeoutMs, failedReason);
+  const slot = await publicSlot(gateKind);
+  if (!slot.ok) return { reason: slot.code };
+  try {
+    return await post(send, url, body, timeoutMs, failedReason);
+  } finally {
+    slot.release();
+  }
+}
+
+/** The deadlines for this facilitator: the public kind's fixed ones, or the local ones from the options. */
+const deadlinesFor = (kind, options) => (kind === 'public' ? { ...PUBLIC_DEADLINES } : deadlinesOf(options));
+
 /** The settle or verify request body and deadlines, or null when there is nothing to send. */
 function prepared({ headerValue, requirement, facilitatorOrigin, fetch: fetchImpl, timeoutMs, settleTimeoutMs }) {
   const decoded = decodeHeader(headerValue);
@@ -142,7 +161,13 @@ function prepared({ headerValue, requirement, facilitatorOrigin, fetch: fetchImp
   const facilitator = facilitatorFromBase(facilitatorOrigin);
   if (!facilitator.ok || typeof fetchImpl !== 'function') return null;
   const body = JSON.stringify({ x402Version: 2, paymentPayload: decoded.payload, paymentRequirements: requirement });
-  return { send: fetchImpl, origin: facilitator.base, body, ...deadlinesOf({ timeoutMs, settleTimeoutMs }) };
+  return {
+    send: fetchImpl,
+    origin: facilitator.base,
+    kind: facilitator.kind,
+    body,
+    ...deadlinesFor(facilitator.kind, { timeoutMs, settleTimeoutMs }),
+  };
 }
 
 /**
@@ -154,7 +179,15 @@ export async function verifyOnly(options) {
   try {
     const p = prepared(options ?? {});
     if (p === null) return { valid: false, reason: 'not-sent' };
-    const verify = await post(p.send, `${p.origin}/verify`, p.body, p.verifyMs, 'verify-failed');
+    const verify = await callFacilitator(
+      p.kind,
+      'verify',
+      p.send,
+      `${p.origin}/verify`,
+      p.body,
+      p.verifyMs,
+      'verify-failed',
+    );
     if (!verify.json) return { valid: false, reason: verify.reason };
     return verify.json.isValid === true ? { valid: true } : { valid: false, reason: 'verify-not-valid' };
   } catch {
@@ -171,7 +204,15 @@ export async function settleOnly(options) {
   try {
     const p = prepared(options ?? {});
     if (p === null) return { settled: false };
-    const settle = await post(p.send, `${p.origin}/settle`, p.body, p.settleMs, 'settle-failed');
+    const settle = await callFacilitator(
+      p.kind,
+      'settle',
+      p.send,
+      `${p.origin}/settle`,
+      p.body,
+      p.settleMs,
+      'settle-failed',
+    );
     return { settled: settle.json?.success === true };
   } catch {
     return { settled: false };
@@ -200,14 +241,31 @@ export async function decidePaid({
   // The caller passes fetch in; without one nothing is sent, so a test can never reach the network.
   if (!facilitator.ok || typeof fetchImpl !== 'function') return unpaid('facilitator-missing');
   const send = fetchImpl;
-  const { verifyMs, settleMs } = deadlinesOf({ timeoutMs, settleTimeoutMs });
+  const { verifyMs, settleMs } = deadlinesFor(facilitator.kind, { timeoutMs, settleTimeoutMs });
   const body = JSON.stringify({ x402Version: 2, paymentPayload: decoded.payload, paymentRequirements: requirement });
+  const kind = facilitator.kind;
 
-  const verify = await post(send, `${facilitator.base}/verify`, body, verifyMs, 'verify-failed');
+  const verify = await callFacilitator(
+    kind,
+    'verify',
+    send,
+    `${facilitator.base}/verify`,
+    body,
+    verifyMs,
+    'verify-failed',
+  );
   if (!verify.json) return unpaid(verify.reason);
   if (verify.json.isValid !== true) return unpaid('verify-not-valid');
 
-  const settle = await post(send, `${facilitator.base}/settle`, body, settleMs, 'settle-failed');
+  const settle = await callFacilitator(
+    kind,
+    'settle',
+    send,
+    `${facilitator.base}/settle`,
+    body,
+    settleMs,
+    'settle-failed',
+  );
   if (!settle.json) return unpaid(settle.reason);
   if (settle.json.success !== true) return unpaid('settle-not-success');
   if (typeof settle.json.transaction !== 'string') return unpaid('reply-bad-shape');
