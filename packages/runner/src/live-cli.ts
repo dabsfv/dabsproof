@@ -39,15 +39,25 @@ import { checkTarget, type LocalTarget } from './target.js';
 export const LIVE_FORMATS = ['terminal', 'markdown', 'json'] as const;
 export type LiveFormat = (typeof LIVE_FORMATS)[number];
 
-/** The only settlement label the script accepts for now. */
+/** The settlement label for a seller on a local facilitator. */
 export const LIVE_SETTLEMENT = 'local-facilitator';
-/** The other three labels: known, but refused until their settlement paths exist. */
-const NOT_YET = ['public-facilitator', 'own-relayer', 'seller-facilitator'];
+/**
+ * The settlement label for a seller on the one public test facilitator. The label is the caller's word:
+ * the script never talks to a facilitator itself. It needs --facilitator-authorised naming exactly
+ * PUBLIC_FACILITATOR_URL, and X402-02's race wallet and chain are refused with it, as the public
+ * facilitator settles on a chain the script's loopback reads cannot see.
+ */
+export const PUBLIC_SETTLEMENT = 'public-facilitator';
+/** The one public facilitator address the script may be told the seller uses; the demo seller's matches it. */
+export const PUBLIC_FACILITATOR_URL = 'https://x402.org/facilitator';
+/** The other two labels: known, but refused until their settlement paths exist. */
+const NOT_YET = ['own-relayer', 'seller-facilitator'];
+const AUTHORISED_FLAG = '--facilitator-authorised';
 
 /** The checked arguments. Only paths, addresses and numbers as given and checked; nothing read from disk. */
 export interface LiveArgs {
   target: LocalTarget;
-  settlement: typeof LIVE_SETTLEMENT;
+  settlement: typeof LIVE_SETTLEMENT | typeof PUBLIC_SETTLEMENT;
   format: LiveFormat;
   home: string;
   payer: string;
@@ -98,6 +108,9 @@ export type LiveArgsCode =
   | 'leave-out-invalid'
   | 'leave-out-repeated'
   | 'leave-out-all'
+  | 'public-facilitator-not-authorised'
+  | 'public-facilitator-mismatch'
+  | 'race-not-on-public-chain'
   | 'race-arguments-partial'
   | 'race-home-not-absolute'
   | 'race-payer-invalid'
@@ -162,7 +175,7 @@ const REQUIRED = [
   '--max-spend',
 ] as const;
 const RACE = ['--race-home', '--race-payer', '--chain'] as const;
-const VALUE_FLAGS: readonly string[] = [...REQUIRED, ...RACE, '--leave-out'];
+const VALUE_FLAGS: readonly string[] = [...REQUIRED, ...RACE, '--leave-out', AUTHORISED_FLAG];
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const ZERO_ADDRESS = /^0x0{40}$/;
@@ -219,7 +232,8 @@ export function parseLiveArgs(args: unknown): { ok: true; args: LiveArgs } | { o
       if (!VALUE_FLAGS.includes(a)) return no('argument-unknown');
       const value = list[i + 1];
       if (value === undefined) return no('value-missing');
-      if (typeof value !== 'string' || value === '') return no('argument-empty');
+      // An empty authorisation value is kept, so that it is refused below as not the one address.
+      if (typeof value !== 'string' || (value === '' && a !== AUTHORISED_FLAG)) return no('argument-empty');
       if (value.startsWith('--')) return no('value-missing');
       i += 1;
       if (a === '--leave-out') {
@@ -240,9 +254,16 @@ export function parseLiveArgs(args: unknown): { ok: true; args: LiveArgs } | { o
     if (!target.ok) return no(target.notLoopback ? 'target-not-loopback' : 'target-invalid');
 
     const settlement = value('--settlement');
-    if (settlement !== LIVE_SETTLEMENT) {
+    if (settlement !== LIVE_SETTLEMENT && settlement !== PUBLIC_SETTLEMENT) {
       return no(NOT_YET.includes(settlement) ? 'settlement-not-supported' : 'settlement-invalid');
     }
+    // The public label needs the one address, exactly; the address argument goes with that label only.
+    // The value given is compared, never shown.
+    const authorised = given.get(AUTHORISED_FLAG);
+    const isPublic = settlement === PUBLIC_SETTLEMENT;
+    if (isPublic && authorised === undefined) return no('public-facilitator-not-authorised');
+    if (isPublic && authorised !== PUBLIC_FACILITATOR_URL) return no('public-facilitator-mismatch');
+    if (!isPublic && authorised !== undefined) return no('argument-unknown');
     const format = value('--format');
     if (!(LIVE_FORMATS as readonly string[]).includes(format)) return no('format-invalid');
     const home = value('--home');
@@ -272,6 +293,8 @@ export function parseLiveArgs(args: unknown): { ok: true; args: LiveArgs } | { o
     const leaveOut = LIVE_ENTRY_CHECKS.filter((c) => leaveOutGiven.includes(c));
 
     const raceCount = RACE.filter((f) => given.has(f)).length;
+    // The public facilitator settles on a chain the loopback --chain cannot be: X402-02 is left out.
+    if (isPublic && raceCount !== 0) return no('race-not-on-public-chain');
     if (raceCount !== 0 && raceCount !== RACE.length) return no('race-arguments-partial');
     let race: LiveArgs['race'] = null;
     if (raceCount === RACE.length) {
@@ -288,7 +311,7 @@ export function parseLiveArgs(args: unknown): { ok: true; args: LiveArgs } | { o
       ok: true,
       args: Object.freeze({
         target: target.target,
-        settlement: LIVE_SETTLEMENT,
+        settlement: isPublic ? PUBLIC_SETTLEMENT : LIVE_SETTLEMENT,
         format: format as LiveFormat,
         home,
         payer,

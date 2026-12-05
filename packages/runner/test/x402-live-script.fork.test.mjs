@@ -17,7 +17,7 @@
 //     sub-checks are left out; overall could not verify, exit code 2.
 //   Run 2: the same journal folder, with X402-02 left out: the folder is reused, X402-02 shows as left out,
 //     and wallet B's balance does not move.
-//   Run 3: the public facilitator label: refused with one code line, and the journal folder is unchanged.
+//   Run 3: the own-relayer label, not yet supported: refused with one code line, and the journal folder is unchanged.
 // The script's output is checked for anything secret-like, a temporary path or the home folder, and only
 // fixed fields are printed. Every process is stopped and every temporary folder removed, whatever happens.
 // This says nothing about a real facilitator, real money or mainnet.
@@ -399,9 +399,9 @@ async function runOnce() {
     const printAfter2 = folderPrint(journal);
 
     step = 'run-3';
-    const publicArgs = [...args];
-    publicArgs[publicArgs.indexOf('--settlement') + 1] = 'public-facilitator';
-    const three = await runScript(publicArgs);
+    const ownRelayerArgs = [...args];
+    ownRelayerArgs[ownRelayerArgs.indexOf('--settlement') + 1] = 'own-relayer';
+    const three = await runScript(ownRelayerArgs);
     check(!three.failed, 'run-3-did-not-finish');
     const printAfter3 = folderPrint(journal);
 

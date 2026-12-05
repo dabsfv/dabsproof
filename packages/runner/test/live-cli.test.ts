@@ -7,6 +7,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -25,11 +26,15 @@ import {
   type LiveArgs,
   type LiveArgsCode,
   type LivePrepareDeps,
+  type LivePrepared,
+  liveRunEntries,
+  PUBLIC_FACILITATOR_URL,
   parseLiveArgs,
   prepareLiveRun,
   refusal,
+  runPreparedEntries,
 } from '../src/live-cli.js';
-import { LIVE_PAYMENT_NAMES } from '../src/live-entries.js';
+import { LIVE_PAYMENT_NAMES, leftOutResults } from '../src/live-entries.js';
 import { TRANSFER_DOMAIN } from '../src/typed-data.js';
 
 const PAYER = `0x${'c3'.repeat(20)}`;
@@ -159,9 +164,9 @@ describe('parseLiveArgs: refused, each with its own code', () => {
     { name: 'no port', args: setting('--target', 'http://127.0.0.1'), code: 'target-invalid' },
     { name: 'a target with a path', args: setting('--target', 'http://127.0.0.1:4319/api'), code: 'target-invalid' },
     {
-      name: 'public-facilitator',
+      name: 'public-facilitator without --facilitator-authorised',
       args: setting('--settlement', 'public-facilitator'),
-      code: 'settlement-not-supported',
+      code: 'public-facilitator-not-authorised',
     },
     { name: 'own-relayer', args: setting('--settlement', 'own-relayer'), code: 'settlement-not-supported' },
     {
@@ -577,6 +582,105 @@ describe('nothing is sent', () => {
       plant(journals, 'x402-02-second', attempt('run-c', 1, 'send-begin'));
       prepareLiveRun({ ...args, journal: `${journals}` }, deps());
     });
+    expect(fetchCalled).not.toHaveBeenCalled();
+    expect(connect).not.toHaveBeenCalled();
+  });
+});
+
+// ---- the public facilitator label ----
+// The address is never written here: it is PUBLIC_FACILITATOR_URL from the script.
+
+describe('the public facilitator label', () => {
+  const PUBLIC = [...setting('--settlement', 'public-facilitator'), '--facilitator-authorised', PUBLIC_FACILITATOR_URL];
+  const withAuthorised = (value: string) => [
+    ...setting('--settlement', 'public-facilitator'),
+    '--facilitator-authorised',
+    value,
+  ];
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('with the one address is accepted, and its rows reach the report with settlement path public-facilitator', async () => {
+    const r = parseLiveArgs(PUBLIC);
+    if (!r.ok) throw new Error(r.code);
+    expect([r.args.settlement, r.args.race]).toEqual(['public-facilitator', null]);
+    const close = vi.fn();
+    const journals = Object.fromEntries(LIVE_PAYMENT_NAMES.map((n) => [n, { append: () => ({ ok: true }) }]));
+    const prepared = { ok: true, run: 'live-1-abababab', journals, close } as unknown as LivePrepared;
+    const deps = { clock: () => 1, random: (n: number) => new Uint8Array(n), sleep: async () => {} };
+    const built = await liveRunEntries(r.args, prepared, deps, null);
+    if (!built.ok) throw new Error(built.code);
+    expect(built.leftOut).toEqual(['X402-02', 'X402-06']);
+    // Only the two left-out entries are run: neither sends anything.
+    const leftOnly = built.entries.filter((e) => e.checkId === 'X402-02' || e.checkId === 'X402-06');
+    const out = await runPreparedEntries(r.args, prepared, leftOnly);
+    const json = JSON.parse(out.stdout) as { checks: { results: { settlementPath: string; noteCode: string }[] }[] };
+    const rows = json.checks.flatMap((c) => c.results);
+    const expected = [
+      ...leftOutResults('X402-02', 'public-facilitator').results,
+      ...leftOutResults('X402-06', 'public-facilitator').results,
+    ];
+    expect(rows.length).toBe(expected.length);
+    expect(rows.every((x) => x.settlementPath === 'public-facilitator' && x.noteCode === 'left-out')).toBe(true);
+    expect([out.exitCode, out.stderr, close.mock.calls.length]).toEqual([2, '', 1]);
+  });
+
+  it.each([
+    ['a trailing slash', `${PUBLIC_FACILITATOR_URL}/`],
+    ['www.', PUBLIC_FACILITATOR_URL.replace('//', '//www.')],
+    ['http', PUBLIC_FACILITATOR_URL.replace('https:', 'http:')],
+    ['a different case', PUBLIC_FACILITATOR_URL.toUpperCase()],
+    ['empty', ''],
+  ])('any other value (%s): public-facilitator-mismatch, and the value is never shown', (_name, value) => {
+    const r = parseLiveArgs(withAuthorised(value));
+    expect(r).toEqual({ ok: false, code: 'public-facilitator-mismatch' });
+    const out = refusal('public-facilitator-mismatch');
+    expect(out).toEqual({ stdout: '', stderr: 'public-facilitator-mismatch\n', exitCode: 2 });
+  });
+
+  it('the address argument without the public label: argument-unknown', () => {
+    expect(codeOf([...VALID, '--facilitator-authorised', PUBLIC_FACILITATOR_URL])).toBe('argument-unknown');
+  });
+
+  it('the race wallet and chain with the public label: race-not-on-public-chain, all three or any one', () => {
+    expect(codeOf([...PUBLIC, ...RACE])).toBe('race-not-on-public-chain');
+    expect(codeOf([...PUBLIC, ...RACE.slice(0, 2)])).toBe('race-not-on-public-chain');
+    expect(codeOf([...PUBLIC, ...RACE.slice(4)])).toBe('race-not-on-public-chain');
+  });
+
+  it('own-relayer and seller-facilitator stay settlement-not-supported, even with the address argument', () => {
+    for (const label of ['own-relayer', 'seller-facilitator']) {
+      expect(codeOf(setting('--settlement', label))).toBe('settlement-not-supported');
+      const withArg = [...setting('--settlement', label), '--facilitator-authorised', PUBLIC_FACILITATOR_URL];
+      expect(codeOf(withArg)).toBe('settlement-not-supported');
+    }
+  });
+
+  it('the runner’s address and the demo seller’s address are the same', () => {
+    const seller = readFileSync(new URL('../../../apps/demo-seller/lib/facilitator.js', import.meta.url), 'utf8');
+    const m = /export const PUBLIC_FACILITATOR = '([^']*)';/.exec(seller);
+    expect(m?.[1]).toBe(PUBLIC_FACILITATOR_URL);
+  });
+
+  it('nothing is sent while checking any of these', () => {
+    const fetchCalled = vi.fn(() => {
+      throw new Error('fetch must not be called');
+    });
+    vi.stubGlobal('fetch', fetchCalled);
+    const connect = vi.spyOn(Socket.prototype, 'connect');
+    for (const args of [
+      PUBLIC,
+      setting('--settlement', 'public-facilitator'),
+      withAuthorised(`${PUBLIC_FACILITATOR_URL}/`),
+      [...VALID, '--facilitator-authorised', PUBLIC_FACILITATOR_URL],
+      [...PUBLIC, ...RACE],
+      setting('--settlement', 'own-relayer'),
+    ]) {
+      parseLiveArgs(args);
+    }
     expect(fetchCalled).not.toHaveBeenCalled();
     expect(connect).not.toHaveBeenCalled();
   });
