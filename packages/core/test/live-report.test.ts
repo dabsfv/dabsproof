@@ -230,6 +230,49 @@ describe('the coverage line', () => {
   });
 });
 
+describe('the requests-counted line', () => {
+  const line = (n: number) => `${L.requestsCountedLabel} ${n}. ${L.requestsCountedUpperBound}`;
+
+  it('a whole number shows the line, with the upper-bound sentence right after it, before the coverage line', () => {
+    const doc = buildLiveReportDocument('Product', '127.0.0.1:4319', [live()], 39);
+    for (const out of [renderTerminal(doc), renderMarkdown(doc)]) {
+      expect(out).toContain(line(39));
+      expect(out.indexOf(line(39)) < out.indexOf(L.coverage)).toBe(true);
+      expect(out.endsWith(`${L.coverage}\n`)).toBe(true);
+    }
+    expect(doc.json.requestsCounted).toBe(39);
+    expect(buildLiveReportDocument('Product', 's', [live()], 0).json.requestsCounted).toBe(0);
+    expect(renderTerminal(buildLiveReportDocument('Product', 's', [live()], 0))).toContain(line(0));
+  });
+
+  it.each([
+    { name: 'no count', v: undefined },
+    { name: 'a negative', v: -1 },
+    { name: 'a fraction', v: 1.5 },
+    { name: 'NaN', v: Number.NaN },
+    { name: 'Infinity', v: Number.POSITIVE_INFINITY },
+    { name: 'a string', v: '39' },
+    { name: 'null', v: null },
+  ])('$name counts as not given: no line, no sentence, and null in the JSON', ({ v }) => {
+    const doc = buildLiveReportDocument('Product', '127.0.0.1:4319', [live()], v as never);
+    for (const out of [renderTerminal(doc), renderMarkdown(doc)]) {
+      expect(out).not.toContain(L.requestsCountedLabel);
+      expect(out).not.toContain(L.requestsCountedUpperBound);
+      expect(out.endsWith(`${L.coverage}\n`)).toBe(true);
+    }
+    expect(doc.json.requestsCounted).toBe(null);
+  });
+
+  it('shows on an empty report and on hostile input too, and never throws', () => {
+    for (const results of [[], null, [null], 'x']) {
+      const doc = buildLiveReportDocument('Product', '127.0.0.1:4319', results as never, 7);
+      expect(doc.json.requestsCounted).toBe(7);
+      expect(renderTerminal(doc)).toContain(line(7));
+      expect(renderTerminal(doc).endsWith(`${L.coverage}\n`)).toBe(true);
+    }
+  });
+});
+
 describe('input that cannot be read', () => {
   it('a result that fails the schema becomes a could-not-verify row with the result-unreadable sentence', () => {
     const bad = { ...live(), subCheckId: 'X402-02.code-order' } as LiveCheckResult;

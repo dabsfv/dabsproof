@@ -1,0 +1,111 @@
+{
+  "formatVersion": 2,
+  "kind": "live-report",
+  "service": "127.0.0.1:4319",
+  "overall": {
+    "outcome": "found-no-problem",
+    "label": "found no problem"
+  },
+  "exitCode": 0,
+  "counts": {
+    "found-a-problem": 0,
+    "found-no-problem": 3,
+    "could-not-verify": 0,
+    "not-applicable": 0
+  },
+  "notes": [
+    "From a live run."
+  ],
+  "checks": [
+    {
+      "checkId": "X402-01",
+      "title": "One payment, one delivery, even under a burst",
+      "version": 1,
+      "status": "experimental",
+      "results": [
+        {
+          "subCheckId": "X402-01.burst",
+          "title": "Ten copies of one fresh payment sent at the same moment",
+          "outcome": "found-no-problem",
+          "label": "found no problem",
+          "severity": null,
+          "text": "Each payment unlocked the paid content once, including when copies arrived together or later. This covers only what this check tried.",
+          "note": null,
+          "noteCode": null,
+          "settlement": "Settlement path: Through our own facilitator, on a local copy of the test network.",
+          "settlementPath": "local-facilitator",
+          "counts": {
+            "copies": 10,
+            "sent": 10,
+            "delivered": 1,
+            "refused": 9,
+            "unclear": 0
+          },
+          "testCopy": false
+        }
+      ],
+      "fix": null
+    },
+    {
+      "checkId": "X402-02",
+      "title": "Content only after the payment has settled",
+      "version": 2,
+      "status": "experimental",
+      "results": [
+        {
+          "subCheckId": "X402-02.balance-race",
+          "title": "Two fresh payments from a wallet that can pay for only one",
+          "outcome": "found-no-problem",
+          "label": "found no problem",
+          "severity": null,
+          "text": "Two payments sent together from a wallet that could pay for only one: at most one was served, and it was settled. The two may not have reached your service at the same moment. This covers only what this check tried.",
+          "note": null,
+          "noteCode": null,
+          "settlement": "Settlement path: Through our own facilitator, on a local copy of the test network.",
+          "settlementPath": "local-facilitator",
+          "counts": {
+            "copies": 2,
+            "sent": 2,
+            "delivered": 1,
+            "refused": 1,
+            "unclear": 0
+          },
+          "testCopy": false
+        }
+      ],
+      "fix": null
+    },
+    {
+      "checkId": "X402-04",
+      "title": "Paid responses cannot be cached and re-served",
+      "version": 1,
+      "status": "experimental",
+      "results": [
+        {
+          "subCheckId": "X402-04.paid-headers",
+          "title": "Paid responses tell caches not to store them",
+          "outcome": "found-no-problem",
+          "label": "found no problem",
+          "severity": null,
+          "text": "Paid responses were marked as not to be stored, and were not served again without payment. This covers only what this check tried.",
+          "note": null,
+          "noteCode": null,
+          "settlement": "Settlement path: Through our own facilitator, on a local copy of the test network.",
+          "settlementPath": "local-facilitator",
+          "counts": {
+            "copies": 1,
+            "sent": 1,
+            "delivered": 1,
+            "refused": 0,
+            "unclear": 0
+          },
+          "testCopy": false
+        }
+      ],
+      "fix": null
+    }
+  ],
+  "unreadable": [],
+  "requestsCounted": 39,
+  "coverage": "This report covers only what these checks tried, through the settlement path shown with each result. It does not cover checks that were not run."
+}

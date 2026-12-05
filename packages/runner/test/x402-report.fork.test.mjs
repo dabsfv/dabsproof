@@ -448,7 +448,13 @@ async function runOnce() {
     const out = await runLiveChecks(entries);
 
     step = 'report';
-    const doc = buildLiveReportDocument(brand.productName, '127.0.0.1:4319', [...out.results, ...out.rejects]);
+    const doc = buildLiveReportDocument(
+      brand.productName,
+      '127.0.0.1:4319',
+      [...out.results, ...out.rejects],
+      out.requests.counted,
+    );
+    const countedLine = `${LIVE_REPORT_TEXT.requestsCountedLabel} ${out.requests.counted}. ${LIVE_REPORT_TEXT.requestsCountedUpperBound}`;
     const renders = { terminal: renderTerminal(doc), markdown: renderMarkdown(doc), json: renderJson(doc) };
     const all = Object.values(renders);
     const parsedJson = ReportJsonSchema.safeParse(JSON.parse(renders.json));
@@ -479,6 +485,8 @@ async function runOnce() {
         doc.json.coverage === LIVE_REPORT_TEXT.coverage,
       jsonValid: parsedJson.success,
       jsonExitCode: parsedJson.success ? parsedJson.data.exitCode : null,
+      countedLineShown: renders.terminal.includes(countedLine) && renders.markdown.includes(countedLine),
+      jsonRequestsCounted: parsedJson.success ? parsedJson.data.requestsCounted : null,
       pinnedBlock: forkBlock,
     };
   } catch (e) {
@@ -544,7 +552,7 @@ function print(out) {
   );
   console.log(`${tag}: rejects ${f.rejectStages.length === 0 ? 'none' : f.rejectStages.join(', ')}`);
   console.log(
-    `${tag}: static sentence ${f.staticSentence}, secret-like value ${f.secretLike}, test-copy line on X402-06 only ${f.testCopyOnX402_06Only}, test-copy line shown ${f.testCopyLineShown}, ends with coverage ${f.endsWithCoverage}, JSON valid ${f.jsonValid}, JSON exit code ${f.jsonExitCode ?? 'none'}, pinned block ${f.pinnedBlock}`,
+    `${tag}: static sentence ${f.staticSentence}, secret-like value ${f.secretLike}, test-copy line on X402-06 only ${f.testCopyOnX402_06Only}, test-copy line shown ${f.testCopyLineShown}, ends with coverage ${f.endsWithCoverage}, JSON valid ${f.jsonValid}, JSON exit code ${f.jsonExitCode ?? 'none'}, counted line shown ${f.countedLineShown}, JSON requests counted ${f.jsonRequestsCounted ?? 'none'}, pinned block ${f.pinnedBlock}`,
   );
   if (out.failure !== null) console.log(`${tag} fork test cleanup failed: ${out.failure}`);
 }
@@ -581,6 +589,8 @@ run(
       expect(f?.results).toEqual(EXPECTED);
       expect(f?.rejectStages).toEqual([]);
       expect([f?.overall, f?.exitCode, f?.jsonValid, f?.jsonExitCode]).toEqual(['found-a-problem', 1, true, 1]);
+      // The report shows the same count of payment requests that is printed, in every render and the JSON.
+      expect([f?.countedLineShown, f?.jsonRequestsCounted]).toEqual([true, f?.counted]);
       expect(f?.outcomeCounts).toEqual({
         'found-a-problem': 1,
         'found-no-problem': 7,

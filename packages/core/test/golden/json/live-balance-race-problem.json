@@ -61,5 +61,6 @@
     }
   ],
   "unreadable": [],
+  "requestsCounted": null,
   "coverage": "This report covers only what these checks tried, through the settlement path shown with each result. It does not cover checks that were not run."
 }

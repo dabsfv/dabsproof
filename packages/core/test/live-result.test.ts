@@ -179,6 +179,8 @@ describe('the fixed sentences', () => {
       testCopy: 'This check was run against a test copy of a seller, pointed at our test facilitator.',
       unreadableHeading: 'Results that could not be read',
       noneRun: 'No live checks produced a result, so this report cannot say anything about your service.',
+      requestsCountedLabel: "Payment requests counted against the checks' budgets:",
+      requestsCountedUpperBound: 'This is an upper bound on the requests that were sent.',
       coverage:
         'This report covers only what these checks tried, through the settlement path shown with each result. It does not cover checks that were not run.',
     });

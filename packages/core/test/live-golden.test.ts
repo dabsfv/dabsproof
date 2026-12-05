@@ -22,7 +22,7 @@ const ALL_STATIC = checks.flatMap((e) =>
 );
 
 describe('live golden files', () => {
-  it('are the seven live cases, each in three formats', () => {
+  it('are the eight live cases, each in three formats', () => {
     expect(LIVE_CASES.map((c) => c.name)).toEqual([
       'live-all-clear',
       'live-balance-race-problem',
@@ -31,6 +31,7 @@ describe('live golden files', () => {
       'live-input-invalid',
       'live-empty',
       'live-mixed',
+      'live-with-count',
     ]);
     expect(ALL_STATIC.length > 0).toBe(true);
   });

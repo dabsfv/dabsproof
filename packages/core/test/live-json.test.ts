@@ -219,6 +219,33 @@ describe('the live-report kind', () => {
   });
 });
 
+describe('requestsCounted in the live-report JSON', () => {
+  const withCount = (n: number) => buildLiveReportDocument('Product', '127.0.0.1:4319', [live()], n).json;
+
+  it('accepts a whole number, 0, and null', () => {
+    expect([withCount(39).requestsCounted, withCount(0).requestsCounted, doc([live()]).requestsCounted]).toEqual([
+      39,
+      0,
+      null,
+    ]);
+    for (const j of [withCount(39), withCount(0), doc([live()])]) expect(ok(j)).toBe(true);
+  });
+
+  it.each([
+    { name: 'a negative', v: -1 },
+    { name: 'a fraction', v: 1.5 },
+    { name: 'a string', v: '39' },
+    { name: 'NaN', v: Number.NaN },
+  ])('refuses $name', ({ v }) => {
+    expect(ok({ ...withCount(39), requestsCounted: v })).toBe(false);
+  });
+
+  it('refuses a live-report with no requestsCounted field', () => {
+    const { requestsCounted: _, ...rest } = withCount(39);
+    expect(ok(rest)).toBe(false);
+  });
+});
+
 describe('renderJson of a live document', () => {
   const mix = [live(), problem, unclear, refused, x06];
 

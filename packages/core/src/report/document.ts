@@ -509,8 +509,18 @@ export interface LiveReportJson {
   notes: string[];
   checks: LiveJsonCheck[];
   unreadable: { outcome: 'could-not-verify'; label: string; note: string; noteCode: 'result-unreadable' }[];
+  /** The payment requests counted against the checks' budgets (an upper bound on those sent), or null. */
+  requestsCounted: number | null;
   coverage: string;
 }
+
+/** A whole number 0 or more; anything else counts as not given (null). */
+const requestsCountOf = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null;
+
+/** The requests-counted line and the sentence after it, or nothing when no count was given. */
+const requestsCountedBlocks = (n: number | null): Block[] =>
+  n === null ? [] : [{ type: 'para', text: [text(`${L.requestsCountedLabel} ${n}. ${L.requestsCountedUpperBound}`)] }];
 
 /** The sub-checks whose live results carry the extra line about a test copy of a seller. */
 const TEST_COPY_CHECKS = ['X402-06'];
@@ -597,7 +607,11 @@ function liveResultBlocks(entry: CheckEntry, r: LiveCheckResult): { blocks: Bloc
 }
 
 /** A report that says only that the results could not be read; used if building the full report fails. */
-function unreadableOnly(productName: string, service: string): ReportDocument<LiveReportJson> {
+function unreadableOnly(
+  productName: string,
+  service: string,
+  requestsCounted: number | null,
+): ReportDocument<LiveReportJson> {
   const label = OUTCOME_LABEL['could-not-verify'];
   const note = LIVE_NOTE_TEXT['result-unreadable'];
   return {
@@ -608,6 +622,7 @@ function unreadableOnly(productName: string, service: string): ReportDocument<Li
       { type: 'h2', text: [text(L.unreadableHeading)] },
       { type: 'h3', text: [text(label)] },
       { type: 'para', text: [text(note)] },
+      ...requestsCountedBlocks(requestsCounted),
       { type: 'rule' },
       { type: 'para', text: [text(L.coverage)] },
     ],
@@ -621,6 +636,7 @@ function unreadableOnly(productName: string, service: string): ReportDocument<Li
       notes: [L.fromLiveRun],
       checks: [],
       unreadable: [{ outcome: 'could-not-verify', label, note, noteCode: 'result-unreadable' }],
+      requestsCounted,
       coverage: L.coverage,
     },
   };
@@ -630,15 +646,18 @@ function unreadableOnly(productName: string, service: string): ReportDocument<Li
  * The report of live results. Pure and never throws. Overall outcome and exit code come from the
  * same rules as the static report: a problem gives 1, anything that could not be verified gives 2,
  * otherwise 0. A result that cannot be read counts as could not verify, and so does an empty list.
- * Every live report ends with the coverage line.
+ * Every live report ends with the coverage line. requestsCounted, when it is a whole number 0 or more,
+ * is shown just before that line; anything else counts as not given and shows nothing.
  */
 export function buildLiveReportDocument(
   productName: string,
   targetName: string,
   results: readonly LiveCheckResult[],
+  requestsCounted?: number,
 ): ReportDocument<LiveReportJson> {
   const product = typeof productName === 'string' ? productName : '';
   const service = typeof targetName === 'string' ? targetName : '';
+  const counted = requestsCountOf(requestsCounted);
   try {
     const read = readLiveResults(results);
     const valid = read.filter((r): r is LiveCheckResult => r !== null && liveEntry(r.checkId) !== null);
@@ -709,7 +728,7 @@ export function buildLiveReportDocument(
         unreadable.push({ outcome: 'could-not-verify', label, note, noteCode: 'result-unreadable' });
       }
     }
-    blocks.push({ type: 'rule' }, { type: 'para', text: [text(L.coverage)] });
+    blocks.push(...requestsCountedBlocks(counted), { type: 'rule' }, { type: 'para', text: [text(L.coverage)] });
     const overall: Outcome = noneRun ? 'could-not-verify' : overallOf(outcomes);
     return {
       blocks,
@@ -723,10 +742,11 @@ export function buildLiveReportDocument(
         notes,
         checks,
         unreadable,
+        requestsCounted: counted,
         coverage: L.coverage,
       },
     };
   } catch {
-    return unreadableOnly(product, service);
+    return unreadableOnly(product, service, counted);
   }
 }

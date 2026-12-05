@@ -844,6 +844,18 @@ exports[`JSON format > JSON Schema 1`] = `
           ],
           "type": "object",
         },
+        "requestsCounted": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
         "service": {
           "type": "string",
         },
@@ -887,6 +899,7 @@ exports[`JSON format > JSON Schema 1`] = `
         "notes",
         "checks",
         "unreadable",
+        "requestsCounted",
         "coverage",
       ],
       "type": "object",

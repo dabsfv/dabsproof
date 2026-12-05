@@ -242,6 +242,8 @@ const LiveReportKind = z
           path: ['note'],
         }),
     ),
+    // The payment requests counted against the checks' budgets: a whole number 0 or more, or null.
+    requestsCounted: z.number().int().min(0).nullable(),
     coverage: z.string(),
   })
   .strict();

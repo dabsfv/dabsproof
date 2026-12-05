@@ -89,9 +89,10 @@ const live = (o: Partial<LiveCheckResult>): LiveCheckResult => ({
   note: null,
   ...o,
 });
-const liveCase = (name: string, results: readonly unknown[]): Case => ({
+const liveCase = (name: string, results: readonly unknown[], requestsCounted?: number): Case => ({
   name,
-  doc: () => buildLiveReportDocument(brand.productName, SERVICE, results as readonly LiveCheckResult[]),
+  doc: () =>
+    buildLiveReportDocument(brand.productName, SERVICE, results as readonly LiveCheckResult[], requestsCounted),
 });
 
 export const LIVE_CASES: Case[] = [
@@ -145,6 +146,16 @@ export const LIVE_CASES: Case[] = [
     // A result that cannot be read: a static sub-check given as a live result.
     { ...live({}), subCheckId: 'X402-02.code-order' },
   ]),
+  // The same results as live-all-clear, with a fixed count of payment requests.
+  liveCase(
+    'live-with-count',
+    [
+      live({ checkId: 'X402-01', checkVersion: 1, subCheckId: 'X402-01.burst', counts: counts(10, 10, 1, 9, 0) }),
+      live({}),
+      live({ checkId: 'X402-04', checkVersion: 1, subCheckId: 'X402-04.paid-headers', counts: counts(1, 1, 1, 0, 0) }),
+    ],
+    39,
+  ),
 ];
 
 /** Golden files hold <productName> instead of the name, so the name stays only in brand. */
