@@ -116,6 +116,12 @@ const ROWS: Row[] = [
     want: ['X402-01.burst could-not-verify no-delivery'],
   },
   {
+    name: 'X402-01 burst, one delivery and one marked copy',
+    convert: fromReplayRun,
+    run: burst([copy({ status: 200 }), { ...copy({ status: 402 }), ...{ unavailable: true } }]),
+    want: ['X402-01.burst could-not-verify facilitator-unavailable'],
+  },
+  {
     name: 'X402-01 late replay refused',
     convert: fromReplayRun,
     run: late([copy({ status: 200 }), copy({ wave: 'later', status: 402 })]),
@@ -353,7 +359,7 @@ describe('note codes: the runner and core stay in step', () => {
   // @ts-expect-error: 'made-up-code' is not one of core's codes, so the type is false.
   const madeUpFails: [Exclude<RunnerNote | 'made-up-code', LiveNoteCode>] extends [never] ? true : false = true;
 
-  // The runner's 31 codes: 30 copied here from the six judges, and left-out from the entry builder.
+  // The runner's 32 codes: 31 copied here from the six judges, and left-out from the entry builder.
   const RUNNER_CODES = [
     'not-run',
     'input-invalid',
@@ -385,6 +391,7 @@ describe('note codes: the runner and core stay in step', () => {
     'unpaid-unclear',
     'not-a-paid-route',
     'standin-not-called',
+    'facilitator-unavailable',
     'left-out',
   ] as const satisfies readonly RunnerNote[];
 
@@ -392,8 +399,8 @@ describe('note codes: the runner and core stay in step', () => {
     expect([inCore, madeUpFails]).toEqual([true, true]);
   });
 
-  it("core's codes are exactly the runner's 31 and its own result-unreadable, each with a sentence", () => {
-    expect(new Set(RUNNER_CODES).size).toBe(31);
+  it("core's codes are exactly the runner's 32 and its own result-unreadable, each with a sentence", () => {
+    expect(new Set(RUNNER_CODES).size).toBe(32);
     // Core adds only one code of its own, which no runner module gives: result-unreadable.
     expect([...LIVE_NOTE_CODES].sort()).toEqual([...RUNNER_CODES, 'result-unreadable'].sort());
     for (const c of LIVE_NOTE_CODES) expect(typeof LIVE_NOTE_TEXT[c], c).toBe('string');

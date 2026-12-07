@@ -89,17 +89,15 @@ describe('summariseCopies', () => {
 });
 
 describe('the unavailable flag', () => {
-  it('summariseCopies passes it on only when true, and the verdict is the same with it', () => {
-    const plain = [paidR(), copyR({ wave: 'later' })];
+  it('summariseCopies passes it on only when true, and the late replay is then could-not-verify (facilitator-unavailable)', () => {
     const flagged = [paidR(), copyR({ wave: 'later', unavailable: true })];
     expect(summariseCopies(flagged)).toEqual([
       { wave: 'first', sent: true, code: null, status: 200, paid: true },
       { wave: 'later', sent: true, code: null, status: 402, paid: false, unavailable: true },
     ]);
     expect(summariseCopies(flagged).map((c) => 'unavailable' in c)).toEqual([false, true]);
-    for (const kind of ['burst', 'late-replay'] as const) {
-      expect(judgeReplay(kind, 1, okResult(flagged))).toEqual(judgeReplay(kind, 1, okResult(plain)));
-    }
+    const { result } = judgeReplay('late-replay', 1, okResult(flagged));
+    expect([result.outcome, result.note]).toEqual(['could-not-verify', 'facilitator-unavailable']);
   });
 });
 

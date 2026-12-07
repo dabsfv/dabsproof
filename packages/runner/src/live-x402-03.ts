@@ -10,7 +10,10 @@
 // safety either, so it is could-not-verify. The control exists so that content which changes by itself
 // (between two paid requests at the same query) is never called a problem: that gives content-varies.
 // "Found no problem" covers only what this check tried. A digest is a hash of the body, never the body.
-// "Paid" rests on the seller's receipt, not on the chain. Nothing calls this yet.
+// "Paid" rests on the seller's receipt, not on the chain. A marked request (unavailable) is one whose 402
+// said the seller's payment service gave no usable answer: it counts as unclear, and as a verdict needs
+// all three requests, any marked one gives could-not-verify (facilitator-unavailable). Nothing calls
+// this yet.
 import { LIVE_SETTLEMENT_PATHS, type LiveCounts, type LiveOutcome, type LiveSettlementPath } from './live-x402-01.js';
 
 /** A paid request at query A: the baseline, or the control. status null means no reply. */
@@ -19,6 +22,8 @@ export interface PaidCopySummary {
   status: number | null;
   bodySha256: string | null;
   bodyLength: number | null;
+  /** Present only when true: a 402 in which the seller said its payment service gave no usable answer. */
+  unavailable?: true;
 }
 
 /** The payment signed for query A, sent to query B. */
@@ -27,6 +32,8 @@ export interface VariantSummary {
   status: number | null;
   bodySha256: string | null;
   bodyLength: number | null;
+  /** Present only when true: a 402 in which the seller said its payment service gave no usable answer. */
+  unavailable?: true;
 }
 
 export type Live03Note =
@@ -38,6 +45,7 @@ export type Live03Note =
   | 'variant-not-sent'
   | 'query-ignored'
   | 'variant-unclear'
+  | 'facilitator-unavailable'
   | 'not-run';
 
 export interface Live03Result {
@@ -64,31 +72,36 @@ const isTextOrNull = (v: unknown): v is string | null => v === null || typeof v 
 const isLengthOrNull = (v: unknown): v is number | null =>
   v === null || (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0);
 const is2xx = (s: number | null) => s !== null && s >= 200 && s <= 299;
+/** A marked copy: counted as unclear, and never part of a proof. */
+const isMarked = (v: { unavailable?: true }) => v.unavailable === true;
+const isFlag = (v: unknown): v is true | undefined => v === undefined || v === true;
+const flagOf = (unavailable: true | undefined): { unavailable?: true } => (unavailable ? { unavailable } : {});
 
 /** A paid summary, every field checked; null if any is the wrong shape. */
 function paidOf(v: unknown): PaidCopySummary | null {
   if (!isPlain(v)) return null;
-  const { paid, status, bodySha256, bodyLength } = v;
-  if (typeof paid !== 'boolean' || !isStatus(status)) return null;
+  const { paid, status, bodySha256, bodyLength, unavailable } = v;
+  if (typeof paid !== 'boolean' || !isStatus(status) || !isFlag(unavailable)) return null;
   if (!isTextOrNull(bodySha256) || !isLengthOrNull(bodyLength)) return null;
-  return { paid, status, bodySha256, bodyLength };
+  return { paid, status, bodySha256, bodyLength, ...flagOf(unavailable) };
 }
 
 /** The variant: undefined or null when there is none; false if present but of the wrong shape. */
 function variantOf(v: unknown): VariantSummary | null | false {
   if (v === undefined || v === null) return null;
   if (!isPlain(v)) return false;
-  const { sent, status, bodySha256, bodyLength } = v;
-  if (typeof sent !== 'boolean' || !isStatus(status)) return false;
+  const { sent, status, bodySha256, bodyLength, unavailable } = v;
+  if (typeof sent !== 'boolean' || !isStatus(status) || !isFlag(unavailable)) return false;
   if (!isTextOrNull(bodySha256) || !isLengthOrNull(bodyLength)) return false;
-  return { sent, status, bodySha256, bodyLength };
+  return { sent, status, bodySha256, bodyLength, ...flagOf(unavailable) };
 }
 
 /** Counts for the requests described: a paid request with no reply counts as not sent; delivered 2xx, refused 402, the rest unclear. */
-function countOf(requests: readonly { sent: boolean; status: number | null }[]): LiveCounts {
+function countOf(requests: readonly { sent: boolean; status: number | null; unavailable?: true }[]): LiveCounts {
   const sent = requests.filter((r) => r.sent);
-  const delivered = sent.filter((r) => is2xx(r.status)).length;
-  const refused = sent.filter((r) => r.status === 402).length;
+  const clear = sent.filter((r) => !isMarked(r));
+  const delivered = clear.filter((r) => is2xx(r.status)).length;
+  const refused = clear.filter((r) => r.status === 402).length;
   return {
     copies: requests.length,
     sent: sent.length,
@@ -97,7 +110,7 @@ function countOf(requests: readonly { sent: boolean; status: number | null }[]):
     unclear: requests.length - delivered - refused,
   };
 }
-const asRequest = (p: PaidCopySummary) => ({ sent: p.status !== null, status: p.status });
+const asRequest = (p: PaidCopySummary) => ({ sent: p.status !== null, status: p.status, ...flagOf(p.unavailable) });
 const sameContent = (a: { bodySha256: string | null; bodyLength: number | null }, b: PaidCopySummary) =>
   a.bodySha256 === b.bodySha256 && a.bodyLength === b.bodyLength;
 
@@ -139,8 +152,8 @@ function invalid(input: unknown): Live03Result {
 }
 
 /**
- * X402-03.query-variants, in this order: the baseline and the control must both be paid and have a
- * reply with a digest and length; they must match each other (else content-varies); the variant must
+ * X402-03.query-variants, in this order: no request may be marked (facilitator-unavailable); the
+ * baseline and the control must both be paid and have a reply with a digest and length; they must match each other (else content-varies); the variant must
  * have been sent. A 402 at the variant is no problem. A 2xx with the baseline's content is
  * query-ignored; a 2xx with different content is a problem; anything else is variant-unclear.
  */
@@ -164,6 +177,7 @@ export function judgeQueryVariant(input: {
     const requests = [asRequest(baseline), asRequest(control), ...(variant === null ? [] : [variant])];
     const at = (o: LiveOutcome, note: Live03Note | null) =>
       result(checkVersion, settlementPath, o, countOf(requests), note);
+    if (requests.some(isMarked)) return at('could-not-verify', 'facilitator-unavailable');
     if (!baseline.paid) return at('could-not-verify', 'baseline-not-paid');
     if (!control.paid) return at('could-not-verify', 'control-not-paid');
     if (baseline.bodySha256 === null || baseline.bodyLength === null) return at('could-not-verify', 'no-reply');

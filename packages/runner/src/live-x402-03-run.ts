@@ -10,7 +10,7 @@
 // and not a pass. An outage or a stopped run is could-not-verify, never a problem. "Paid" rests on the
 // seller's receipt, not on the chain. From each payment this keeps only paid, status, the digest and its
 // length; it reads no reply content of its own. It also passes on the payment step's unavailable flag,
-// only when true; the judge does not use it yet. It never throws. Nothing calls this yet.
+// only when true. It never throws. Nothing calls this yet.
 import {
   judgeQueryVariant,
   type Live03Note,
@@ -46,11 +46,8 @@ const DECIMAL = /^(?:0|[1-9][0-9]*)$/;
 const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isVersion = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 1;
 
-/** The payment step's flag, there only when true. */
-type Flagged = { unavailable?: true };
-
 /** A payOnce result as the judge needs it: paid only if the outcome is paid. */
-export function summarisePaid(r: PayResult): PaidCopySummary & Flagged {
+export function summarisePaid(r: PayResult): PaidCopySummary {
   const facts = replyFacts(r.ok ? r.paidRecord : null);
   return {
     paid: r.ok && r.outcome === 'paid',
@@ -65,7 +62,7 @@ export function summarisePaid(r: PayResult): PaidCopySummary & Flagged {
  * The variant as the judge needs it: its one copy; a refusal before sending is not sent; a stop after
  * send-begin (stage send) may have sent, so it counts as sent with no status.
  */
-export function summariseVariant(r: ReplayResult): VariantSummary & Flagged {
+export function summariseVariant(r: ReplayResult): VariantSummary {
   if (!r.ok) {
     const left = r.stage === 'send';
     return { sent: left, status: null, bodySha256: null, bodyLength: null };

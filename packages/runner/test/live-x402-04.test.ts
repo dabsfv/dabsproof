@@ -168,6 +168,33 @@ describe('X402-04.unpaid-after-paid', () => {
   });
 });
 
+describe('X402-04: a marked paid request (the seller said its payment service gave no usable answer)', () => {
+  it.each([
+    { name: 'a marked 402', p: paid({ paid: false, status: 402, unavailable: true }) },
+    {
+      name: 'a marked request made up as paid, with no Cache-Control (never proof)',
+      p: paid({ cacheControl: null, unavailable: true }),
+    },
+  ])('$name: paid-headers facilitator-unavailable, unpaid-after-paid first-not-paid, counted as unclear', ({ p }) => {
+    const headers = judgePaidHeaders({ ...BASE, paid: p });
+    expect([headers.outcome, headers.note]).toEqual(['could-not-verify', 'facilitator-unavailable']);
+    expect(headers.counts).toEqual({ copies: 1, sent: 1, delivered: 0, refused: 0, unclear: 1 });
+    // The same content served without payment would be a problem after a paid request; not after a marked one.
+    const served = unpaid({ status: 200, bodySha256: 'digest-a', bodyLength: 31 });
+    const after = judgeUnpaidAfterPaid({ ...BASE, paid: p, unpaid: served });
+    expect([after.outcome, after.note]).toEqual(['could-not-verify', 'first-not-paid']);
+    expect(after.counts).toEqual({ copies: 2, sent: 2, delivered: 1, refused: 0, unclear: 1 });
+  });
+
+  it('a flag that is anything but true is input-invalid from both judges', () => {
+    for (const unavailable of [false, 'yes', 1, null]) {
+      const p = { ...paid(), unavailable };
+      expect(judgePaidHeaders({ ...BASE, paid: p }).note).toBe('input-invalid');
+      expect(judgeUnpaidAfterPaid({ ...BASE, paid: p, unpaid: unpaid() }).note).toBe('input-invalid');
+    }
+  });
+});
+
 describe('X402-04 verdicts: input and result', () => {
   const throwing = Object.defineProperty({ ...BASE, unpaid: unpaid() }, 'paid', {
     enumerable: true,

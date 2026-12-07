@@ -104,7 +104,7 @@ describe('summarisePaid and summariseUnpaid', () => {
 });
 
 describe('the unavailable flag', () => {
-  it('summarisePaid passes it on only when true, and both verdicts are the same with it', () => {
+  it('summarisePaid passes it on only when true; paid-headers is then facilitator-unavailable, and unpaid-after-paid stays first-not-paid', () => {
     const refused = { outcome: 'payment-refused', status: 402, paidRecord: null };
     const plain = paidResult(refused);
     const flagged = paidResult({ ...refused, unavailable: true });
@@ -113,7 +113,9 @@ describe('the unavailable flag', () => {
       false,
       false,
     ]);
-    expect(judgeCache(1, flagged, null)).toEqual(judgeCache(1, plain, null));
+    const run = judgeCache(1, flagged, null);
+    expect([run.paidHeaders.outcome, run.paidHeaders.note]).toEqual(['could-not-verify', 'facilitator-unavailable']);
+    expect([run.unpaidAfterPaid.outcome, run.unpaidAfterPaid.note]).toEqual(['could-not-verify', 'first-not-paid']);
   });
 });
 

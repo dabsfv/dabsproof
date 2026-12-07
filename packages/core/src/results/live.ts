@@ -52,6 +52,7 @@ export const LIVE_NOTE_CODES = [
   'unpaid-unclear',
   'not-a-paid-route',
   'standin-not-called',
+  'facilitator-unavailable',
   // Core's own: given by the report to a result it could not read, never by a check.
   'result-unreadable',
   // Core's own: for a check the caller left out of a run, so nothing was sent for it.
@@ -93,6 +94,7 @@ export const LIVE_NOTE_TEXT: Readonly<Record<LiveNoteCode, string>> = Object.fre
   'unpaid-unclear': `The reply to the later request without payment could not be read clearly. ${NOT_A_FINDING}`,
   'not-a-paid-route': `The route did not ask for payment, so this check could not run on it. ${NOT_A_FINDING}`,
   'standin-not-called': `The test copy of your service never asked our test facilitator, so the error case was not tried. ${NOT_A_FINDING}`,
+  'facilitator-unavailable': `The seller said its payment service gave no usable answer, so a refusal could not be told apart from an outage. ${NOT_A_FINDING}`,
   'result-unreadable': `A result from a check could not be read, so nothing is known about it. ${NOT_A_FINDING}`,
   'left-out': `This check was left out of this run, so this report says nothing about it. ${NOT_A_FINDING}`,
 });

@@ -1077,9 +1077,13 @@ describe('isolation', () => {
     expect(naming('demo-seller')).toEqual([]);
     expect(naming('unavailable === true')).toEqual([
       'live-x402-01-run.ts',
+      'live-x402-01.ts',
       'live-x402-03-cross-run.ts',
+      'live-x402-03-cross.ts',
       'live-x402-03-run.ts',
+      'live-x402-03.ts',
       'live-x402-04-run.ts',
+      'live-x402-04.ts',
       'pay.ts',
     ]);
   });

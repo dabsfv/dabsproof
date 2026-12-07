@@ -156,6 +156,91 @@ describe('X402-01.late-replay', () => {
   });
 });
 
+describe('X402-01: marked copies (the seller said its payment service gave no usable answer)', () => {
+  const marked = (o: Partial<CopySummary> = {}) => copy({ unavailable: true, ...o });
+  const OUTAGE = ['could-not-verify', 'facilitator-unavailable'];
+  it.each([
+    {
+      name: 'burst, 1 delivered + 8×402 + 1 marked',
+      judge: judgeBurst,
+      copies: [delivered(), ...refused(8), marked()],
+      want: OUTAGE,
+      counts: { copies: 10, sent: 10, delivered: 1, refused: 8, unclear: 1 },
+    },
+    {
+      name: 'burst, all 10 marked',
+      judge: judgeBurst,
+      copies: Array.from({ length: 10 }, () => marked()),
+      want: OUTAGE,
+      counts: { copies: 10, sent: 10, delivered: 0, refused: 0, unclear: 10 },
+    },
+    {
+      name: 'burst, 1 delivered + 1 marked + 8 failed (the note replaces copies-unclear)',
+      judge: judgeBurst,
+      copies: [delivered(), marked(), ...failed(8)],
+      want: OUTAGE,
+      counts: { copies: 10, sent: 10, delivered: 1, refused: 0, unclear: 9 },
+    },
+    {
+      name: 'burst, 2 delivered + 8 marked',
+      judge: judgeBurst,
+      copies: [delivered(), delivered(), ...Array.from({ length: 8 }, () => marked())],
+      want: ['found-a-problem', null],
+      counts: { copies: 10, sent: 10, delivered: 2, refused: 0, unclear: 8 },
+    },
+    {
+      name: 'burst, 1 delivered + a marked copy made up as a 200 (never proof)',
+      judge: judgeBurst,
+      copies: [delivered(), marked({ status: 200, paid: true })],
+      want: OUTAGE,
+      counts: { copies: 2, sent: 2, delivered: 1, refused: 0, unclear: 1 },
+    },
+    {
+      name: 'late replay, later marked',
+      judge: judgeLateReplay,
+      copies: [delivered(), later({ unavailable: true })],
+      want: OUTAGE,
+      counts: { copies: 2, sent: 2, delivered: 1, refused: 0, unclear: 1 },
+    },
+    {
+      name: 'late replay, the only paid copy sent is marked, later skipped',
+      judge: judgeLateReplay,
+      copies: [marked(), later({ sent: false, status: null, code: 'later-skipped' })],
+      want: OUTAGE,
+      counts: { copies: 2, sent: 1, delivered: 0, refused: 0, unclear: 2 },
+    },
+    {
+      name: 'late replay, one later marked and the next served',
+      judge: judgeLateReplay,
+      copies: [delivered(), later({ unavailable: true }), later({ status: 200, paid: true })],
+      want: ['found-a-problem', null],
+      counts: { copies: 3, sent: 3, delivered: 2, refused: 0, unclear: 1 },
+    },
+    {
+      name: 'late replay, a marked first copy made up as paid (never proof)',
+      judge: judgeLateReplay,
+      copies: [marked({ status: 200, paid: true }), later({ status: 200, paid: true })],
+      want: OUTAGE,
+      counts: { copies: 2, sent: 2, delivered: 1, refused: 0, unclear: 1 },
+    },
+  ])('$name: $want', ({ judge, copies, want, counts }) => {
+    const r = judge({ ...BASE, copies });
+    expect([r.outcome, r.note]).toEqual(want);
+    expect(r.counts).toEqual(counts);
+    expect(r.counts.delivered + r.counts.refused + r.counts.unclear).toBe(r.counts.copies);
+  });
+
+  it('a flag that is anything but true is input-invalid', () => {
+    for (const unavailable of [false, 'yes', 1, null]) {
+      const copies = [delivered(), { ...later(), unavailable }];
+      expect([judgeBurst({ ...BASE, copies }).note, judgeLateReplay({ ...BASE, copies }).note]).toEqual([
+        'input-invalid',
+        'input-invalid',
+      ]);
+    }
+  });
+});
+
 describe('X402-01 verdicts: input and result', () => {
   const throwing = Object.defineProperty({ ...BASE }, 'copies', {
     enumerable: true,

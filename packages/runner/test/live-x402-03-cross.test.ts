@@ -194,6 +194,56 @@ describe('X402-03.cross-route: the verdicts', () => {
   });
 });
 
+describe('X402-03.cross-route: marked requests (the seller said its payment service gave no usable answer)', () => {
+  const MARKED = { paid: false, status: 402, unavailable: true } as const;
+  const NOT_PAID = { paid: false, status: null, bodySha256: null, bodyLength: null };
+  it.each([
+    {
+      name: 'cross send marked',
+      o: { cross: cross({ unavailable: true }) },
+      counts: { copies: 3, sent: 3, delivered: 2, refused: 0, unclear: 1 },
+    },
+    {
+      name: 'control marked, nothing sent after it',
+      o: { control: paid(MARKED), cross: null },
+      counts: { copies: 2, sent: 2, delivered: 1, refused: 0, unclear: 1 },
+    },
+    {
+      name: 'baseline marked, so every paid request sent is marked',
+      o: { baseline: paid(MARKED), control: NOT_PAID, cross: null },
+      counts: { copies: 2, sent: 1, delivered: 0, refused: 0, unclear: 2 },
+    },
+    {
+      name: 'all three marked',
+      o: { baseline: paid(MARKED), control: paid(MARKED), cross: cross({ unavailable: true }) },
+      counts: { copies: 3, sent: 3, delivered: 0, refused: 0, unclear: 3 },
+    },
+    {
+      name: 'a marked cross send made up as served with other content (never proof)',
+      o: { cross: cross({ ...ACCEPTED, unavailable: true }) },
+      counts: { copies: 3, sent: 3, delivered: 2, refused: 0, unclear: 1 },
+    },
+    {
+      name: 'a marked control made up as paid, cross send served with other content (never proof)',
+      o: { control: paid({ unavailable: true }), cross: cross({ ...ACCEPTED }) },
+      counts: { copies: 3, sent: 3, delivered: 2, refused: 0, unclear: 1 },
+    },
+  ])('$name: could-not-verify (facilitator-unavailable)', ({ o, counts }) => {
+    const r = run(o);
+    shapeOf(r);
+    expect([r.outcome, r.note]).toEqual(['could-not-verify', 'facilitator-unavailable']);
+    expect(r.counts).toEqual(counts);
+    expect(r.counts.delivered + r.counts.refused + r.counts.unclear).toBe(r.counts.copies);
+  });
+
+  it('a flag that is anything but true is input-invalid', () => {
+    for (const unavailable of [false, 'yes', 1, null]) {
+      expect(run({ baseline: { ...paid(), unavailable } }).note).toBe('input-invalid');
+      expect(run({ cross: { ...cross(), unavailable } }).note).toBe('input-invalid');
+    }
+  });
+});
+
 describe('X402-03.cross-route: input and result', () => {
   const throwing = Object.defineProperty({ ...BASE, control: paid(), cross: cross() }, 'baseline', {
     enumerable: true,

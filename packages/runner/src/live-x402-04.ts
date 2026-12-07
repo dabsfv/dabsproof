@@ -8,6 +8,9 @@
 // request without payment. A body digest is a hash of the body, never the body. "Paid" rests on the
 // seller's receipt, not on the chain. "Found no problem" covers only what this check tried, and a reply
 // that did not come, or a result that cannot be read clearly, is could-not-verify, never a problem.
+// A marked paid request (unavailable) is one whose 402 said the seller's payment service gave no usable
+// answer: it counts as unclear and never as paid. paid-headers then gives facilitator-unavailable;
+// unpaid-after-paid keeps first-not-paid.
 // Only the cache check's run module uses this file, and nothing calls that yet.
 import { LIVE_SETTLEMENT_PATHS, type LiveCounts, type LiveOutcome, type LiveSettlementPath } from './live-x402-01.js';
 
@@ -20,6 +23,8 @@ export interface PaidSummary {
   bodyLength: number | null;
   /** True when the header came but its value was not kept (too long, or it held a registered secret). */
   cacheUnreadable?: boolean;
+  /** Present only when true: a 402 in which the seller said its payment service gave no usable answer. */
+  unavailable?: true;
 }
 
 /** One request without payment, sent after the paid one. */
@@ -39,7 +44,8 @@ export type Live04Note =
   | 'cache-unreadable'
   | 'unpaid-not-sent'
   | 'unpaid-2xx-different'
-  | 'unpaid-unclear';
+  | 'unpaid-unclear'
+  | 'facilitator-unavailable';
 
 export interface Live04Result {
   checkId: 'X402-04';
@@ -65,15 +71,28 @@ const isTextOrNull = (v: unknown): v is string | null => v === null || typeof v 
 const isLengthOrNull = (v: unknown): v is number | null =>
   v === null || (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0);
 const is2xx = (s: number | null) => s !== null && s >= 200 && s <= 299;
+/** A marked copy: counted as unclear, and never part of a proof. */
+const isMarked = (v: { unavailable?: true }) => v.unavailable === true;
+const isFlag = (v: unknown): v is true | undefined => v === undefined || v === true;
+const flagOf = (unavailable: true | undefined): { unavailable?: true } => (unavailable ? { unavailable } : {});
 
 /** The paid request, every field checked; null if any is the wrong shape. */
 function paidOf(v: unknown): PaidSummary | null {
   if (!isPlain(v)) return null;
-  const { paid, status, cacheControl, bodySha256, bodyLength, cacheUnreadable } = v;
+  const { paid, status, cacheControl, bodySha256, bodyLength, cacheUnreadable, unavailable } = v;
   if (typeof paid !== 'boolean' || !isStatus(status) || !isTextOrNull(cacheControl)) return null;
   if (!isTextOrNull(bodySha256) || !isLengthOrNull(bodyLength)) return null;
   if (cacheUnreadable !== undefined && typeof cacheUnreadable !== 'boolean') return null;
-  return { paid, status, cacheControl, bodySha256, bodyLength, cacheUnreadable: cacheUnreadable === true };
+  if (!isFlag(unavailable)) return null;
+  return {
+    paid,
+    status,
+    cacheControl,
+    bodySha256,
+    bodyLength,
+    cacheUnreadable: cacheUnreadable === true,
+    ...flagOf(unavailable),
+  };
 }
 
 /** The unpaid request: undefined or null when there is none; false if present but of the wrong shape. */
@@ -96,10 +115,11 @@ function headOf(v: Record<string, unknown>): { checkVersion: number; settlementP
  * The counts for the requests described. A request with no reply counts as not sent, since a summary
  * cannot tell whether it left; delivered is a 2xx, refused a 402, and everything else is unclear.
  */
-function countOf(requests: readonly { sent: boolean; status: number | null }[]): LiveCounts {
+function countOf(requests: readonly { sent: boolean; status: number | null; unavailable?: true }[]): LiveCounts {
   const sent = requests.filter((r) => r.sent);
-  const delivered = sent.filter((r) => is2xx(r.status)).length;
-  const refused = sent.filter((r) => r.status === 402).length;
+  const clear = sent.filter((r) => !isMarked(r));
+  const delivered = clear.filter((r) => is2xx(r.status)).length;
+  const refused = clear.filter((r) => r.status === 402).length;
   return {
     copies: requests.length,
     sent: sent.length,
@@ -108,7 +128,7 @@ function countOf(requests: readonly { sent: boolean; status: number | null }[]):
     unclear: requests.length - delivered - refused,
   };
 }
-const paidRequest = (p: PaidSummary) => ({ sent: p.status !== null, status: p.status });
+const paidRequest = (p: PaidSummary) => ({ sent: p.status !== null, status: p.status, ...flagOf(p.unavailable) });
 
 function result(
   subCheckId: Sub,
@@ -175,6 +195,7 @@ export function judgePaidHeaders(input: {
     if (head === null || paid === null) return invalid(sub, input);
     const at = (o: LiveOutcome, note: Live04Note | null) =>
       result(sub, head.checkVersion, head.settlementPath, o, countOf([paidRequest(paid)]), note);
+    if (isMarked(paid)) return at('could-not-verify', 'facilitator-unavailable');
     if (!paid.paid) return at('could-not-verify', 'first-not-paid');
     if (paid.status === null) return at('could-not-verify', 'no-reply');
     // A header that came but could not be kept is never read as absent.
@@ -209,7 +230,7 @@ export function judgeUnpaidAfterPaid(input: {
     const requests = unpaid === null ? [paidRequest(paid)] : [paidRequest(paid), unpaid];
     const at = (o: LiveOutcome, note: Live04Note | null) =>
       result(sub, head.checkVersion, head.settlementPath, o, countOf(requests), note);
-    if (!paid.paid) return at('could-not-verify', 'first-not-paid');
+    if (!paid.paid || isMarked(paid)) return at('could-not-verify', 'first-not-paid');
     if (paid.bodySha256 === null || paid.bodyLength === null) return at('could-not-verify', 'no-reply');
     if (unpaid === null || !unpaid.sent) return at('could-not-verify', 'unpaid-not-sent');
     if (unpaid.status === 402) return at('found-no-problem', null);

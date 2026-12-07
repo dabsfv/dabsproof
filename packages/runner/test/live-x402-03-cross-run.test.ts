@@ -83,7 +83,7 @@ describe('summaries, the spent sum and the input checks', () => {
     });
   });
 
-  it('the unavailable flag: both summaries pass it on only when true, and the verdict is the same with it', () => {
+  it('the unavailable flag: both summaries pass it on only when true, and the verdict is then could-not-verify (facilitator-unavailable)', () => {
     const paid = (o: object = {}) =>
       summarisePaid({ ok: true, outcome: 'paid', status: 200, paidRecord: kept('d', 1), ...o } as never);
     const refused = (o: object = {}) =>
@@ -95,8 +95,9 @@ describe('summaries, the spent sum and the input checks', () => {
     expect([paid(), refused(), cross()].map((s) => 'unavailable' in s)).toEqual([false, false, false]);
     const judge = (control: unknown, x: unknown) =>
       judgeCrossRoute({ checkVersion: 1, settlementPath: 'local-facilitator', baseline: paid(), control, cross: x });
-    expect(judge(paid(), cross({ unavailable: true }))).toEqual(judge(paid(), cross()));
-    expect(judge(refused({ unavailable: true }), null)).toEqual(judge(refused(), null));
+    for (const r of [judge(paid(), cross({ unavailable: true })), judge(refused({ unavailable: true }), null)]) {
+      expect([r.outcome, r.note]).toEqual(['could-not-verify', 'facilitator-unavailable']);
+    }
   });
 
   it('sumSpent: whole numbers added; none is 0; a null or non-number gives null', () => {

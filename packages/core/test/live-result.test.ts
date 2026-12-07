@@ -156,9 +156,26 @@ describe('the note code left-out', () => {
     );
   });
 
-  it('brings core to 32 note codes', () => {
-    expect(LIVE_NOTE_CODES.length).toBe(32);
+  it('is one of core’s 33 note codes', () => {
+    expect(LIVE_NOTE_CODES.length).toBe(33);
     expect(LIVE_NOTE_CODES.includes('left-out')).toBe(true);
+  });
+});
+
+describe('the note code facilitator-unavailable', () => {
+  const note = 'facilitator-unavailable';
+
+  it('has exactly its fixed sentence', () => {
+    expect(LIVE_NOTE_TEXT[note]).toBe(
+      'The seller said its payment service gave no usable answer, so a refusal could not be told apart from an outage. This is not a finding about your service.',
+    );
+  });
+
+  it('is accepted with could-not-verify only', () => {
+    expect(ok(result({ outcome: 'could-not-verify', counts: counts(10, 10, 1, 8, 1), note }))).toBe(true);
+    for (const outcome of ['found-a-problem', 'found-no-problem', 'not-applicable']) {
+      expect(ok(result({ outcome, note })), outcome).toBe(false);
+    }
   });
 });
 

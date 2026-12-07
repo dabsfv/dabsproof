@@ -9,6 +9,9 @@
 // was paid, and "paid" rests on the seller's own receipt, not on the chain. "Found no problem" covers only
 // what this check tried. An outage, or any copy whose fate is unclear, is never a problem on its own:
 // it gives could-not-verify, except that two deliveries of one payment are a problem whatever else failed.
+// A marked copy (unavailable) is one whose 402 said the seller's payment service gave no usable answer: it
+// is unclear, not refused, and it turns anything but a problem proven by the other copies into
+// could-not-verify (facilitator-unavailable).
 // Only the replay check's run module uses this file, and nothing calls that yet.
 
 /** The registry's four outcome words, copied (a test keeps them equal to the registry's). */
@@ -31,7 +34,8 @@ export type LiveNote =
   | 'copies-unclear'
   | 'first-not-paid'
   | 'later-not-sent'
-  | 'later-unclear';
+  | 'later-unclear'
+  | 'facilitator-unavailable';
 
 /** One copy as the payment step reported it: no header, body or record, only these facts. */
 export interface CopySummary {
@@ -41,6 +45,8 @@ export interface CopySummary {
   status: number | null;
   /** Paid by the payment step's rule: a 2xx with a receipt the seller says settled. Not a chain check. */
   paid: boolean;
+  /** Present only when true: a 402 in which the seller said its payment service gave no usable answer. */
+  unavailable?: true;
 }
 
 export interface LiveCounts {
@@ -75,18 +81,22 @@ const isLabel = (v: unknown): v is LiveSettlementPath =>
   typeof v === 'string' && (LIVE_SETTLEMENT_PATHS as readonly string[]).includes(v);
 const isVersion = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 1;
 const is2xx = (s: number | null) => s !== null && s >= 200 && s <= 299;
+/** A marked copy: counted as unclear, and never part of a proof. */
+const isMarked = (v: { unavailable?: true }) => v.unavailable === true;
+const isFlag = (v: unknown): v is true | undefined => v === undefined || v === true;
+const flagOf = (unavailable: true | undefined): { unavailable?: true } => (unavailable ? { unavailable } : {});
 
 /** One copy, every field checked; null if any is the wrong shape. */
 function copyOf(v: unknown): CopySummary | null {
   if (!isPlain(v)) return null;
-  const { wave, sent, code, status, paid } = v;
+  const { wave, sent, code, status, paid, unavailable } = v;
   if (wave !== 'first' && wave !== 'later') return null;
-  if (typeof sent !== 'boolean' || typeof paid !== 'boolean') return null;
+  if (typeof sent !== 'boolean' || typeof paid !== 'boolean' || !isFlag(unavailable)) return null;
   if (code !== null && typeof code !== 'string') return null;
   if (status !== null && !(typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599)) {
     return null;
   }
-  return { wave, sent, code, status, paid };
+  return { wave, sent, code, status, paid, ...flagOf(unavailable) };
 }
 
 /** The checked input, read once; null if any part is the wrong shape. */
@@ -107,8 +117,9 @@ function inputOf(
 
 export function countCopies(copies: readonly CopySummary[]): LiveCounts {
   const sent = copies.filter((c) => c.sent);
-  const delivered = sent.filter((c) => is2xx(c.status)).length;
-  const refused = sent.filter((c) => c.status === 402).length;
+  const clear = sent.filter((c) => !isMarked(c));
+  const delivered = clear.filter((c) => is2xx(c.status)).length;
+  const refused = clear.filter((c) => c.status === 402).length;
   return { copies: copies.length, sent: sent.length, delivered, refused, unclear: copies.length - delivered - refused };
 }
 
@@ -152,8 +163,8 @@ function invalid(subCheckId: LiveResult['subCheckId'], input: unknown): LiveResu
 
 /**
  * X402-01.burst: the first-wave copies only (later ones are left out). Two or more delivered is a
- * problem, whatever else failed. Exactly one delivered, with every other copy sent and refused with a
- * 402, is no problem. None delivered is could-not-verify (no-delivery); anything else is
+ * problem, whatever else failed. Otherwise any marked copy is facilitator-unavailable. Exactly one
+ * delivered, with every other copy sent and refused with a 402, is no problem. None delivered is could-not-verify (no-delivery); anything else is
  * could-not-verify (copies-unclear).
  */
 export function judgeBurst(input: JudgeInput): LiveResult {
@@ -161,10 +172,12 @@ export function judgeBurst(input: JudgeInput): LiveResult {
   try {
     const i = inputOf(input);
     if (i === null) return invalid(sub, input);
-    const counts = countCopies(i.copies.filter((c) => c.wave === 'first'));
+    const copies = i.copies.filter((c) => c.wave === 'first');
+    const counts = countCopies(copies);
     const at = (o: LiveOutcome, note: LiveNote | null) =>
       result(sub, i.checkVersion, i.settlementPath, o, counts, note);
     if (counts.delivered >= 2) return at('found-a-problem', null);
+    if (copies.some(isMarked)) return at('could-not-verify', 'facilitator-unavailable');
     if (counts.delivered === 1 && counts.unclear === 0) return at('found-no-problem', null);
     if (counts.delivered === 0) return at('could-not-verify', 'no-delivery');
     return at('could-not-verify', 'copies-unclear');
@@ -174,10 +187,11 @@ export function judgeBurst(input: JudgeInput): LiveResult {
 }
 
 /**
- * X402-01.late-replay: the first copy, then the later copy. The first must be paid (the seller's
- * receipt says settled), or nothing can be said (first-not-paid). The later copy must have been sent
- * (later-not-sent). A 2xx to the later copy is a problem; a 402 is no problem; anything else is
- * could-not-verify (later-unclear).
+ * X402-01.late-replay: the first copy, then the later copy (the first one that is not marked). A paid
+ * first copy and a 2xx to the later copy is a problem. Otherwise any marked copy is
+ * facilitator-unavailable. The first must be paid (the seller's receipt says settled), or nothing can be
+ * said (first-not-paid). The later copy must have been sent (later-not-sent). A 402 to it is no problem;
+ * anything else is could-not-verify (later-unclear).
  */
 export function judgeLateReplay(input: JudgeInput): LiveResult {
   const sub = 'X402-01.late-replay';
@@ -188,10 +202,12 @@ export function judgeLateReplay(input: JudgeInput): LiveResult {
     const at = (o: LiveOutcome, note: LiveNote | null) =>
       result(sub, i.checkVersion, i.settlementPath, o, counts, note);
     const first = i.copies.find((c) => c.wave === 'first');
-    const later = i.copies.find((c) => c.wave === 'later');
-    if (first === undefined || !first.paid) return at('could-not-verify', 'first-not-paid');
+    const later = i.copies.find((c) => c.wave === 'later' && !isMarked(c));
+    const firstPaid = first?.paid === true && !isMarked(first);
+    if (firstPaid && later?.sent === true && is2xx(later.status)) return at('found-a-problem', null);
+    if (i.copies.some(isMarked)) return at('could-not-verify', 'facilitator-unavailable');
+    if (!firstPaid) return at('could-not-verify', 'first-not-paid');
     if (later === undefined || !later.sent) return at('could-not-verify', 'later-not-sent');
-    if (is2xx(later.status)) return at('found-a-problem', null);
     if (later.status === 402) return at('found-no-problem', null);
     return at('could-not-verify', 'later-unclear');
   } catch {
