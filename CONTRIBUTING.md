@@ -20,7 +20,7 @@ Outside contributions are not being accepted yet.
 
 ## Licence
 
-The licence will be added before the first release.
+This project is under the Apache License 2.0, and the full text is in the [LICENSE](LICENSE) file.
 
 ## Where to start reading
 

@@ -51,7 +51,7 @@ problem" could then be wrong. [The threat model](docs/threat-model.md) explains 
 The live checks run against a seller on the owner's own computer. The run on a public facilitator followed
 [the owner's runbook](packages/runner/docs/public-run.md).
 
-Instructions for running it yourself will be added with the licence.
+Instructions for running it yourself are not written yet.
 
 ## Limits
 
@@ -74,4 +74,4 @@ still do, and how the project is built.
 
 ## Licence
 
-The licence will be added before the first release.
+This project is under the Apache License 2.0, and the full text is in the [LICENSE](LICENSE) file.
