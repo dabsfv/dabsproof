@@ -233,6 +233,17 @@ exports[`evidence schemas > JSON Schema 1`] = `
                   "minimum": -9007199254740991,
                   "type": "integer",
                 },
+                "errorCode": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[a-z][a-z0-9_]{2,63}$",
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
                 "errorLength": {
                   "anyOf": [
                     {
@@ -298,6 +309,7 @@ exports[`evidence schemas > JSON Schema 1`] = `
                 "accepts",
                 "acceptsOverCap",
                 "errorLength",
+                "errorCode",
                 "dropped",
               ],
               "type": "object",

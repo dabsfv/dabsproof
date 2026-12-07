@@ -383,6 +383,61 @@ describe('the error-code rule', () => {
   });
 });
 
+describe("the error code of a 402's PAYMENT-REQUIRED", () => {
+  const observe = (extra: Record<string, unknown>, ctx = createRunContext()) =>
+    inspectPaymentRequired(
+      ctx,
+      'payment-required',
+      b64({ x402Version: 2, resource: { url: 'https://seller.test/a' }, accepts: [], ...extra }),
+    );
+  it('keeps a code that passes the rule, with its length, and the record passes its schema', () => {
+    const o = observe({ error: 'facilitator_unavailable' });
+    expect([o.errorCode, o.errorLength, o.dropped]).toEqual(['facilitator_unavailable', 23, 0]);
+    const ctx = createRunContext();
+    const r = recordRequest(ctx, {
+      method: 'GET',
+      url: 'https://seller.test/a',
+      requestHeaders: { 'PAYMENT-SIGNATURE': paymentHeader(payment()) },
+      status: 402,
+      responseHeaders: { 'PAYMENT-REQUIRED': b64({ x402Version: 2, accepts: [], error: 'facilitator_unavailable' }) },
+    });
+    expect(r.paymentRequired?.errorCode).toBe('facilitator_unavailable');
+    expect(serialiseEvidence(ctx, r).ok).toBe(true);
+    const freeText = { ...r, paymentRequired: { ...r.paymentRequired, errorCode: 'Some free text' } };
+    expect(RequestRecordSchema.safeParse(freeText).success).toBe(false);
+  });
+  it('gives null for a value that fails the rule, and keeps its length only', () => {
+    const known = `zz${hex(8)}`;
+    const ctx = createRunContext();
+    ctx.registerSecret(known);
+    const nonce = `yy${hex(8)}`;
+    const cases: [string, string, Record<string, unknown>?][] = [
+      ['upper case', 'Facilitator_unavailable'],
+      ['all hex digits', `a${hex(32).slice(1)}`],
+      ['a key-shaped value', `0x${hex(32)}`],
+      ['a registered secret', `bad_${known}`],
+      ['a nonce from the same object', `bad_${nonce}`, { nonce }],
+      ['too long', `x${'y'.repeat(64)}`],
+      ['free text', 'the facilitator is unavailable'],
+      ['a trailing new line', 'facilitator_unavailable\n'],
+      ['empty', ''],
+    ];
+    for (const [label, error, extra] of cases) {
+      const o = observe({ ...extra, error }, ctx);
+      expect([o.errorCode, o.errorLength], label).toEqual([null, error.length]);
+      expect(error !== '' && JSON.stringify(o).includes(error), label).toBe(false);
+    }
+  });
+  it('gives null with no error field, an error that is not text, or a header that cannot be decoded', () => {
+    for (const extra of [{}, { error: null }, { error: 42 }, { error: { code: 'facilitator_unavailable' } }]) {
+      const o = observe(extra);
+      expect([o.decoded, o.errorCode, o.errorLength]).toEqual([true, null, null]);
+    }
+    const o = inspectPaymentRequired(createRunContext(), 'payment-required', 'not a header at all');
+    expect([o.decoded, o.errorCode, o.errorLength]).toEqual([false, null, null]);
+  });
+});
+
 describe('URLs', () => {
   it('drop user:password@, the #fragment and every query value; register them; keep query names', () => {
     const ctx = createRunContext();

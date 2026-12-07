@@ -223,6 +223,8 @@ export interface PaymentRequiredObservation {
   acceptsOverCap: number;
   /** The free-text error is never kept, only its length. */
   errorLength: number | null;
+  /** The error field itself, only if it is a code that keepErrorCode keeps; otherwise null. */
+  errorCode: string | null;
   dropped: number;
 }
 
@@ -230,7 +232,16 @@ export function inspectPaymentRequired(ctx: RunContext, name: string, value: str
   const base = { headerName: name.toLowerCase(), length: value.length };
   const d = decodeBase64Json(value);
   if (!d.ok || !isObj(d.value)) {
-    return { ...base, decoded: false, resource: null, accepts: [], acceptsOverCap: 0, errorLength: null, dropped: 0 };
+    return {
+      ...base,
+      decoded: false,
+      resource: null,
+      accepts: [],
+      acceptsOverCap: 0,
+      errorLength: null,
+      errorCode: null,
+      dropped: 0,
+    };
   }
   registerDeepSecrets(ctx, d.value);
   const r = d.value;
@@ -251,6 +262,7 @@ export function inspectPaymentRequired(ctx: RunContext, name: string, value: str
     });
   });
   const resource = isObj(r.resource) ? keepUrl(ctx, r.resource.url) : null;
+  const error = keepErrorCode(ctx, r.error);
   return {
     ...base,
     decoded: true,
@@ -258,6 +270,7 @@ export function inspectPaymentRequired(ctx: RunContext, name: string, value: str
     accepts,
     acceptsOverCap: Math.max(0, list.length - LIMITS.maxAccepts),
     errorLength: typeof r.error === 'string' ? r.error.length : null,
+    errorCode: error && 'code' in error ? error.code : null,
     dropped: k.dropped + (resource ? resource.dropped : isObj(r.resource) ? 1 : 0),
   };
 }

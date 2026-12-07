@@ -1,6 +1,7 @@
 // Schemas for the evidence kinds the registry names. Every object refuses unknown fields, so no
 // field able to hold a payment header, signature, nonce or payer can be added by mistake.
 import { z } from 'zod';
+import { ERROR_CODE } from './limits.js';
 import { safeSerialise } from './logger.js';
 import { EVIDENCE_TEXT, EvidenceError, NO_FINGERPRINT_REASONS } from './messages.js';
 import type { RunContext } from './run-context.js';
@@ -64,6 +65,7 @@ const PaymentRequired = z
     accepts: z.array(RequiredTerms).max(20),
     acceptsOverCap: z.number().int(),
     errorLength: z.number().int().nullable(),
+    errorCode: z.string().regex(ERROR_CODE).nullable(),
     dropped: z.number().int(),
   })
   .strict();
