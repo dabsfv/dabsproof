@@ -11,7 +11,8 @@
     "typecheck": "TURBO_TELEMETRY_DISABLED=1 DO_NOT_TRACK=1 turbo run typecheck",
     "test": "TURBO_TELEMETRY_DISABLED=1 DO_NOT_TRACK=1 turbo run test",
     "lint": "biome check packages apps",
-    "lint:wording": "TURBO_TELEMETRY_DISABLED=1 DO_NOT_TRACK=1 turbo run lint:wording"
+    "lint:wording": "TURBO_TELEMETRY_DISABLED=1 DO_NOT_TRACK=1 turbo run lint:wording",
+    "repro:nov": "node packages/runner/scripts/repro-nov.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.6",
