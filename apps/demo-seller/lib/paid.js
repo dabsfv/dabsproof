@@ -139,13 +139,19 @@ async function post(fetchImpl, url, body, timeoutMs, failedReason) {
  * One call to the facilitator. The local kind posts as it always has. The public kind first takes the one
  * slot from the shared gate (lib/facilitator.js) and frees it when the call ends; if the gate refuses,
  * nothing is sent and the gate's code is the reason.
+ *
+ * Two options, for decidePaid's public calls only. thenSettle, on a verify: if the answer is valid, the
+ * settle slot is asked for while the verify slot is still held. The gate lets settles go first, so this
+ * payment's settle comes next, before any waiting verify. The asked-for slot is given back as settleSlot,
+ * and the caller must pass it on as asked to its settle call, which uses it and frees it.
  */
-async function callFacilitator(kind, gateKind, send, url, body, timeoutMs, failedReason) {
+async function callFacilitator(kind, gateKind, send, url, body, timeoutMs, failedReason, { thenSettle, asked } = {}) {
   if (kind !== 'public') return post(send, url, body, timeoutMs, failedReason);
-  const slot = await publicSlot(gateKind);
+  const slot = await (asked ?? publicSlot(gateKind));
   if (!slot.ok) return { reason: slot.code };
   try {
-    return await post(send, url, body, timeoutMs, failedReason);
+    const reply = await post(send, url, body, timeoutMs, failedReason);
+    return thenSettle && reply.json?.isValid === true ? { ...reply, settleSlot: publicSlot('settle') } : reply;
   } finally {
     slot.release();
   }
@@ -253,6 +259,7 @@ export async function decidePaid({
     body,
     verifyMs,
     'verify-failed',
+    { thenSettle: true },
   );
   if (!verify.json) return unpaid(verify.reason);
   if (verify.json.isValid !== true) return unpaid('verify-not-valid');
@@ -265,6 +272,7 @@ export async function decidePaid({
     body,
     settleMs,
     'settle-failed',
+    { asked: verify.settleSlot },
   );
   if (!settle.json) return unpaid(settle.reason);
   if (settle.json.success !== true) return unpaid('settle-not-success');
