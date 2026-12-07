@@ -1,8 +1,9 @@
-// The comparison behind the November repro run, with made-up output only: no fork, no seller, nothing
-// sent. The fork test files are read as text, so that a renamed test or a changed result line is caught
-// here, without a fork run.
-import { readFileSync } from 'node:fs';
+// The November repro run's comparison and wrapper, with made-up output only: no fork, no seller, nothing
+// started or sent. The fork test files are read as text, so that a renamed test or a changed result line
+// is caught here, without a fork run.
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { runRepro, VITEST, vitestArgs } from '../scripts/repro-nov.mjs';
 import { compareRow, exitCodeFor } from '../scripts/repro-nov-compare.mjs';
 
 const ROOT = new URL('../../../', import.meta.url);
@@ -191,5 +192,163 @@ describe('the fork test files, read as text', () => {
 
   it.each(WITH_TEST)('$id: its fork test is still there, under the same name', (row) => {
     expect(sourceOf(row.forkTest).split(`it('${row.testName}', `).length).toBe(2);
+  });
+
+  it.each(WITH_TEST)('$id: the wrapper’s name filter selects its test and no other in the file', (row) => {
+    const names = [...sourceOf(row.forkTest).matchAll(/^ {4}it\('([^'\n]*)', /gm)].map((m) => m[1]);
+    expect(names.length).toBe(2);
+    const filter = new RegExp(vitestArgs(row)[2].slice('--testNamePattern='.length));
+    expect(names.filter((name) => filter.test(`the group's name ${name}`))).toEqual([row.testName]);
+  });
+
+  it.each([X01, X03, X04])('%s: a skipped run still says what the wrapper looks for', (file) => {
+    expect(sourceOf(file).includes('fork test not asked for (needs ')).toBe(true);
+  });
+});
+
+describe('the wrapper, with a fake in place of vitest', () => {
+  const goodOutput = (row) => {
+    const c = row.counts ?? { delivered: 1, refused: 0, unclear: 0 };
+    return `stdout | a test\n${line(row.linePrefix, row.expectedOutcome, [c.delivered, c.refused, c.unclear])}\n`;
+  };
+  /** Runs the wrapper; answer gives each row's made-up { status, output }, the good one by default. */
+  const wrap = (answer = () => undefined) => {
+    const calls = [];
+    const printed = [];
+    let running = 0;
+    const runTest = (args) => {
+      running += 1;
+      expect(running).toBe(1);
+      const row = WITH_TEST[calls.length];
+      calls.push(args);
+      const result = answer(row) ?? { status: 0, output: goodOutput(row) };
+      running -= 1;
+      return result;
+    };
+    const code = runRepro(expected, { runTest, print: (text) => printed.push(text) });
+    return { code, calls, printed };
+  };
+  const tableOf = (printed) => {
+    const from = printed.findIndex((text) => text.startsWith('Row '));
+    return printed.slice(from, from + 8);
+  };
+  const NOT_RUN = [
+    'x402-07-upto                   upto               could not verify  could not verify  not built',
+    '17-november-route-keyed-nonce  route-keyed-nonce  could not verify  could not verify  not re-run',
+  ];
+
+  it('five matched rows and the two that cannot match give exit code 2', () => {
+    const { code, printed } = wrap();
+    expect(code).toBe(2);
+    expect(printed[0]).toBe(expected.whatAMatchMeans);
+    expect(tableOf(printed)).toEqual([
+      'Row                            Mode               Expected          Result            Reason',
+      'x402-01-burst                  default            found no problem  matched           the expected outcome',
+      'x402-03-cross-route-separate   separate-pay-to    found no problem  matched           the expected outcome',
+      'x402-03-cross-route-shared     shared-pay-to      found a problem   matched           the expected outcome',
+      'x402-04-paid-headers-default   default            found no problem  matched           the expected outcome',
+      'x402-04-paid-headers-weakened  weakened           found a problem   matched           the expected outcome',
+      ...NOT_RUN,
+    ]);
+    expect(printed.slice(-3)).toEqual([
+      'x402-07-upto: could not verify. It has no fork test.',
+      '17-november-route-keyed-nonce: could not verify. It has no fork test.',
+      'Exit code 2: no row is different, but at least one could not be verified.',
+    ]);
+  });
+
+  it('one different row gives exit code 1, the rows after it still run, and no raw output is printed', () => {
+    const { code, calls, printed } = wrap((row) =>
+      row.id === 'x402-01-burst'
+        ? { status: 1, output: `raw text\n${line('x402-01 burst', 'found-a-problem', [2, 8, 0])}\n` }
+        : undefined,
+    );
+    expect([code, calls.length]).toEqual([1, 5]);
+    expect(tableOf(printed)[1].replace(/ {2,}/g, ' | ')).toBe(
+      'x402-01-burst | default | found no problem | different | outcome found-a-problem, expected found-no-problem',
+    );
+    expect(printed).toContain(
+      'x402-01-burst: different. Its fork test is in packages/runner/test/x402-01.fork.test.mjs.',
+    );
+    expect(printed.at(-1)).toBe('Exit code 1: at least one row is different.');
+    expect(printed.some((text) => text.includes('raw text') || text.includes('pinned block'))).toBe(false);
+  });
+
+  it('skipped tests give could not verify for each fork row, with a plain reason, and exit code 2', () => {
+    const output =
+      ' ↓ a file > cache check fork test not asked for (needs both) > a test\n\n      Tests  2 skipped (2)\n';
+    const { code, printed } = wrap(() => ({ status: 0, output }));
+    expect(code).toBe(2);
+    const rows = tableOf(printed);
+    for (const text of rows.slice(1, 6)) {
+      expect(text.endsWith('could not verify  tests were skipped; the two switches were not both set')).toBe(true);
+    }
+    expect(rows.slice(6)).toEqual(NOT_RUN);
+  });
+
+  it.each([
+    [
+      'a filter that selects no test',
+      { status: 0, output: '      Tests  2 skipped (2)\n' },
+      'tests were skipped; no test ran',
+    ],
+    ['a run that could not start', { status: null, output: '\n' }, 'no result line'],
+  ])('%s gives could not verify', (_name, result, reason) => {
+    const { code, printed } = wrap(() => result);
+    expect(code).toBe(2);
+    for (const text of tableOf(printed).slice(1, 6)) expect(text.endsWith(`could not verify  ${reason}`)).toBe(true);
+  });
+
+  it('a coloured result line is still read', () => {
+    const { printed } = wrap((row) => ({ status: 0, output: goodOutput(row).replace('\n', '\n\u001b[22m\u001b[39m') }));
+    expect(tableOf(printed).filter((text) => text.includes('  matched  ')).length).toBe(5);
+  });
+
+  it('runs the five fork rows in file order, one at a time, each with its own file and name filter, and no other row', () => {
+    const { calls, printed } = wrap();
+    const filter = (text) => `--testNamePattern=${text}$`;
+    expect(calls).toEqual([
+      [
+        'run',
+        'test/x402-01.fork.test.mjs',
+        filter('burst: ten copies of one payment give one delivery and nine 402s \\(found-no-problem\\)'),
+        '--reporter=verbose',
+      ],
+      [
+        'run',
+        'test/x402-03-cross.fork.test.mjs',
+        filter('default seller: a payment made for /api/paid is refused on /api/beta \\(found-no-problem\\)'),
+        '--reporter=verbose',
+      ],
+      [
+        'run',
+        'test/x402-03-cross.fork.test.mjs',
+        filter(
+          'shared seller: a payment made for /api/paid is accepted on /api/beta with its own content \\(found-a-problem\\)',
+        ),
+        '--reporter=verbose',
+      ],
+      [
+        'run',
+        'test/x402-04.fork.test.mjs',
+        filter('one payment: a paid reply marked not to be stored, then a 402 without payment \\(found-no-problem\\)'),
+        '--reporter=verbose',
+      ],
+      [
+        'run',
+        'test/x402-04.fork.test.mjs',
+        filter(
+          'one payment, weakened seller: a paid reply with no cache header \\(found-a-problem\\), then a 402 without payment',
+        ),
+        '--reporter=verbose',
+      ],
+    ]);
+    expect(printed.filter((text) => text.startsWith('Running '))).toEqual(
+      WITH_TEST.map((row, i) => `Running ${i + 1} of 5: ${row.id}`),
+    );
+  });
+
+  it('the workspace’s vitest is where the wrapper looks for it', () => {
+    expect(existsSync(VITEST)).toBe(true);
   });
 });
