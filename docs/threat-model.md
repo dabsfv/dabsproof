@@ -1,0 +1,113 @@
+# Threat model
+
+## What this page is
+
+This is a plain list of who could do what to a seller that takes x402 payments, which of those things the
+checks try, and which they do not.
+
+- This is not a security guarantee.
+- "Found no problem" covers only what a check tried.
+- The checks have so far been run on our own demo seller only.
+
+## Who the parties are
+
+- **Buyer:** asks for paid content and signs a payment for it. A dishonest buyer may try to get more than
+  they paid for.
+- **Seller:** asks for payment, and sends the content once it accepts the payment. The seller is the one the
+  checks look at.
+- **Facilitator:** the payment service that checks and settles payments for the seller. It can be slow, fail
+  or give an answer the seller does not expect.
+- **Someone in between:** for example a shared cache, such as a CDN, that stores replies. It could pass paid
+  content to people who have not paid.
+
+## What someone could try
+
+"Live-tested" means on our own demo seller only.
+
+| What someone could try | Check | Status |
+| --- | --- | --- |
+| Pay once and get the content more than once, with copies sent together or later | [X402-01](checks/x402-01.md) | Live-tested on the demo seller |
+| Get content before the payment settles, with a payment that never does | [X402-02](checks/x402-02.md) | Live-tested on the demo seller; static part not built |
+| Pay for one route, or one query string, and use the payment on another | [X402-03](checks/x402-03.md) | Live-tested on the demo seller; six static parts built, two not built |
+| Get a paid reply from a shared cache without paying | [X402-04](checks/x402-04.md) | Live-tested on the demo seller, with no real cache |
+| Send two payment headers in one request, or use a payment taken from a log | [X402-05](checks/x402-05.md) | Not tested |
+| Get content from a seller that trusts whatever its facilitator says, or that treats a facilitator error as paid | [X402-06](checks/x402-06.md) | Live-tested on the demo seller; static part not built |
+| Go over a pay-by-use cap | [X402-07](checks/x402-07.md) | Not tested |
+
+X402-06 found a problem in our own demo seller, as expected: by default it trusts whatever its facilitator
+approves.
+
+One open question sits behind X402-03: can the x402 protocol itself tie a payment to a route? We looked once,
+on 3 December 2026, at four related upstream items, and none of them had been merged. That look covered only
+those four items, so it does not show what else the protocol offers. See
+[the upstream note](upstream-check-2026-12-03.md).
+
+## What the checks do not try at all
+
+- **Any real seller or hosted service.** The live script reaches only a seller on this computer.
+- **A real shared cache.** X402-04 looks only at what the seller itself sends.
+- **Attacks on the facilitator itself.**
+- **Key handling.** It is not part of these checks, and X402-08 was retired for this reason.
+- **The `upto` payment scheme.** The live checks cover only the `exact` scheme.
+- **Larger numbers.** Nothing beyond the copies and payments each check sends. The largest burst is ten
+  copies of one payment.
+- **Chain-level attacks.**
+- **Anything outside the payment path.**
+
+## How to read a result
+
+- **Found a problem:** the check saw the thing it was looking for. A static result comes from the route
+  manifest, with no payment sent, so it has not been confirmed on the service.
+- **Found no problem:** the check did not see it, in what it tried. It says nothing about anything else.
+- **Could not verify:** the check could not finish, could not read the result clearly, or was left out. This
+  is not a finding.
+- **Not applicable:** there was nothing for the check to look at.
+
+Outages need care:
+
+- An outage alone is never a problem. X402-06 does report a problem if the seller serves content while its
+  facilitator is failing.
+- Our demo seller can say that its payment service failed, and X402-01, X402-03 and X402-04 then show could
+  not verify.
+- A real seller's outage can still look like a refusal, because that outage code is our own convention.
+  "Found no problem" could then be wrong.
+- X402-02's verdict does not read the outage message at all.
+
+## Where the checks have been run
+
+- **Local fork run:** X402-01, X402-02, X402-03, X402-04 and X402-06, against the demo seller, on a local copy
+  of Base Sepolia.
+- **Public facilitator, 7 December 2026:** X402-01, X402-03 and X402-04, once, against the demo seller. See
+  [the run record](public-run-2026-12-07.md).
+
+Two checks are never run on a public facilitator:
+
+- **X402-02** must read a balance on the chain where payments settle, and the script only reads a chain on
+  this computer. An outage could also look like a correct refusal.
+- **X402-06** needs a test copy of the seller, pointed at our own stand-in facilitator.
+
+The demo seller keeps no record of used payments. So on the public path, a burst result reflects its queue
+and the facilitator, not a check of its own.
+
+## Limits on the tool itself
+
+- It signs payments only for test USDC on Base Sepolia. The payment step refuses terms for any other network
+  or token before it signs, and the wallet tool refuses any other network.
+- Its hard limits are 100,000 units (0.1 test USDC) for one signature and 1,000,000 units (1 test USDC) for
+  one run. The person running it sets caps at or below these.
+- The live script refuses any target that is not a loopback address, so it reaches only this computer.
+- The demo seller uses the public facilitator only under the owner's own record, not permission from the
+  service's operator. The limits are 20 verify calls and 20 settle calls per seller process, one at a time,
+  with no retries.
+
+## Known gaps
+
+- X402-05 is not tested. Nothing is built for it.
+- X402-07 is not tested. Its live checks are listed but not built.
+- X402-02's static part, `code-order`, is not built.
+- Two of X402-03's static parts, `unassigned-address` and `shared-payout`, are not built.
+- X402-06's static part, `facilitator-config-source`, is not built.
+- How the public facilitator's settle answers a repeated payment has not been seen.
+- How fast the public facilitator answers, and the error texts it sends, have not been seen.
+
+The full list of checks and versions is in [the index](checks/index.md).

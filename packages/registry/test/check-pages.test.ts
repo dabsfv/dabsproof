@@ -1,6 +1,7 @@
 // The public page of each check in docs/checks: its title line must match the registry's ID, title and
 // version, and it must hold nothing that does not belong on a public page. The index must list every
-// registry entry and link to every page. The pages are read as text.
+// registry entry and link to every page, and the threat model must link to every page too. The pages are
+// read as text.
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { checks } from '../src/index.js';
@@ -61,6 +62,12 @@ describe('check pages', () => {
       expect(index.includes(`\n| ${cell} | ${title} | ${version} | `), id).toBe(true);
     }
     expectNothingForbidden(index);
+  });
+
+  it('the threat model names every check that has a page, with a link to it, and holds nothing forbidden', () => {
+    const page = read('docs/threat-model.md');
+    for (const id of PAGES) expect(page.includes(`[${id}](checks/${fileOf(id)})`), id).toBe(true);
+    expectNothingForbidden(page);
   });
 
   it('the 64-hex rule catches a bare value and allows one after a hash word', () => {
