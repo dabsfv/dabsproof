@@ -112,6 +112,17 @@ and the facilitator, not a check of its own.
 - Two of X402-03's static parts, `unassigned-address` and `shared-payout`, are not built.
 - X402-06's static part, `facilitator-config-source`, is not built.
 - How the public facilitator's settle answers a repeated payment has not been seen.
-- How fast the public facilitator answers, and the error texts it sends, have not been seen.
+- This tool's own runs have not seen how fast the public facilitator answers, or the error texts it sends. The
+  owner's November notes recorded one error text.
+
+Those notes are from 18 November 2026. They were made with an older demo, not from this tool's runs:
+
+- For about half an hour, every settlement through the public test facilitator failed, while its verify calls
+  kept working. The error named a replacement transaction being underpriced. It worked again afterwards.
+- It named one error differently from the local facilitator code, so the owner thought it may run a different
+  version. This is a guess and is not confirmed.
+
+So verify and settle can fail separately. That is one reason this tool counts a facilitator outage alone as
+could not verify, never as a finding.
 
 The full list of checks and versions is in [the index](checks/index.md).
