@@ -11,7 +11,8 @@
 // tried only. Anything the payment step refuses for the other route (route-variant-invalid, a full
 // budget) is could-not-verify with that reason, never a problem; so is an outage or a stopped run.
 // "Paid" rests on the seller's receipt, not on the chain. From each payment this keeps only paid,
-// status, the digest and its length; it reads no reply content of its own. It never throws. Nothing
+// status, the digest and its length; it reads no reply content of its own. It also passes on the payment
+// step's unavailable flag, only when true; the judge does not use it yet. It never throws. Nothing
 // calls this yet.
 import type { PaidCopySummary } from './live-x402-03.js';
 import {
@@ -52,14 +53,18 @@ const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === 'obje
 const isVersion = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 1;
 const pathnameOf = (p: string): string => p.split('?')[0] ?? '';
 
+/** The payment step's flag, there only when true. */
+type Flagged = { unavailable?: true };
+
 /** A payOnce result as the judge needs it: paid only if the outcome is paid. */
-export function summarisePaid(r: PayResult): PaidCopySummary {
+export function summarisePaid(r: PayResult): PaidCopySummary & Flagged {
   const facts = replyFacts(r.ok ? r.paidRecord : null);
   return {
     paid: r.ok && r.outcome === 'paid',
     status: r.ok ? r.status : null,
     bodySha256: facts.bodySha256,
     bodyLength: facts.bodyLength,
+    ...(r.ok && r.unavailable === true ? { unavailable: r.unavailable } : {}),
   };
 }
 
@@ -67,7 +72,7 @@ export function summarisePaid(r: PayResult): PaidCopySummary {
  * The cross send as the judge needs it: its one copy, with the copy's own paid flag; a refusal before
  * sending is not sent; a stop at stage send may have sent, so it counts as sent with no status.
  */
-export function summariseCross(r: ReplayResult): CrossSummary {
+export function summariseCross(r: ReplayResult): CrossSummary & Flagged {
   if (!r.ok) return { sent: r.stage === 'send', status: null, paid: false, bodySha256: null, bodyLength: null };
   const copy = r.copies[0];
   if (copy === undefined) return { sent: false, status: null, paid: false, bodySha256: null, bodyLength: null };
@@ -78,6 +83,7 @@ export function summariseCross(r: ReplayResult): CrossSummary {
     paid: copy.paid,
     bodySha256: facts.bodySha256,
     bodyLength: facts.bodyLength,
+    ...(copy.unavailable === true ? { unavailable: copy.unavailable } : {}),
   };
 }
 

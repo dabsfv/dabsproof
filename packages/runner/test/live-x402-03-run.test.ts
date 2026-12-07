@@ -18,6 +18,7 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 import { describe, expect, it } from 'vitest';
 import { RequestBudget } from '../src/budget.js';
 import { openJournal } from '../src/journal.js';
+import { judgeQueryVariant } from '../src/live-x402-03.js';
 import {
   inputsProblem,
   type QueryRunInput,
@@ -76,6 +77,28 @@ describe('summaries, the spent sum and the input checks', () => {
     expect(summariseVariant(refused)).toEqual({ sent: false, status: null, bodySha256: null, bodyLength: null });
     const stoppedAtSend = { ok: false, stage: 'send', reason: 'pay-failed', copies: [] } as unknown as ReplayResult;
     expect(summariseVariant(stoppedAtSend)).toEqual({ sent: true, status: null, bodySha256: null, bodyLength: null });
+  });
+
+  it('the unavailable flag: both summaries pass it on only when true, and the verdict is the same with it', () => {
+    const paid = (o: object = {}) =>
+      summarisePaid({ ok: true, outcome: 'paid', status: 200, paidRecord: kept('d', 1), ...o } as unknown as PayResult);
+    const refused = (o: object = {}) =>
+      summarisePaid({ ok: true, outcome: 'payment-refused', status: 402, paidRecord: null, ...o } as never);
+    const variant = (o: object = {}) =>
+      summariseVariant({ ok: true, copies: [{ sent: true, status: 402, record: null, ...o }] } as never);
+    expect(refused({ unavailable: true })).toEqual({ ...refused(), unavailable: true });
+    expect(variant({ unavailable: true })).toEqual({ ...variant(), unavailable: true });
+    expect([paid(), refused(), variant()].map((s) => 'unavailable' in s)).toEqual([false, false, false]);
+    const judge = (control: unknown, v: unknown) =>
+      judgeQueryVariant({
+        checkVersion: 1,
+        settlementPath: 'local-facilitator',
+        baseline: paid(),
+        control,
+        variant: v,
+      });
+    expect(judge(paid(), variant({ unavailable: true }))).toEqual(judge(paid(), variant()));
+    expect(judge(refused({ unavailable: true }), null)).toEqual(judge(refused(), null));
   });
 
   it('sumSpent: whole numbers added; none is 0; a null or non-number gives null', () => {

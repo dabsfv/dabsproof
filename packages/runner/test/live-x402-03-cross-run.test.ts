@@ -19,11 +19,13 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 import { describe, expect, it } from 'vitest';
 import { RequestBudget } from '../src/budget.js';
 import { openJournal } from '../src/journal.js';
+import { judgeCrossRoute } from '../src/live-x402-03-cross.js';
 import {
   type CrossRunInput,
   inputsProblem,
   runCrossRouteCheck,
   summariseCross,
+  summarisePaid,
   sumSpent,
 } from '../src/live-x402-03-cross-run.js';
 import type { PayInput, ReplayResult } from '../src/pay.js';
@@ -79,6 +81,22 @@ describe('summaries, the spent sum and the input checks', () => {
       bodySha256: null,
       bodyLength: null,
     });
+  });
+
+  it('the unavailable flag: both summaries pass it on only when true, and the verdict is the same with it', () => {
+    const paid = (o: object = {}) =>
+      summarisePaid({ ok: true, outcome: 'paid', status: 200, paidRecord: kept('d', 1), ...o } as never);
+    const refused = (o: object = {}) =>
+      summarisePaid({ ok: true, outcome: 'payment-refused', status: 402, paidRecord: null, ...o } as never);
+    const cross = (o: object = {}) =>
+      summariseCross({ ok: true, copies: [{ sent: true, status: 402, paid: false, record: null, ...o }] } as never);
+    expect(refused({ unavailable: true })).toEqual({ ...refused(), unavailable: true });
+    expect(cross({ unavailable: true })).toEqual({ ...cross(), unavailable: true });
+    expect([paid(), refused(), cross()].map((s) => 'unavailable' in s)).toEqual([false, false, false]);
+    const judge = (control: unknown, x: unknown) =>
+      judgeCrossRoute({ checkVersion: 1, settlementPath: 'local-facilitator', baseline: paid(), control, cross: x });
+    expect(judge(paid(), cross({ unavailable: true }))).toEqual(judge(paid(), cross()));
+    expect(judge(refused({ unavailable: true }), null)).toEqual(judge(refused(), null));
   });
 
   it('sumSpent: whole numbers added; none is 0; a null or non-number gives null', () => {

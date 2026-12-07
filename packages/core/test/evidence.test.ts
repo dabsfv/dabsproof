@@ -11,6 +11,7 @@ import {
   createRunContext,
   EVIDENCE_TEXT,
   EvidenceSchema,
+  FACILITATOR_UNAVAILABLE,
   inspectPaymentHeader,
   inspectPaymentRequired,
   inspectPaymentResponse,
@@ -405,6 +406,10 @@ describe("the error code of a 402's PAYMENT-REQUIRED", () => {
     expect(serialiseEvidence(ctx, r).ok).toBe(true);
     const freeText = { ...r, paymentRequired: { ...r.paymentRequired, errorCode: 'Some free text' } };
     expect(RequestRecordSchema.safeParse(freeText).success).toBe(false);
+  });
+  it('the exported outage code is that text, and the rule keeps it', () => {
+    expect(FACILITATOR_UNAVAILABLE).toBe('facilitator_unavailable');
+    expect(observe({ error: FACILITATOR_UNAVAILABLE }).errorCode).toBe(FACILITATOR_UNAVAILABLE);
   });
   it('gives null for a value that fails the rule, and keeps its length only', () => {
     const known = `zz${hex(8)}`;

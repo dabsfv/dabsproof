@@ -10,8 +10,9 @@
 // on the seller's receipt, not on the chain. Duplicate Cache-Control headers need no join here: the
 // Headers object the sender reads joins them with ", ", and the judge splits on commas. A digest is a
 // hash, never the content.
-// This module reads no reply content and no header other than what unpaid-get.ts hands it. Nothing
-// calls this yet.
+// This module reads no reply content and no header other than what unpaid-get.ts hands it. It also
+// passes on the payment step's unavailable flag, only when true; no judge uses it yet. Nothing calls
+// this yet.
 import {
   judgePaidHeaders,
   judgeUnpaidAfterPaid,
@@ -39,8 +40,11 @@ export interface CacheRun {
 const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isVersion = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 1;
 
+/** The payment step's flag, there only when true. */
+type Flagged = { unavailable?: true };
+
 /** The paid request's facts: paid only if the outcome is paid; the rest from what the payment step kept. */
-export function summarisePaid(r: PayResult): PaidSummary {
+export function summarisePaid(r: PayResult): PaidSummary & Flagged {
   const facts = replyFacts(r.ok ? r.paidRecord : null);
   return {
     paid: r.ok && r.outcome === 'paid',
@@ -49,6 +53,7 @@ export function summarisePaid(r: PayResult): PaidSummary {
     cacheUnreadable: facts.cacheUnreadable,
     bodySha256: facts.bodySha256,
     bodyLength: facts.bodyLength,
+    ...(r.ok && r.unavailable === true ? { unavailable: r.unavailable } : {}),
   };
 }
 

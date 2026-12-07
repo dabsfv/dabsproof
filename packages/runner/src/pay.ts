@@ -28,8 +28,12 @@
 // For the query check, an optional firstPath or laterPath sends that wave's copies to a variant of
 // input.path that differs only in its query (checked before anything is signed); the unpaid request,
 // the terms, the journal route and the budget key stay with input.path.
+//
+// A paid request answered with a 402 whose payment terms carry core's FACILITATOR_UNAVAILABLE code, exactly,
+// gets unavailable: true on its result or copy. The field is absent otherwise. It is the seller's word,
+// and it changes no outcome, spent value or journal line here.
 // Nothing in the runner uses this file yet.
-import { type RequestRecord, RunContext, recordRequest } from '@dabsproof/core';
+import { FACILITATOR_UNAVAILABLE, type RequestRecord, RunContext, recordRequest } from '@dabsproof/core';
 import { authorise } from './authorise.js';
 import { HARD_LIMITS, RequestBudget } from './budget.js';
 import type { JournalHandle } from './journal.js';
@@ -106,6 +110,8 @@ export type PayResult =
       paidRecord: RequestRecord | null;
       journaled: boolean;
       settlementPath: SettlementPath;
+      /** Present only when true: the paid request got a 402 with the FACILITATOR_UNAVAILABLE code. */
+      unavailable?: true;
     }
   | {
       ok: false;
@@ -174,7 +180,16 @@ const byAmount = (a: { amount: bigint | null; i: number }, b: { amount: bigint |
 };
 
 /** One copy's reply judged by the paid rule; the record is core's, or null if none could be made. */
-type Judged = { outcome: PayOutcome; status: number | null; reason: string | null; record: RequestRecord | null };
+type Judged = {
+  outcome: PayOutcome;
+  status: number | null;
+  reason: string | null;
+  record: RequestRecord | null;
+  unavailable?: true;
+};
+/** The unavailable field to spread into a result: there only when true. */
+const flagOf = (unavailable: boolean | undefined): { unavailable?: true } =>
+  unavailable === true ? { unavailable } : {};
 type Closing = { outcome: PayOutcome; status: number | null; reason: string | null };
 type Failure = Extract<PayResult, { ok: false }>;
 
@@ -236,7 +251,10 @@ async function sendCopy(r: Ready): Promise<Judged> {
     record = null;
   }
   const ok2xx = status >= 200 && status < 300;
-  if (status === 402) return { outcome: 'payment-refused', status, reason: null, record };
+  if (status === 402) {
+    const unavailable = record?.paymentRequired?.errorCode === FACILITATOR_UNAVAILABLE;
+    return { outcome: 'payment-refused', status, reason: null, record, ...flagOf(unavailable) };
+  }
   if (record === null) return { outcome: 'could-not-verify', status, reason: 'record-failed', record };
   if (ok2xx && record.settlement?.decoded === true && record.settlement.success === true) {
     // Still the seller's word, not a chain check: the receipt must name a transaction on the
@@ -469,7 +487,7 @@ async function attempt<T>(
 export async function payOnce(input: PayInput): Promise<PayResult> {
   const r = await attempt(input, 1, null, async (ready) => {
     const j = await sendCopy(ready);
-    return { closing: { outcome: j.outcome, status: j.status, reason: j.reason }, payload: j.record };
+    return { closing: { outcome: j.outcome, status: j.status, reason: j.reason }, payload: j };
   });
   if (!r.ok) return r;
   return deepFreeze({
@@ -483,9 +501,10 @@ export async function payOnce(input: PayInput): Promise<PayResult> {
     terms: r.terms,
     spent: r.spent,
     unpaidRecord: r.unpaidRecord,
-    paidRecord: r.payload,
+    paidRecord: r.payload.record,
     journaled: r.journaled,
     settlementPath: r.settlementPath,
+    ...flagOf(r.payload.unavailable),
   });
 }
 
@@ -508,6 +527,8 @@ export type CopyResult = {
   paid: boolean;
   /** Core's record of this copy's request and reply, or null; it holds no header, signature, nonce or body text. */
   record: RequestRecord | null;
+  /** Present only when true: this copy got a 402 with the FACILITATOR_UNAVAILABLE code. */
+  unavailable?: true;
 };
 export type ReplayResult =
   | {
@@ -685,6 +706,7 @@ async function copyTask(r: Ready, wave: 'first' | 'later', release: () => void):
       receiptSuccess: j.record?.settlement?.decoded === true && j.record.settlement.success === true,
       paid: j.outcome === 'paid',
       record: j.record,
+      ...flagOf(j.unavailable),
     };
   } catch {
     // Not expected: sendCopy returns codes. The request may have left, so the copy counts as sent.

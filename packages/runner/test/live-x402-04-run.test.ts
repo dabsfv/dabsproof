@@ -103,6 +103,20 @@ describe('summarisePaid and summariseUnpaid', () => {
   });
 });
 
+describe('the unavailable flag', () => {
+  it('summarisePaid passes it on only when true, and both verdicts are the same with it', () => {
+    const refused = { outcome: 'payment-refused', status: 402, paidRecord: null };
+    const plain = paidResult(refused);
+    const flagged = paidResult({ ...refused, unavailable: true });
+    expect(summarisePaid(flagged)).toEqual({ ...summarisePaid(plain), unavailable: true });
+    expect(['unavailable' in summarisePaid(plain), 'unavailable' in summarisePaid(paidResult())]).toEqual([
+      false,
+      false,
+    ]);
+    expect(judgeCache(1, flagged, null)).toEqual(judgeCache(1, plain, null));
+  });
+});
+
 describe('judgeCache on hand-built results', () => {
   it.each([
     {

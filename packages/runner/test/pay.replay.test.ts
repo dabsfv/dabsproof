@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
-import { createRunContext } from '@dabsproof/core';
+import { createRunContext, FACILITATOR_UNAVAILABLE } from '@dabsproof/core';
 import { publicKeyToAddress } from '@dabsproof/evm';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -44,7 +44,9 @@ const entry = {
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o), 'utf8').toString('base64');
 
 /** settled: 200 with a receipt; ok: 200 with no receipt; refuse: 402; reset: the connection is dropped. */
-type Mode = 'settled' | 'ok' | 'refuse' | 'reset';
+type Mode = 'settled' | 'ok' | 'refuse' | 'reset' | Coded;
+/** A paid reply with this status and, in its PAYMENT-REQUIRED terms, this error; a 200 also has a receipt. */
+type Coded = { status: 200 | 402 | 503; error?: string };
 interface Seller {
   port: number;
   unpaid: number;
@@ -91,7 +93,11 @@ async function startSeller(sequence: readonly Mode[]): Promise<Seller> {
       if (mode === 'reset') return req.socket.destroy();
       if (mode === 'refuse') return res.writeHead(402).end('{}');
       const out: Record<string, string> = { 'content-type': 'application/json' };
-      if (mode === 'settled') {
+      if (typeof mode === 'object') {
+        out['PAYMENT-REQUIRED'] = b64({ x402Version: 2, error: mode.error, accepts: [entry] });
+        if (mode.status !== 200) return res.writeHead(mode.status, out).end('{}');
+      }
+      if (mode === 'settled' || typeof mode === 'object') {
         out['PAYMENT-RESPONSE'] = b64({ success: true, transaction: TX_HASH, network: 'eip155:84532', payer: a.from });
       }
       return res.writeHead(200, out).end(PAID_BODY);
@@ -339,6 +345,83 @@ describe('payThenReplay: input', () => {
       const noPath = await payThenReplay({ ...input, settlementPath: 'x' }, { first: 0, later: 0 });
       expect([noPath.ok, noPath.ok ? '' : noPath.reason]).toEqual([false, 'settlement-path-invalid']);
     });
+  });
+});
+
+describe('the unavailable flag: a 402 with exactly the outage code, and nothing else', () => {
+  it.each<{ name: string; mode: Mode; outcome: string; flagged: boolean }>([
+    {
+      name: 'a 402 with the code',
+      mode: { status: 402, error: FACILITATOR_UNAVAILABLE },
+      outcome: 'payment-refused',
+      flagged: true,
+    },
+    {
+      name: 'a 402 with another code',
+      mode: { status: 402, error: 'insufficient_funds' },
+      outcome: 'payment-refused',
+      flagged: false,
+    },
+    {
+      name: 'a 402 with a longer code',
+      mode: { status: 402, error: `${FACILITATOR_UNAVAILABLE}_x` },
+      outcome: 'payment-refused',
+      flagged: false,
+    },
+    { name: 'a 402 with terms and no code', mode: { status: 402 }, outcome: 'payment-refused', flagged: false },
+    { name: 'a 402 with no terms', mode: 'refuse', outcome: 'payment-refused', flagged: false },
+    {
+      name: 'a settled 200 with the code',
+      mode: { status: 200, error: FACILITATOR_UNAVAILABLE },
+      outcome: 'paid',
+      flagged: false,
+    },
+    {
+      name: 'a 503 with the code',
+      mode: { status: 503, error: FACILITATOR_UNAVAILABLE },
+      outcome: 'could-not-verify',
+      flagged: false,
+    },
+  ])('$name: flagged $flagged, from payOnce and payThenReplay', async ({ mode, outcome, flagged }) => {
+    await withSetup([mode], async ({ input }) => {
+      const r = await payOnce(input);
+      if (!r.ok) throw new Error(`refused: ${r.reason}`);
+      expect([r.outcome, r.spent, 'unavailable' in r, r.unavailable === true]).toEqual([
+        outcome,
+        '1000',
+        flagged,
+        flagged,
+      ]);
+    });
+    await withSetup([mode], async ({ input }) => {
+      const r = okOf(await payThenReplay(input, { first: 1, later: 0 }));
+      const [copy] = r.copies;
+      if (copy === undefined) throw new Error('no copy');
+      expect([r.outcome, r.spent, 'unavailable' in copy, copy.unavailable === true]).toEqual([
+        outcome,
+        '1000',
+        flagged,
+        flagged,
+      ]);
+    });
+  });
+
+  it('per copy: only the copies that got the code have the flag, and the outcome and journal lines are as without it', async () => {
+    const coded: Mode = { status: 402, error: FACILITATOR_UNAVAILABLE };
+    await withSetup(['settled', coded, coded, ...refuse9.slice(2)], async ({ input, lines }) => {
+      const r = okOf(await payThenReplay(input, { first: 10, later: 0 }));
+      expect([r.outcome, r.status, r.reason, r.spent]).toEqual(['paid', 200, null, '1000']);
+      expect(r.copies.filter((c) => c.unavailable === true).map((c) => c.status)).toEqual([402, 402]);
+      expect(r.copies.filter((c) => 'unavailable' in c).length).toBe(2);
+      expect(evs(lines())).toEqual([...FOUR, 'outcome:paid']);
+      expect(JSON.stringify(lines()).includes('unavailable')).toBe(false);
+    });
+  });
+
+  it('core’s code and the demo seller’s marker are the same text', () => {
+    const seller = readFileSync(new URL('../../../apps/demo-seller/lib/facilitator.js', import.meta.url), 'utf8');
+    const m = /^export const OUTAGE_MARKER = '([^']*)';$/m.exec(seller);
+    expect(m?.[1]).toBe(FACILITATOR_UNAVAILABLE);
   });
 });
 

@@ -1,7 +1,7 @@
 // Evidence: allow-list capture, salted fingerprints, body digests and a guarded logger.
 export { type BodyDigest, bodyDigest } from './body.js';
 export { type Decoded, decodeBase64Json, registerDeepSecrets } from './decode.js';
-export { ALL_HEX, ERROR_CODE, LIMITS } from './limits.js';
+export { ALL_HEX, ERROR_CODE, FACILITATOR_UNAVAILABLE, LIMITS } from './limits.js';
 export {
   capOutcome,
   createLogger,

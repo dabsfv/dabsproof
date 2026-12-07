@@ -25,3 +25,5 @@ export const LIMITS = Object.freeze({
 /** The rule for keeping an error code from a payment service. */
 export const ERROR_CODE = /^[a-z][a-z0-9_]{2,63}$/;
 export const ALL_HEX = /^[0-9a-f]+$/;
+/** The error code a seller can put in a 402 to say its payment service failed or did not settle the payment. */
+export const FACILITATOR_UNAVAILABLE = 'facilitator_unavailable';

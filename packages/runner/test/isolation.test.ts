@@ -1061,6 +1061,29 @@ describe('isolation', () => {
     });
     expect(named).toEqual([]);
   });
+  it('the outage code: only pay.ts names core’s constant or reads the error code, no source holds its text, and four run modules copy the flag only', () => {
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const srcFiles = readdirSync(own, { recursive: true })
+      .map((f) => join(own, String(f)))
+      .filter((f) => statSync(f).isFile());
+    const naming = (text: string) =>
+      srcFiles
+        .filter((f) => readFileSync(f, 'utf8').includes(text))
+        .map((f) => basename(f))
+        .sort();
+    expect(naming('FACILITATOR_UNAVAILABLE')).toEqual(['pay.ts']);
+    expect(naming('errorCode')).toEqual(['pay.ts']);
+    expect(naming('facilitator_unavailable')).toEqual([]);
+    expect(naming('demo-seller')).toEqual([]);
+    expect(naming('unavailable === true')).toEqual([
+      'live-x402-01-run.ts',
+      'live-x402-03-cross-run.ts',
+      'live-x402-03-run.ts',
+      'live-x402-04-run.ts',
+      'pay.ts',
+    ]);
+  });
+
   it('acknowledgeUnfinished is named only in journal.ts and ack-cli.ts among the runner sources, and nowhere outside the runner', () => {
     // A whole-word match, so that a longer name which merely contains acknowledgeUnfinished is not counted as naming it.
     const NAME = /(?<![A-Za-z0-9_$])acknowledgeUnfinished(?![A-Za-z0-9_$])/;
