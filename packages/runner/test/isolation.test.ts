@@ -551,7 +551,7 @@ describe('isolation', () => {
     }
   });
 
-  it('only the demo seller’s facilitator module, its unit test, its authorisation record and the live script name the public facilitator', () => {
+  it('only the demo seller’s facilitator module, its unit test, its authorisation record, the live script and its runbook name the public facilitator', () => {
     const root = fileURLToPath(new URL('../../../', import.meta.url));
     // Built from parts so that this file does not hold the text it looks for.
     const PUBLIC_HOST = ['x402', 'org'].join('.');
@@ -566,6 +566,7 @@ describe('isolation', () => {
       'apps/demo-seller/lib/facilitator.js',
       'apps/demo-seller/unit/facilitator.test.mjs',
       'docs/authorisations/x402-org-facilitator.md',
+      'packages/runner/docs/public-run.md',
       'packages/runner/src/live-cli.ts',
     ]);
   });
