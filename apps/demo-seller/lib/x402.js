@@ -1,10 +1,11 @@
 // The x402 version 2 "payment required" response for one mapping entry, and the settlement receipt
-// (PAYMENT-RESPONSE) for a payment the paid route has already seen settled. Pure: no imports, no
-// Node built-ins, no environment, no logging. It does not verify or settle a payment, calls no
-// facilitator, and never reads or echoes a payment header.
+// (PAYMENT-RESPONSE) for a payment the paid route has already seen settled. Pure: one import (the
+// outage marker, a constant), no Node built-ins, no environment, no logging. It does not verify or
+// settle a payment, calls no facilitator, and never reads or echoes a payment header.
 //
 // Field names and types follow the PaymentRequired and PaymentRequirements types declared by the
 // installed @x402/core 2.31.0. Values marked "our choice" are not taken from the package.
+import { OUTAGE_MARKER } from './facilitator.js';
 
 const BASE_SEPOLIA = 'eip155:84532';
 const BASE_SEPOLIA_USDC = '0x036CbD53842c5426634e7929541eC2318f3dCF7e';
@@ -67,10 +68,13 @@ export function paymentResponse(settled) {
 /**
  * entry: the mapping's route or tier entry ({ scheme?, network, asset, price }); payTo: from the fix
  * kit; url: the URL to name in resource.url (the routes pass DEMO_ORIGIN plus their own path); mode:
- * the test-only mode from lib/mode.js ('weakened' leaves Cache-Control out; anything else keeps it).
+ * the test-only mode from lib/mode.js ('weakened' leaves Cache-Control out; anything else keeps it);
+ * error: left out, or exactly OUTAGE_MARKER (lib/facilitator.js), which then goes into the error field of
+ * the body and the header alike. Any other value is refused (bad-error) and never echoed.
  * Returns { ok: true, status, headers, body } or { ok: false, code }.
  */
-export function paymentRequired({ entry, payTo, url, mode }) {
+export function paymentRequired({ entry, payTo, url, mode, error }) {
+  if (error !== undefined && error !== OUTAGE_MARKER) return { ok: false, code: 'bad-error' };
   if (!entry || (entry.scheme ?? 'exact') !== 'exact') return { ok: false, code: 'unsupported-scheme' };
   if (entry.network !== BASE_SEPOLIA) return { ok: false, code: 'unsupported-network' };
   const extra = typeof entry.asset === 'string' ? EXTRA[`${entry.network}|${entry.asset.toLowerCase()}`] : undefined;
@@ -89,6 +93,7 @@ export function paymentRequired({ entry, payTo, url, mode }) {
   }
   const json = JSON.stringify({
     x402Version: 2,
+    ...(error === undefined ? {} : { error: OUTAGE_MARKER }),
     resource,
     accepts: [
       {

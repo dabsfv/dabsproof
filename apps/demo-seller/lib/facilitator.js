@@ -48,6 +48,26 @@ export function facilitatorFromBase(value) {
   );
 }
 
+// ---- the outage marker (the public kind only; the loopback path never uses it) ----
+//
+// When a call to the public address was sent and did not end in a usable answer, or settle did not
+// succeed, the routes put OUTAGE_MARKER in the error field of their 402. The marker is this constant and
+// nothing else: no part of the request, the payment or the facilitator's reply goes into it.
+
+/** The one value the error field of a 402 may hold. */
+export const OUTAGE_MARKER = 'facilitator_unavailable';
+/**
+ * The decidePaid reasons that get the marker. Not marked: verify-not-valid, the seller's own reasons for
+ * a payment it could not read, and the two refusals of the limits below (PUBLIC_REFUSALS).
+ */
+export const MARKED_REASONS = Object.freeze([
+  'verify-failed',
+  'settle-failed',
+  'timeout',
+  'reply-bad-shape',
+  'settle-not-success',
+]);
+
 // ---- limits on calls to the public address (the public kind only; the loopback path has none) ----
 //
 // One call in flight at a time, across both routes: each Next.js route has its own copy of this module,

@@ -1,6 +1,6 @@
 import { getPayToManager } from '@dabsproof/fixkit/next';
 import { entryFor } from '../../../lib/entry.js';
-import { configuredFacilitator, PUBLIC_REFUSALS } from '../../../lib/facilitator.js';
+import { configuredFacilitator, MARKED_REASONS, OUTAGE_MARKER, PUBLIC_REFUSALS } from '../../../lib/facilitator.js';
 import {
   demoMode,
   facilitatorErrorIsPaid,
@@ -35,7 +35,9 @@ const ROUTE = '/api/paid';
 // Paid gives 200 with a fixed test body, Cache-Control: private, no-store, and a PAYMENT-RESPONSE
 // settlement receipt holding only what the facilitator's settle reply gave; every unpaid outcome,
 // including a facilitator error or timeout, gives the same 402 (Cache-Control: no-store) with no
-// receipt. Fix kit refusals stay 503 and come first, with no receipt. Two test-only switches for the
+// receipt. With DEMO_PUBLIC_FACILITATOR only, a facilitator failure (MARKED_REASONS) also puts the fixed
+// outage marker in that 402's error field, and the public limits' refusals are a 503.
+// Fix kit refusals stay 503 and come first, with no receipt. Two test-only switches for the
 // facilitator check change this, each off by default (lib/mode.js): DEMO_PAYMENT_CHECK=strict compares
 // the payment with this route's terms before the facilitator is asked, and DEMO_FACILITATOR_ERROR=paid
 // serves the content when the facilitator errs or does not answer in time. A third, for the settlement
@@ -50,9 +52,10 @@ export async function GET(request) {
     if (!origin.ok) return refusedWith(origin.code);
     // The test-only mode (lib/mode.js), read once per request and used for this request's reply only.
     const mode = demoMode();
-    const r = paymentRequired({ entry, payTo, url: `${origin.origin}${ROUTE}`, mode });
+    const terms = { entry, payTo, url: `${origin.origin}${ROUTE}`, mode };
+    const r = paymentRequired(terms);
     if (!r.ok) return refusedWith(r.code);
-    const unpaid = () => new Response(r.body, { status: r.status, headers: r.headers });
+    const unpaid = (reply = r) => new Response(reply.body, { status: reply.status, headers: reply.headers });
     const headerValue = request.headers.get('payment-signature');
     if (headerValue === null) return unpaid();
     const facilitator = configuredFacilitator(process.env);
@@ -79,6 +82,10 @@ export async function GET(request) {
       fetch: globalThis.fetch,
     });
     if (PUBLIC_REFUSALS.includes(decision.reason)) return refusedWith(decision.reason);
+    // The public kind only: the same 402 with the fixed outage marker in its error field.
+    if (facilitator.kind === 'public' && MARKED_REASONS.includes(decision.reason)) {
+      return unpaid(paymentRequired({ ...terms, error: OUTAGE_MARKER }));
+    }
     // Weakened: a facilitator error or no answer in time counts as paid, and the content is served with
     // no receipt, as nothing settled.
     if (!decision.paid && facilitatorErrorIsPaid() && FACILITATOR_ERROR_REASONS.includes(decision.reason)) {

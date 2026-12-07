@@ -1,6 +1,6 @@
 import { getPayToManager } from '@dabsproof/fixkit/next';
 import { entryFor } from '../../../lib/entry.js';
-import { configuredFacilitator, PUBLIC_REFUSALS } from '../../../lib/facilitator.js';
+import { configuredFacilitator, MARKED_REASONS, OUTAGE_MARKER, PUBLIC_REFUSALS } from '../../../lib/facilitator.js';
 import { demoMode, sharedPayTo } from '../../../lib/mode.js';
 import { configuredOrigin } from '../../../lib/origin.js';
 import { decidePaid } from '../../../lib/paid.js';
@@ -31,9 +31,10 @@ export async function GET(request) {
     if (!origin.ok) return refusedWith(origin.code);
     // The test-only mode (lib/mode.js), read once per request and used for this request's reply only.
     const mode = demoMode();
-    const r = paymentRequired({ entry, payTo, url: `${origin.origin}${ROUTE}`, mode });
+    const terms = { entry, payTo, url: `${origin.origin}${ROUTE}`, mode };
+    const r = paymentRequired(terms);
     if (!r.ok) return refusedWith(r.code);
-    const unpaid = () => new Response(r.body, { status: r.status, headers: r.headers });
+    const unpaid = (reply = r) => new Response(reply.body, { status: reply.status, headers: reply.headers });
     const headerValue = request.headers.get('payment-signature');
     if (headerValue === null) return unpaid();
     const facilitator = configuredFacilitator(process.env);
@@ -46,6 +47,10 @@ export async function GET(request) {
       fetch: globalThis.fetch,
     });
     if (PUBLIC_REFUSALS.includes(decision.reason)) return refusedWith(decision.reason);
+    // The public kind only: the same 402 with the fixed outage marker in its error field.
+    if (facilitator.kind === 'public' && MARKED_REASONS.includes(decision.reason)) {
+      return unpaid(paymentRequired({ ...terms, error: OUTAGE_MARKER }));
+    }
     if (!decision.paid) return unpaid();
     // Only here, after verify and settle both succeeded, does the reply carry a receipt.
     const receipt = paymentResponse(decision.settled);
