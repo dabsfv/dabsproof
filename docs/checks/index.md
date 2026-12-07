@@ -1,0 +1,27 @@
+# The checks
+
+Every entry in the registry, and whether it has been tested. "Live-tested" means on our own demo seller only,
+with test USDC on Base Sepolia or a local copy of it, or with fake payments for X402-06.
+
+| ID | Title | Version | Status |
+| --- | --- | --- | --- |
+| [X402-01](x402-01.md) | One payment, one delivery, even under a burst | 1 | Live-tested on the demo seller |
+| [X402-02](x402-02.md) | Content only after the payment has settled | 2 | Live-tested, static part not built |
+| [X402-03](x402-03.md) | A payment is tied to the route it was made for | 6 | Live-tested, six static parts built, two not built |
+| [X402-04](x402-04.md) | Paid responses cannot be cached and re-served | 1 | Live-tested on the demo seller |
+| [X402-05](x402-05.md) | The payment header is read once and kept out of logs | 1 | Not tested |
+| [X402-06](x402-06.md) | The seller checks the facilitator's answer | 2 | Live-tested, static part not built |
+| [X402-07](x402-07.md) | Pay-by-use caps cannot be overspent | 1 | Not tested |
+| X402-08 | Retired check | 1 | Retired before release; the ID is never reused |
+| X402-03.upstream-binding | Watch: can the x402 protocol itself tie a payment to a route? | 2 | A watch entry: information only, never reports a problem |
+
+X402-08 is retired because key handling is not part of these checks. The watch entry records one look at the
+x402 protocol, in [the upstream note](../upstream-check-2026-12-03.md).
+
+## How to read a result
+
+- "Found no problem" covers only what a check tried.
+- An outage alone is never a problem.
+- X402-02 and X402-06 are never part of a public-facilitator run.
+
+The first run on a public facilitator is in [the run record](../public-run-2026-12-07.md).

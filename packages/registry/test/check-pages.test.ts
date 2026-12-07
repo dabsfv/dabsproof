@@ -1,6 +1,7 @@
 // The public page of each check in docs/checks: its title line must match the registry's ID, title and
-// version, and it must hold nothing that does not belong on a public page. The pages are read as text.
-import { readFileSync } from 'node:fs';
+// version, and it must hold nothing that does not belong on a public page. The index must list every
+// registry entry and link to every page. The pages are read as text.
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { checks } from '../src/index.js';
 
@@ -8,7 +9,9 @@ const ROOT = new URL('../../../', import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, ROOT), 'utf8');
 const brand: { productName: string; slug: string } = JSON.parse(read('brand.config.json'));
 
-const PAGES = ['X402-01', 'X402-02', 'X402-03', 'X402-04'];
+const PAGES = ['X402-01', 'X402-02', 'X402-03', 'X402-04', 'X402-05', 'X402-06', 'X402-07'];
+const NOT_TESTED = ['X402-05', 'X402-07'];
+const fileOf = (id: string) => `${id.toLowerCase()}.md`;
 // Built from parts so that this file does not hold the texts it looks for.
 const NOT_ON_A_PAGE = [
   { name: 'the public facilitator', text: ['x402', 'org'].join('.') },
@@ -25,16 +28,39 @@ const bareHex = (text: string) =>
     (m) => !/hash|sha-?256|digest/i.test(text.slice(Math.max(0, m.index - 48), m.index)),
   );
 
+function expectNothingForbidden(page: string) {
+  for (const { name, text } of NOT_ON_A_PAGE) {
+    expect(text.length > 0 && page.toLowerCase().includes(text.toLowerCase()), name).toBe(false);
+  }
+  expect(bareHex(page).length).toBe(0);
+}
+
 describe('check pages', () => {
   it.each(PAGES)('%s: the title line matches the registry, and nothing private or forbidden is on the page', (id) => {
     const entry = checks.find((c) => c.id === id);
     if (entry === undefined) throw new Error(`${id} is not in the registry`);
-    const page = read(`docs/checks/${id.toLowerCase()}.md`);
+    const page = read(`docs/checks/${fileOf(id)}`);
     expect(page.split('\n')[0]).toBe(`# ${entry.id}: ${entry.title} (version ${entry.version})`);
-    for (const { name, text } of NOT_ON_A_PAGE) {
-      expect(text.length > 0 && page.toLowerCase().includes(text.toLowerCase()), name).toBe(false);
+    expectNothingForbidden(page);
+  });
+
+  it.each(NOT_TESTED)('%s: says it is not tested in its first 6 lines', (id) => {
+    const top = read(`docs/checks/${fileOf(id)}`)
+      .split('\n')
+      .slice(0, 6)
+      .join('\n');
+    expect(top.includes('This check is not tested.')).toBe(true);
+  });
+
+  it('the index has a row for every registry entry, with its title and version, and links to every page', () => {
+    const index = read('docs/checks/index.md');
+    const files = readdirSync(new URL('docs/checks/', ROOT)).filter((f) => f.endsWith('.md') && f !== 'index.md');
+    expect(files.sort()).toEqual(PAGES.map(fileOf));
+    for (const { id, title, version } of checks) {
+      const cell = files.includes(fileOf(id)) ? `[${id}](${fileOf(id)})` : id;
+      expect(index.includes(`\n| ${cell} | ${title} | ${version} | `), id).toBe(true);
     }
-    expect(bareHex(page).length).toBe(0);
+    expectNothingForbidden(index);
   });
 
   it('the 64-hex rule catches a bare value and allows one after a hash word', () => {
