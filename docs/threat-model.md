@@ -106,6 +106,8 @@ and the facilitator, not a check of its own.
 
 - X402-05 is not tested. Nothing is built for it.
 - X402-07 is not tested. Its live checks are listed but not built.
+- The pay-by-use scheme is not tested. From reading the installed x402 package, one signed payment appears to
+  be a single settlement, for at most its cap. See [the X402-07 page](checks/x402-07.md).
 - X402-02's static part, `code-order`, is not built.
 - Two of X402-03's static parts, `unassigned-address` and `shared-payout`, are not built.
 - X402-06's static part, `facilitator-config-source`, is not built.
