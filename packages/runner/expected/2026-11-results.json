@@ -1,0 +1,97 @@
+{
+  "about": "The November 2026 results from the old demo, from the owner's notes, as outcomes to compare with today's fork tests.",
+  "whatAMatchMeans": "A match means that today's demo seller gives the same outcome on a local fork, with the local facilitator. It does not mean that the November runs were reproduced.",
+  "rows": [
+    {
+      "id": "x402-01-burst",
+      "check": "X402-01.burst",
+      "mode": "default",
+      "expectedOutcome": "found-no-problem",
+      "counts": { "delivered": 1, "refused": 9, "unclear": 0 },
+      "forkTest": "packages/runner/test/x402-01.fork.test.mjs",
+      "testName": "burst: ten copies of one payment give one delivery and nine 402s (found-no-problem)",
+      "linePrefix": "x402-01 burst",
+      "failurePrefix": "x402-01 burst",
+      "reason": null,
+      "meaning": "Ten copies of one payment sent together got the content once, and the other nine were refused."
+    },
+    {
+      "id": "x402-03-cross-route-separate",
+      "check": "X402-03.cross-route",
+      "mode": "separate-pay-to",
+      "expectedOutcome": "found-no-problem",
+      "counts": { "delivered": 2, "refused": 1, "unclear": 0 },
+      "forkTest": "packages/runner/test/x402-03-cross.fork.test.mjs",
+      "testName": "default seller: a payment made for /api/paid is refused on /api/beta (found-no-problem)",
+      "linePrefix": "x402-03 cross-route",
+      "failurePrefix": "x402-03 cross-route",
+      "reason": null,
+      "meaning": "With a pay-to address for each route, a payment made for one route was refused on the other. The two deliveries are the baseline and the control."
+    },
+    {
+      "id": "x402-03-cross-route-shared",
+      "check": "X402-03.cross-route",
+      "mode": "shared-pay-to",
+      "expectedOutcome": "found-a-problem",
+      "counts": { "delivered": 3, "refused": 0, "unclear": 0 },
+      "forkTest": "packages/runner/test/x402-03-cross.fork.test.mjs",
+      "testName": "shared seller: a payment made for /api/paid is accepted on /api/beta with its own content (found-a-problem)",
+      "linePrefix": "x402-03 cross-route shared",
+      "failurePrefix": "x402-03 cross-route shared",
+      "reason": null,
+      "meaning": "With one pay-to address for both routes, a payment made for one route was accepted on the other. Two of the three deliveries are the baseline and the control."
+    },
+    {
+      "id": "x402-04-paid-headers-default",
+      "check": "X402-04.paid-headers",
+      "mode": "default",
+      "expectedOutcome": "found-no-problem",
+      "counts": null,
+      "forkTest": "packages/runner/test/x402-04.fork.test.mjs",
+      "testName": "one payment: a paid reply marked not to be stored, then a 402 without payment (found-no-problem)",
+      "linePrefix": "x402-04 paidHeaders",
+      "failurePrefix": "x402-04",
+      "reason": null,
+      "meaning": "The default seller marked its paid reply as not to be stored."
+    },
+    {
+      "id": "x402-04-paid-headers-weakened",
+      "check": "X402-04.paid-headers",
+      "mode": "weakened",
+      "expectedOutcome": "found-a-problem",
+      "counts": null,
+      "forkTest": "packages/runner/test/x402-04.fork.test.mjs",
+      "testName": "one payment, weakened seller: a paid reply with no cache header (found-a-problem), then a 402 without payment",
+      "linePrefix": "x402-04 weakened paidHeaders",
+      "failurePrefix": "x402-04 weakened",
+      "reason": null,
+      "meaning": "The weakened seller, which drops the Cache-Control headers, sent its paid reply with no cache header."
+    },
+    {
+      "id": "x402-07-upto",
+      "check": "X402-07",
+      "mode": "upto",
+      "expectedOutcome": "could-not-verify",
+      "counts": null,
+      "forkTest": null,
+      "testName": null,
+      "linePrefix": null,
+      "failurePrefix": null,
+      "reason": "not built",
+      "meaning": "The November note says the cap held. There is no live check for it yet, so this row cannot match."
+    },
+    {
+      "id": "17-november-route-keyed-nonce",
+      "check": "17 November experiment",
+      "mode": "route-keyed-nonce",
+      "expectedOutcome": "could-not-verify",
+      "counts": null,
+      "forkTest": null,
+      "testName": null,
+      "linePrefix": null,
+      "failurePrefix": null,
+      "reason": "not re-run",
+      "meaning": "The November note says a nonce issued by the seller for each route stopped cross-route use, but an unchanged client was refused on its own route. It was never re-run with one shared key and both header names checked, so this row cannot match."
+    }
+  ]
+}

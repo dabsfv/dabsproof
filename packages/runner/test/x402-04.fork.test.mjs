@@ -1,16 +1,18 @@
 // Opt-in, against a real fork: the cache check X402-04 run end to end against the demo seller's
 // /api/paid on a local anvil that forks Base Sepolia at a pinned block, settled by the local
 // facilitator. It runs only when BOTH DABSPROOF_PAID_E2E=1 and DABSPROOF_ANVIL_BIN (the binary's
-// absolute path) are set on the command line; otherwise the test here is skipped with the reason
+// absolute path) are set on the command line; otherwise the tests here are skipped with the reason
 // "cache check fork test not asked for (needs DABSPROOF_PAID_E2E=1 and DABSPROOF_ANVIL_BIN)". CI sets
-// neither. This file holds the one pin request: one batch POST of eth_chainId and eth_blockNumber to
+// neither. Each test makes one pin request: one batch POST of eth_chainId and eth_blockNumber to
 // the public Base Sepolia endpoint, no credentials, no redirect followed, a 10 s deadline, the reply
 // read in memory under 64 KiB and nothing saved. Everything else stays on 127.0.0.1: the chain on port
 // 18553, the facilitator on a port the system picks, the demo seller on 4319.
 //
-// One payment with its own fork, buyer key, relayer, journal folder and budgets: one paid request, then
-// one request without payment to the same URL. The expected result is asserted exactly, so any other
-// result fails and is a finding about the demo seller, not something to tune away. Locally there is no
+// Two tests: the default seller, and the weakened seller (DEMO_MODE=weakened), which sends no cache
+// header. Each is one payment with its own fork, buyer key, relayer, journal folder and budgets: one paid
+// request, then one request without payment to the same URL. The default seller must give found-no-problem
+// for both; the weakened one must give found-a-problem for the paid reply's headers only. Any other
+// result fails and is a finding about the check or the seller, not something to tune away. Locally there is no
 // shared cache: this judges the demo seller's own Cache-Control and whether it serves the paid content
 // again without payment. It also reads how much USDC left the buyer's wallet on the fork (expected: one
 // payment's value). Only fixed fields are printed: no key, signature, nonce, header, digest or body.
