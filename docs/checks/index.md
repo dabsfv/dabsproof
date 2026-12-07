@@ -25,3 +25,4 @@ x402 protocol, in [the upstream note](../upstream-check-2026-12-03.md).
 - X402-02 and X402-06 are never part of a public-facilitator run.
 
 The runs on a public facilitator are in [the run record](../public-run-2026-12-07.md).
+The November comparison, run on a local fork, is in [its own record](../repro-nov-2026-12-07.md).
