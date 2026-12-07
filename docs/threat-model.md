@@ -77,7 +77,7 @@ Outages need care:
 
 - **Local fork run:** X402-01, X402-02, X402-03, X402-04 and X402-06, against the demo seller, on a local copy
   of Base Sepolia.
-- **Public facilitator, 7 December 2026:** X402-01, X402-03 and X402-04, once, against the demo seller. See
+- **Public facilitator, 7 December 2026:** X402-01, X402-03 and X402-04, twice, against the demo seller. See
   [the run record](public-run-2026-12-07.md).
 
 Two checks are never run on a public facilitator:

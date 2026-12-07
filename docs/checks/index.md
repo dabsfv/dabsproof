@@ -24,4 +24,4 @@ x402 protocol, in [the upstream note](../upstream-check-2026-12-03.md).
 - An outage alone is never a problem.
 - X402-02 and X402-06 are never part of a public-facilitator run.
 
-The first run on a public facilitator is in [the run record](../public-run-2026-12-07.md).
+The runs on a public facilitator are in [the run record](../public-run-2026-12-07.md).

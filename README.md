@@ -8,9 +8,10 @@ paid for. Every result says what was tried and what was not.
 This is work in progress.
 
 - The live checks have run on the owner's own demo seller only.
-- X402-01, X402-03 and X402-04 have been run once with the seller using a public facilitator, the payment
-  service that checks and settles payments. That run had 4 rows that found no problem and 5 that could not
-  verify, some of them left out on purpose. See [the run record](docs/public-run-2026-12-07.md).
+- X402-01, X402-03 and X402-04 have been run twice with the seller using a public facilitator, the payment
+  service that checks and settles payments. The first run had 4 rows that found no problem and 5 that could
+  not verify, and the second had 5 and 4. Some of those that could not verify were left out on purpose. See
+  [the run record](docs/public-run-2026-12-07.md).
 - Two of the seven checks are not tested.
 
 ## The checks
@@ -48,7 +49,7 @@ problem" could then be wrong. [The threat model](docs/threat-model.md) explains 
 
 ## How it is run
 
-The live checks run against a seller on the owner's own computer. The run on a public facilitator followed
+The live checks run against a seller on the owner's own computer. The runs on a public facilitator followed
 [the owner's runbook](packages/runner/docs/public-run.md).
 
 Instructions for running it yourself are not written yet.

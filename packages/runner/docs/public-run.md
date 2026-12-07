@@ -120,7 +120,7 @@ Expect exit code 2, because X402-02 and X402-06 are left out. Exit code 1 means 
 
 **If the facilitator is slow.** The seller sends the burst's ten copies to the facilitator one at a time. Later copies can then wait past the 30 second limit. The burst shows could not verify (copies unclear) unless two copies were already served. That is an honest could not verify, not a finding. Run again later with a fresh seller start.
 
-**What the burst should show.** The seller sends a copy's settle straight after its own valid verify, so a burst should give 1 served and 9 refused. A facilitator that is slow to see a settled payment could still let a second copy pass verify. That copy's settle would then fail, and the burst would show could not verify.
+**What the burst should show.** The seller sends a copy's settle straight after its own valid verify, so a burst should give 1 served and 9 refused. A facilitator that is slow to see a settled payment could still let a second copy pass verify. That copy's settle would then fail, and the burst would show could not verify. On 7 December 2026 the second run, after the queue change, gave 1 served, 9 refused and 0 unclear.
 
 ## Step 4: what to look at afterwards
 
