@@ -120,6 +120,8 @@ Expect exit code 2, because X402-02 and X402-06 are left out. Exit code 1 means 
 
 **If the facilitator is slow.** The seller sends the burst's ten copies to the facilitator one at a time. Later copies can then wait past the 30 second limit. The burst shows could not verify (copies unclear) unless two copies were already served. That is an honest could not verify, not a finding. Run again later with a fresh seller start.
 
+**What the burst should show.** The seller sends a copy's settle straight after its own valid verify, so a burst should give 1 served and 9 refused. A facilitator that is slow to see a settled payment could still let a second copy pass verify. That copy's settle would then fail, and the burst would show could not verify.
+
 ## Step 4: what to look at afterwards
 
 - **The rows and their counts.** If the run matches the local fork run, burst, late replay, cross-route and both X402-04 rows find no problem. Query variants shows could not verify (`query-ignored`), because the demo route serves the same content for any query. X402-02 and X402-06 show `left-out`.
@@ -143,4 +145,4 @@ These were not checked when this page was written:
 - how fast the public facilitator answers
 - the error texts it sends
 - its current terms (the authorisation record says what was found on 5 December 2026)
-- how it answers a bad or repeated payment: a clear "not valid", or an error that the seller reports as an outage
+- how its settle answers a bad or repeated payment (its verify answered a clear "not valid" to a repeated one on 7 December)

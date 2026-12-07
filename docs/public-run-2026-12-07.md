@@ -28,9 +28,22 @@ succeed. Only the burst showed this; late replay and cross-route did not.
 
 On chain, 8 payments of 0.001 test USDC settled, about 0.008 in total, as the runbook predicted.
 
-Not seen yet: how fast the public facilitator answers, the error texts it sends, and how it answers a
-bad or repeated payment.
+The 8 plain refusals in the burst show that the facilitator's verify answered a clear "not valid" to a
+payment that had already settled. Not seen yet: how fast the facilitator answers, the error texts it
+sends, and how its settle answers a repeated payment.
 
 What this means: "found no problem" covers only what each check tried, on the demo seller only. This run
 says nothing about any other seller. An outage alone is never a problem, and could not verify is not a
 finding.
+
+## Later the same day
+
+A test with a fake facilitator showed that the seller's own queue let a second copy pass verify before
+the first copy's settle had joined the queue. The second copy's settle then failed and was marked as an
+outage, which gave exactly 1 served, 8 refused and 1 unclear. This shows that our queue can produce what
+the run showed. It does not prove that this is what happened in the run.
+
+The queue was then changed, so that a copy's settle follows its own valid verify, before any other
+waiting call. The same fake facilitator now gives 1 served, 9 refused and 0 unclear. No second run on the
+public facilitator has been made. The seller still keeps no record of used payments, so what a burst
+shows comes from the queue and the facilitator.
