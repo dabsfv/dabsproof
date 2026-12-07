@@ -1,7 +1,8 @@
 // The public page of each check in docs/checks: its title line must match the registry's ID, title and
 // version, and it must hold nothing that does not belong on a public page. The index must list every
 // registry entry and link to every page, and the threat model must link to every page too. The security
-// policy and the contributing page must say what they have to. The pages are read as text.
+// policy and the contributing page must say what they have to. The README is the one page that may carry
+// the product name. The pages are read as text.
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { checks } from '../src/index.js';
@@ -77,6 +78,34 @@ describe('check pages', () => {
     const contributing = read('CONTRIBUTING.md');
     expect(contributing.includes('Outside contributions are not being accepted yet.')).toBe(true);
     for (const page of [security, contributing]) expectNothingForbidden(page);
+  });
+
+  it('the README may carry the product name and nothing else forbidden, lists every check, and holds no claim word or run command', () => {
+    const readme = read('README.md');
+    expect(readme.split('\n')[0]).toBe(`# ${brand.productName}`);
+    // Only the exact product name is taken out, and only here: the slug and everything else still count.
+    expectNothingForbidden(readme.split(brand.productName).join(''));
+    for (const { id, title } of checks.filter((c) => PAGES.includes(c.id))) {
+      const row = `\n| [${id}](docs/checks/${fileOf(id)}) | ${title} | ${NOT_TESTED.includes(id) ? 'Not tested |\n' : ''}`;
+      expect(readme.includes(row), id).toBe(true);
+    }
+    for (const path of [
+      'docs/checks/index.md',
+      'docs/threat-model.md',
+      'docs/public-run-2026-12-07.md',
+      'packages/runner/docs/public-run.md',
+      'SECURITY.md',
+      'CONTRIBUTING.md',
+    ]) {
+      expect(readme.includes(`](${path})`), path).toBe(true);
+    }
+    expect(readme.includes('Outside contributions are not being accepted yet.')).toBe(true);
+    for (const word of ['safe', 'secure', 'guarantee', 'official', 'certified']) {
+      expect(readme.toLowerCase().includes(word), word).toBe(false);
+    }
+    // No run command, even after a bullet, a prompt or a backtick, and no fenced code block.
+    expect(/^[^A-Za-z0-9]*(?:pnpm|node|corepack|npx)\b/im.test(readme)).toBe(false);
+    expect(/^\s*(?:```|~~~)/m.test(readme)).toBe(false);
   });
 
   it('the 64-hex rule catches a bare value and allows one after a hash word', () => {
