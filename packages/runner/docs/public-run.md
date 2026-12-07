@@ -1,4 +1,4 @@
-# The first run on the public facilitator
+# Running on the public facilitator
 
 This page is for the owner of this repository. It covers one run of the live script against the demo seller, with the seller using the public test facilitator. Everything uses test USDC on Base Sepolia (eip155:84532). Never use real money or a real wallet.
 

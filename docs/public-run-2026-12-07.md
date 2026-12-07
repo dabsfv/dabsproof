@@ -4,7 +4,7 @@ This records two runs, the first one first. On 7 December 2026 the owner of this
 script against the demo seller on this computer, with the seller using the public test facilitator. Both
 runs followed [the runbook](../packages/runner/docs/public-run.md).
 
-It used test USDC on Base Sepolia only, from a public test faucet, in a throwaway wallet that was not
+The first run used test USDC on Base Sepolia only, from a public test faucet, in a throwaway wallet that was not
 used again. The exit code was 2. The requests counted were 29, an upper bound on the requests sent to
 the seller.
 
