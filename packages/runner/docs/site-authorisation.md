@@ -116,6 +116,16 @@ The table is for two listed routes, a file proof and a price of 0.01 test USDC. 
 - X402-01 ends with one ordinary payment, to see that the site still takes them. X402-03 ends with one on its second route. Without these, an outage could look like a refusal.
 - Each extra listed route adds one request. A DNS proof needs no requests to the site.
 
+## How spending is counted
+
+The paid checks are not built yet. This is how their spending will be limited.
+
+- A price is added to the run's total before anything is signed. It is never taken off again, even if the payment fails, is refused or is never sent.
+- The limits are the ones in this file, which can lower this tool's own limits but never raise them.
+- Each signature can be for no more than the price that was added, and only to that route's `payTo`.
+- A price over a limit stops the run.
+- The total is for one run. Running the command again starts a new total.
+
 ## Making a key and signing
 
 Run these in your own Terminal, from the repo root. Replace KEY_FOLDER and FOLDER with full paths outside every git repo. The key is for authorisation files only, never a wallet key.

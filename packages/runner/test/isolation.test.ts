@@ -2097,7 +2097,7 @@ describe('isolation', () => {
     expect(outside.filter((f) => readFileSync(join(root, f), 'utf8').includes('live-cli-main'))).toEqual([]);
   });
 
-  it('outside sites: only the listed files can open a connection, only the gate uses the outside sender and the real parts, and only the preflight and the unpaid run use the gate', () => {
+  it('outside sites: only the listed files can open a connection, only the gate uses the outside sender and the real parts, and only the preflight, the unpaid run and the spending limits use the gate', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
@@ -2114,7 +2114,15 @@ describe('isolation', () => {
     expect(naming(/\bfetch\s*\(/)).toEqual(['send.ts']);
     expect(naming(/site-send|sendSiteGet/)).toEqual(['site-gate.ts', 'site-send.ts']);
     expect(naming(/site-parts|realParts/)).toEqual(['site-gate.ts', 'site-parts.ts']);
-    expect(naming(/site-gate|openSite/)).toEqual(['site-gate.ts', 'site-preflight.ts', 'site-run.ts']);
+    expect(naming(/site-gate|openSite/)).toEqual([
+      'site-gate.ts',
+      'site-policy.ts',
+      'site-preflight.ts',
+      'site-run.ts',
+    ]);
+    // Opening a site starts a run with fresh limits, so one place does it, once.
+    expect(naming(/\bopenSite\(/)).toEqual(['site-run.ts']);
+    expect(text('site-run.ts').match(/\bopenSite\(/g)?.length).toBe(1);
     expect(naming(/preflightSite|checkTermsAgain/)).toEqual(['site-preflight.ts', 'site-run.ts']);
     expect(naming(/createBundleFile/)).toEqual(['site-bundle.ts', 'site-run.ts']);
     expect(naming(/site-run|runSitePreflight/)).toEqual(['site-cli.ts', 'site-run.ts']);
@@ -2261,5 +2269,65 @@ describe('isolation', () => {
         ?.sort(),
     ).toEqual(['process.argv', 'process.exit', 'process.exitCode', 'process.on', 'process.stderr', 'process.stdout']);
     expect(text('site-cli.ts').includes('process.')).toBe(false);
+  });
+
+  it('the outside spending limits: nothing uses them yet, and they load no wallet, key, journal, payment or signing code and cannot send', () => {
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const text = (name: string) => readFileSync(join(own, name), 'utf8');
+    const naming = (pattern: RegExp) =>
+      readdirSync(own)
+        .filter((f) => f.endsWith('.ts') && pattern.test(text(f)))
+        .sort();
+    expect(naming(/site-policy|reserveSpend|useReservation|reservedSpend/)).toEqual(['site-policy.ts']);
+    expect(naming(/spend-budget|SpendBudget/)).toEqual(['site-policy.ts', 'spend-budget.ts']);
+    expect(naming(/authorisationOf/)).toEqual(['site-gate.ts', 'site-policy.ts']);
+    expect(readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8')).not.toMatch(/site-policy|spend-budget/);
+    // From the gate, nothing that opens a site or sends.
+    const policy = text('site-policy.ts');
+    expect(policy.match(/^import .*$/gm)).toEqual([
+      "import { authorisationOf, type SiteTarget, stopSite } from './site-gate.js';",
+      "import { SpendBudget, type SpendCode } from './spend-budget.js';",
+    ]);
+    expect(/\bimport\s*\(|\brequire\s*\(|\bfetch\b|process\.|console|Date|Math\.random/.test(policy)).toBe(false);
+    // Every runner file it leads to, types included, and every module from outside the runner.
+    const files = new Set<string>();
+    const outside = new Set<string>();
+    const visit = (name: string) => {
+      if (files.has(name)) return;
+      files.add(name);
+      for (const [, from = ''] of text(name).matchAll(/^import (?:[^;]*? from )?['"]([^'"]+)['"];$/gm)) {
+        if (from.startsWith('./')) visit(from.slice(2).replace(/\.js$/, '.ts'));
+        else outside.add(from);
+      }
+    };
+    visit('site-policy.ts');
+    expect([...files].sort()).toEqual([
+      'budget.ts',
+      'run-budget.ts',
+      'site-authorisation.ts',
+      'site-gate.ts',
+      'site-parts.ts',
+      'site-policy.ts',
+      'site-proof.ts',
+      'site-send.ts',
+      'site-signature.ts',
+      'site-target.ts',
+      'spend-budget.ts',
+    ]);
+    expect([...outside].sort()).toEqual([
+      '@dabsproof/brand',
+      '@dabsproof/registry',
+      'node:crypto',
+      'node:dns/promises',
+      'node:https',
+      'node:os',
+      'node:tls',
+    ]);
+    // From node:crypto, hashing and checking a signature only.
+    const crypto = [...files].flatMap((f) => text(f).match(/^import .* from 'node:crypto';$/gm) ?? []);
+    expect([...new Set(crypto)].sort()).toEqual([
+      "import { createHash } from 'node:crypto';",
+      "import { createPublicKey, verify } from 'node:crypto';",
+    ]);
   });
 });

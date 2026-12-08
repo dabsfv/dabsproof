@@ -34,6 +34,7 @@ describe('every outside sentence', () => {
       'CLI_SENTENCES',
       'GATE_SENTENCES',
       'PLAN_SENTENCES',
+      'POLICY_SENTENCES',
       'PREFLIGHT_SENTENCES',
       'SIGNATURE_SENTENCES',
       'SITE_SENTENCES',

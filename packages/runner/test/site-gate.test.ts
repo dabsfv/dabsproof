@@ -8,6 +8,7 @@ import { lintWording } from '@dabsproof/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePermit } from '../src/run-budget.js';
 import {
+  authorisationOf,
   GATE_SENTENCES,
   type GateParts,
   getFromSite,
@@ -255,6 +256,29 @@ describe('a target cannot be forged', () => {
       await sendSiteGet(ask, { ca: [] });
     };
     expect(typeof never).toBe('function');
+  });
+});
+
+describe('authorisationOf', () => {
+  it('gives the very authorisation the gate checked, frozen, and sends nothing', async () => {
+    const { log, open } = setUp();
+    const r = await open();
+    if (!r.ok) throw new Error(r.code);
+    const before = log.filter((entry) => entry !== 'time');
+    const given = authorisationOf(r.target);
+    expect([given === r.authorisation, Object.isFrozen(given)]).toEqual([true, true]);
+    expect(log.filter((entry) => entry !== 'time')).toEqual(before);
+  });
+  it('gives nothing for a target that is not real, or once the run has stopped or the authorisation has ended', async () => {
+    const { state, opened } = setUp();
+    const target = await opened();
+    for (const fake of [{}, { ...target }, null] as SiteTarget[]) {
+      expect(authorisationOf(fake)).toMatchObject({ ok: false, code: 'target-not-open' });
+    }
+    state.now = EXPIRES;
+    expect(authorisationOf(target)).toMatchObject({ ok: false, code: 'authorisation-expired' });
+    state.now = NOW;
+    expect(authorisationOf(target)).toMatchObject({ ok: false, code: 'site-stopped' });
   });
 });
 

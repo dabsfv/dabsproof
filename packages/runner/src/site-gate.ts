@@ -220,6 +220,15 @@ export async function recheckSite(target: SiteTarget): Promise<{ readonly ok: tr
   return run.stopped ? no('site-stopped') : Object.freeze({ ok: true });
 }
 
+/**
+ * The authorisation this target was opened with, so that no caller can bring another. A run that has stopped
+ * or ended gives its refusal instead. It sends nothing.
+ */
+export function authorisationOf(target: SiteTarget): SiteAuthorisation | GateRefusal {
+  const run = openRun(target);
+  return 'ok' in run ? run : run.authorisation;
+}
+
 /** Read-only: the requests counted so far, to one path or in all. */
 export const requestsSent = (target: SiteTarget, path?: string): number => runs.get(target)?.budget.sent(path) ?? 0;
 
