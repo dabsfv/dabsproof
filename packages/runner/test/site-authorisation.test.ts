@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { brand } from '@dabsproof/brand';
 import { lintWording } from '@dabsproof/core';
+import { ALLOWED_NETWORKS, BASE_SEPOLIA } from '@dabsproof/evm';
 import { describe, expect, it } from 'vitest';
 import {
   hasRepeatedKey,
@@ -14,6 +15,7 @@ import {
   STATEMENT,
   STATEMENT_SENTENCES,
   siteSentence,
+  TOKEN,
 } from '../src/site-authorisation.js';
 
 const HOST = 'staging.example.com';
@@ -728,8 +730,11 @@ describe('the source and the page', () => {
   it('the source imports only the brand values and the allowed network, and reads no file, network, clock or setting', () => {
     expect(source.match(/^import .*$/gm)).toEqual([
       "import { brand } from '@dabsproof/brand';",
-      "import { ALLOWED_NETWORKS, BASE_SEPOLIA } from '@dabsproof/evm';",
+      "import { BASE_SEPOLIA } from '@dabsproof/registry';",
     ]);
+    // The same network and token as evm's, whose curve library an unpaid run must not load.
+    const usdc = ALLOWED_NETWORKS[BASE_SEPOLIA]?.assets.filter((a) => a.symbol === 'USDC').map((a) => a.address);
+    expect(usdc).toEqual([TOKEN]);
     expect(
       /\bimport\s*\(|\brequire\s*\(|\bfetch\b|['"`]node:|process\.|console|Date\.now|new Date\(\)|performance|Math\.random/.test(
         source,

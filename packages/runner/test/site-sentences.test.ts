@@ -15,7 +15,10 @@ async function outsideSentences(): Promise<Map<string, string[]>> {
     ['proof', PROOF_CODES.map((code) => proofRefusal(code).sentence)],
     ['site-sign', textsIn(SIGN_TEXT)],
   ]);
-  const names = readdirSync(new URL('../src/', import.meta.url)).filter((f) => /^site-.*\.ts$/.test(f));
+  const names = readdirSync(new URL('../src/', import.meta.url)).filter(
+    // The command's entry runs when it is loaded. It has no sentence of its own.
+    (f) => /^site-.*\.ts$/.test(f) && f !== 'site-cli-main.ts',
+  );
   for (const name of names) {
     const file: Record<string, unknown> = await import(`../src/${name.replace('.ts', '')}.ts`);
     for (const [key, value] of Object.entries(file)) if (key.endsWith('SENTENCES')) lists.set(key, textsIn(value));
@@ -28,6 +31,7 @@ describe('every outside sentence', () => {
   it('is found, list by list', async () => {
     expect([...(await outsideSentences()).keys()].sort()).toEqual([
       'BUNDLE_SENTENCES',
+      'CLI_SENTENCES',
       'GATE_SENTENCES',
       'PLAN_SENTENCES',
       'PREFLIGHT_SENTENCES',

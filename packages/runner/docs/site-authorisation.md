@@ -2,7 +2,7 @@
 
 **DRAFT.** The staging statement below is not approved for anyone but the owner's own staging site, until a solicitor's wording replaces it.
 
-This page is for the owner of this repository. The tool cannot test an outside site yet. The checks of this file, its signature, the site's address and the ownership proof are written and joined up, but no command uses them yet, so nothing is sent.
+This page is for the owner of this repository. No paid check can run on an outside site yet. The only command is [the unpaid preflight](site-preflight.md), which sends one request without payment to each listed route.
 
 ## The layout
 

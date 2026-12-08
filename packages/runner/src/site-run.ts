@@ -4,7 +4,7 @@
 // run ends.
 //
 // It prints nothing. What it gives back is a fixed code and sentence, and the bundle itself, so whatever a
-// command prints can come from the bundle. No wallet and no signing code. No command uses it yet.
+// command prints can come from the bundle. No wallet and no signing code.
 import { createHash } from 'node:crypto';
 import { readSiteAuthorisation, type SiteAuthorisation } from './site-authorisation.js';
 import { BUNDLE_SENTENCES, type BundleFacts, buildBundle, createBundleFile, type SiteBundle } from './site-bundle.js';

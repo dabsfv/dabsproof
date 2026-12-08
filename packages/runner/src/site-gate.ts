@@ -1,7 +1,7 @@
 // The gate: the only way to a target that an outside request can be sent to. It runs every check in a fixed
 // order and stops at the first refusal: the authorisation with the real time, its signature, the URL rules,
 // Node's settings and this computer's own addresses, one lookup with every address checked, the ownership
-// proof, then the time again. Only then does it make a target. No command uses it yet.
+// proof, then the time again. Only then does it make a target.
 //
 // A target is an empty frozen object. What it stands for is kept in a private map in this file, so a copy, a
 // cast or a hand-made object stands for nothing, and is refused before anything is counted or sent.

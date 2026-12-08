@@ -2116,8 +2116,9 @@ describe('isolation', () => {
     expect(naming(/site-parts|realParts/)).toEqual(['site-gate.ts', 'site-parts.ts']);
     expect(naming(/site-gate|openSite/)).toEqual(['site-gate.ts', 'site-preflight.ts', 'site-run.ts']);
     expect(naming(/preflightSite|checkTermsAgain/)).toEqual(['site-preflight.ts', 'site-run.ts']);
-    expect(naming(/site-bundle|createBundleFile/)).toEqual(['site-bundle.ts', 'site-run.ts']);
-    expect(naming(/site-run|runSitePreflight/)).toEqual(['site-run.ts']);
+    expect(naming(/createBundleFile/)).toEqual(['site-bundle.ts', 'site-run.ts']);
+    expect(naming(/site-run|runSitePreflight/)).toEqual(['site-cli.ts', 'site-run.ts']);
+    expect(naming(/site-cli|siteCli/)).toEqual(['site-cli-main.ts', 'site-cli.ts']);
     // The functions that take replaceable parts are for tests only.
     expect(naming(/sendSiteGetVia|SendVia/)).toEqual(['site-send.ts']);
     expect(naming(/newStepOn/)).toEqual(['site-parts.ts']);
@@ -2195,5 +2196,70 @@ describe('isolation', () => {
     expect(send.match(/rejectUnauthorized: \w+/g)).toEqual(['rejectUnauthorized: true']);
     expect(/checkServerIdentity|insecureHTTPParser|setHeader|process\./.test(send)).toBe(false);
     expect(/cookie|\bauthorization\b|x-forwarded|proxy-|payment-/i.test(send)).toBe(false);
+  });
+
+  it('the outside preflight command loads no wallet, key, journal, payment or signing code, directly or through any file it loads', () => {
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const text = (name: string) => readFileSync(join(own, name), 'utf8');
+    // Every runner file the command's entry leads to, types included, and every module from outside the runner.
+    const files = new Set<string>();
+    const outside = new Set<string>();
+    const visit = (name: string) => {
+      if (files.has(name)) return;
+      files.add(name);
+      for (const [, from = ''] of text(name).matchAll(/^import (?:[^;]*? from )?['"]([^'"]+)['"];$/gm)) {
+        if (from.startsWith('./')) visit(from.slice(2).replace(/\.js$/, '.ts'));
+        else outside.add(from);
+      }
+    };
+    visit('site-cli-main.ts');
+    expect([...files].sort()).toEqual([
+      'budget.ts',
+      'run-budget.ts',
+      'site-authorisation.ts',
+      'site-bundle.ts',
+      'site-cli-main.ts',
+      'site-cli.ts',
+      'site-gate.ts',
+      'site-parts.ts',
+      'site-plan.ts',
+      'site-preflight.ts',
+      'site-proof.ts',
+      'site-run.ts',
+      'site-send.ts',
+      'site-signature.ts',
+      'site-target.ts',
+      'terms.ts',
+    ]);
+    // No curve library, and no package that loads one: evm does.
+    expect([...outside].sort()).toEqual([
+      '@dabsproof/brand',
+      '@dabsproof/registry',
+      'node:crypto',
+      'node:dns/promises',
+      'node:fs',
+      'node:https',
+      'node:os',
+      'node:path',
+      'node:tls',
+    ]);
+    // From node:crypto, hashing, random bytes and checking a signature only: nothing that signs or reads a key.
+    const crypto = [...files].flatMap((f) => text(f).match(/^import .* from 'node:crypto';$/gm) ?? []);
+    expect([...new Set(crypto)].sort()).toEqual([
+      "import { createHash } from 'node:crypto';",
+      "import { createPublicKey, verify } from 'node:crypto';",
+      "import { randomBytes } from 'node:crypto';",
+    ]);
+    for (const name of files) {
+      expect(/\bimport\s*\(|\brequire\s*\(|homedir|\.key\b|child_process/.test(text(name)), name).toBe(false);
+    }
+    // Only the entry prints, once, and the command reads no setting.
+    expect([...files].filter((f) => /process\.std(?:out|err)|console/.test(text(f)))).toEqual(['site-cli-main.ts']);
+    expect(
+      text('site-cli-main.ts')
+        .match(/process\.\w+/g)
+        ?.sort(),
+    ).toEqual(['process.argv', 'process.exit', 'process.exitCode', 'process.on', 'process.stderr', 'process.stdout']);
+    expect(text('site-cli.ts').includes('process.')).toBe(false);
   });
 });

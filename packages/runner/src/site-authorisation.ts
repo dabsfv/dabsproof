@@ -11,7 +11,7 @@
 //
 // maxRuns is a reminder, not a limit: a count of runs kept on one computer can be deleted.
 import { brand } from '@dabsproof/brand';
-import { ALLOWED_NETWORKS, BASE_SEPOLIA } from '@dabsproof/evm';
+import { BASE_SEPOLIA } from '@dabsproof/registry';
 
 export const MAX_FILE_BYTES = 16 * 1024;
 export const MAX_DAYS = 7;
@@ -123,8 +123,8 @@ export interface SiteAuthorisation {
   readonly statementStatus: typeof STATEMENT_STATUS;
 }
 
-const TOKEN = ALLOWED_NETWORKS[BASE_SEPOLIA]?.assets.find((a) => a.symbol === 'USDC')?.address ?? '';
-if (TOKEN === '') throw new Error('site-asset-not-found');
+/** Test USDC on Base Sepolia. Written out, so that no curve library is loaded; a test compares it with evm's. */
+export const TOKEN = '0x036CbD53842c5426634e7929541eC2318f3dCF7e';
 
 const REQUIRED = [
   'version',

@@ -31,6 +31,18 @@ import { type SiteSendResult, sendSiteGetVia } from '../src/site-send.js';
 import { formsOf, leaks } from './canary.js';
 import { loopbackOnly, startLocalHttps, throwawayCertificate } from './local-https.js';
 import { HOST, NOW, PROOF_PATH, signedFiles } from './site-files.js';
+import {
+  ADDRESS,
+  BODY,
+  boom,
+  HEADERS,
+  type Json,
+  keyMarkers,
+  MARKERS,
+  OPTION,
+  required,
+  SIGNED,
+} from './site-markers.js';
 
 const fake = vi.hoisted(() => ({ parts: null as unknown, failing: null as null | 'openSync' | 'writeSync' }));
 vi.mock('node:fs', async (original) => {
@@ -49,69 +61,11 @@ vi.mock('../src/site-gate.js', async (original) => {
   return { ...real, openSite };
 });
 
-// ---- the markers ----
-
-const ADDRESS = '8.8.4.231';
-const MARKERS = {
-  id: 'zq-id-marker-01',
-  tester: 'zqTesterMarker',
-  signerName: 'zqNameMarker',
-  signerRole: 'zqRoleMarker',
-  signerOrganisation: 'zqOrganisationMarker',
-  cookie: 'zqCookieMarker',
-  loginHeader: 'zqLoginMarker',
-  redirect: 'zqRedirectMarker',
-  otherHeader: 'zqHeaderMarker',
-  body: 'zqBodyMarker',
-  termsField: 'zqTermsMarker',
-  dnsRecord: 'zqRecordMarker',
-  errorText: 'zqErrorMarker',
-  environment: 'zqEnvironmentMarker',
-  filePath: 'zqPathMarker',
-  address: ADDRESS,
-};
-const SIGNED = {
-  id: MARKERS.id,
-  tester: MARKERS.tester,
-  signerNames: { name: MARKERS.signerName, role: MARKERS.signerRole, organisation: MARKERS.signerOrganisation },
-};
-/** On every reply, good or bad. */
-const HEADERS = {
-  'set-cookie': `s=${MARKERS.cookie}`,
-  'www-authenticate': `Basic realm="${MARKERS.loginHeader}"`,
-  location: `https://other.example.com/${MARKERS.redirect}`,
-  server: MARKERS.otherHeader,
-  'payment-response': MARKERS.otherHeader,
-};
-const boom = () => Promise.reject(new Error(`${MARKERS.errorText} ${ADDRESS}`));
-
-const PAY_TO = `0x${'1'.repeat(40)}`;
-const OPTION = {
-  scheme: 'exact',
-  network: 'eip155:84532',
-  asset: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
-  amount: '10000',
-  payTo: PAY_TO,
-  maxTimeoutSeconds: 60,
-  note: MARKERS.termsField,
-  extra: { name: 'USDC', version: '2', note: MARKERS.termsField },
-};
-type Json = Readonly<Record<string, unknown>>;
-const required = (change: Json = {}, more: Json = {}) =>
-  Buffer.from(
-    JSON.stringify({
-      x402Version: 2,
-      error: MARKERS.termsField,
-      resource: { description: MARKERS.termsField },
-      accepts: [{ ...OPTION, ...change }],
-      ...more,
-    }),
-  ).toString('base64');
 const page = (status: number, terms?: string): SiteSendResult => ({
   ok: true,
   status,
   headers: { ...HEADERS, ...(terms === undefined ? {} : { 'payment-required': terms }) },
-  body: new TextEncoder().encode(`<p>${MARKERS.body}</p>`),
+  body: new TextEncoder().encode(BODY),
 });
 
 // ---- one run ----
@@ -209,12 +163,8 @@ async function run(change: Partial<World> = {}, files?: { file: Uint8Array; sign
   const result = await runSitePreflight(signed.file, signed.signature, world.path);
   const written = existsSync(world.path) && lstatSync(world.path).isFile() ? readFileSync(world.path, 'utf8') : null;
 
-  const signatureText = new TextDecoder().decode(signed.signature).trim();
-  const publicKey = /"publicKey": "([^"]+)"/.exec(new TextDecoder().decode(signed.file))?.[1] ?? 'no-key-in-file';
   const out = [JSON.stringify(result), written ?? '', ...printed].join('\n');
-  expect(leaks(out, { ...MARKERS, signature: signatureText.slice(0, 40), publicKey: publicKey.slice(0, 40) })).toEqual(
-    [],
-  );
+  expect(leaks(out, { ...MARKERS, ...keyMarkers(signed) })).toEqual([]);
   expect(printed).toEqual([]);
   return { result, written, calls, files: signed };
 }
