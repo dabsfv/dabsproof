@@ -83,6 +83,15 @@ The first route that does not match stops the run, before any payment. That incl
 
 The terms are remembered for that run only. If a route later asks for anything different, even a lower price, the run stops.
 
+## The evidence bundle
+
+Each run writes one new JSON file, at a full path you give. Its folder must already exist, be your own, have mode 700 and be outside every git repo. The file has mode 600, and nothing is ever replaced.
+
+- **It holds:** the SHA-256 and times of the authorisation file, the host, the proof method and result, each route's path, status, body length and body SHA-256, the payment terms if they matched, the number of requests, and the outcome.
+- **It never holds:** any text from the site, the names or ID in the authorisation file, an IP address, a header, a cookie, a reply body, a key, a signature or a transaction hash.
+
+A run that is refused before anything is looked up leaves no file. A run that stops later still writes its bundle. If the program is killed, an empty file is left behind.
+
 ## What fits in one run
 
 A run is refused if it would need more than 20 requests to one route, or more requests or spending than this file allows. The paid checks are not built yet. This is the plan for them.

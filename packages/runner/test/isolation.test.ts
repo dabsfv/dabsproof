@@ -2097,7 +2097,7 @@ describe('isolation', () => {
     expect(outside.filter((f) => readFileSync(join(root, f), 'utf8').includes('live-cli-main'))).toEqual([]);
   });
 
-  it('outside sites: only the listed files can open a connection, only the gate uses the outside sender and the real parts, and only the preflight uses the gate', () => {
+  it('outside sites: only the listed files can open a connection, only the gate uses the outside sender and the real parts, and only the preflight and the unpaid run use the gate', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
@@ -2114,8 +2114,10 @@ describe('isolation', () => {
     expect(naming(/\bfetch\s*\(/)).toEqual(['send.ts']);
     expect(naming(/site-send|sendSiteGet/)).toEqual(['site-gate.ts', 'site-send.ts']);
     expect(naming(/site-parts|realParts/)).toEqual(['site-gate.ts', 'site-parts.ts']);
-    expect(naming(/site-gate|openSite/)).toEqual(['site-gate.ts', 'site-preflight.ts']);
-    expect(naming(/site-preflight|preflightSite|checkTermsAgain/)).toEqual(['site-preflight.ts']);
+    expect(naming(/site-gate|openSite/)).toEqual(['site-gate.ts', 'site-preflight.ts', 'site-run.ts']);
+    expect(naming(/preflightSite|checkTermsAgain/)).toEqual(['site-preflight.ts', 'site-run.ts']);
+    expect(naming(/site-bundle|createBundleFile/)).toEqual(['site-bundle.ts', 'site-run.ts']);
+    expect(naming(/site-run|runSitePreflight/)).toEqual(['site-run.ts']);
     // The functions that take replaceable parts are for tests only.
     expect(naming(/sendSiteGetVia|SendVia/)).toEqual(['site-send.ts']);
     expect(naming(/newStepOn/)).toEqual(['site-parts.ts']);
@@ -2141,7 +2143,49 @@ describe('isolation', () => {
       './terms.js',
       'node:crypto',
     ]);
-    for (const name of ['site-send.ts', 'site-parts.ts', 'site-gate.ts', 'site-preflight.ts']) {
+    expect(importsOf('site-run.ts')).toEqual([
+      './site-authorisation.js',
+      './site-bundle.js',
+      './site-gate.js',
+      './site-plan.js',
+      './site-preflight.js',
+      './site-signature.js',
+      'node:crypto',
+    ]);
+    // The bundle takes one type from the preflight, and can make one new file: it cannot read, delete, rename
+    // or replace anything.
+    expect(importsOf('site-bundle.ts')).toEqual([
+      './site-authorisation.js',
+      './site-preflight.js',
+      '@dabsproof/registry',
+      'node:crypto',
+      'node:fs',
+      'node:path',
+    ]);
+    const bundle = text('site-bundle.ts');
+    expect(bundle.includes("import type { RouteFacts } from './site-preflight.js';")).toBe(true);
+    expect(bundle.match(/^import \{[^;]*\} from 'node:fs';$/m)?.[0].match(/\w+(?=,\n)/g)).toEqual([
+      'closeSync',
+      'constants',
+      'fchmodSync',
+      'fsyncSync',
+      'ftruncateSync',
+      'lstatSync',
+      'openSync',
+      'realpathSync',
+      'writeSync',
+    ]);
+    expect(bundle.match(/openSync\([^)]*\)/g)).toEqual([
+      'openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600)',
+    ]);
+    for (const name of [
+      'site-send.ts',
+      'site-parts.ts',
+      'site-gate.ts',
+      'site-preflight.ts',
+      'site-bundle.ts',
+      'site-run.ts',
+    ]) {
       expect(/\bimport\s*\(|\brequire\s*\(|console|process\.std/.test(text(name)), name).toBe(false);
     }
     // From the process, the settings and the startup flags only. The DNS servers are never changed.

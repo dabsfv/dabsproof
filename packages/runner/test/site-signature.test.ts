@@ -239,11 +239,11 @@ describe('refusals, the source and the page', () => {
     expect(page).toContain('## The signature file');
     expect(page).toContain('88 characters');
   });
-  it('only the gate uses it', () => {
+  it('only the gate and the unpaid run use it', () => {
     const dir = new URL('../src/', import.meta.url);
     const files = readdirSync(dir).filter((f) => f.endsWith('.ts') && f !== 'site-signature.ts');
     expect(files.length > 0).toBe(true);
     const using = files.filter((f) => /site-signature|SiteSignature/.test(readFileSync(new URL(f, dir), 'utf8')));
-    expect(using).toEqual(['site-gate.ts']);
+    expect(using).toEqual(['site-gate.ts', 'site-run.ts']);
   });
 });

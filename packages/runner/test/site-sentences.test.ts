@@ -27,6 +27,7 @@ const saysPassed = (text: string) => /\bpass(?:ed|es)?\b/i.test(text);
 describe('every outside sentence', () => {
   it('is found, list by list', async () => {
     expect([...(await outsideSentences()).keys()].sort()).toEqual([
+      'BUNDLE_SENTENCES',
       'GATE_SENTENCES',
       'PLAN_SENTENCES',
       'PREFLIGHT_SENTENCES',

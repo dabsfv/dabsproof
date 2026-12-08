@@ -51,6 +51,8 @@ export interface GateRefusal {
   readonly step: Step;
   readonly code: string;
   readonly sentence: string;
+  /** From openSite only: the requests already sent for the proof, if any. */
+  readonly requests?: number;
 }
 const refuse = (step: Step, { code, sentence }: { code: string; sentence: string }): GateRefusal =>
   Object.freeze({ ok: false, step, code, sentence });
@@ -180,7 +182,7 @@ async function open(file: Uint8Array | null, signature: Uint8Array | null, parts
   });
   const run: Run = { file, authorisation, address, budget, parts, stopped: false };
   const problem = await proofProblem(run);
-  if (problem !== null) return problem;
+  if (problem !== null) return Object.freeze({ ...problem, requests: budget.sent() });
 
   const target = Object.freeze({}) as SiteTarget;
   runs.set(target, run);
@@ -217,6 +219,9 @@ export async function recheckSite(target: SiteTarget): Promise<{ readonly ok: tr
   // Another request may have stopped the run while the proof was being fetched.
   return run.stopped ? no('site-stopped') : Object.freeze({ ok: true });
 }
+
+/** Read-only: the requests counted so far, to one path or in all. */
+export const requestsSent = (target: SiteTarget, path?: string): number => runs.get(target)?.budget.sent(path) ?? 0;
 
 /** Stops the run for good, for a reason the caller gives itself. */
 export function stopSite(target: SiteTarget): void {

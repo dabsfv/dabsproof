@@ -750,7 +750,7 @@ describe('the source and the page', () => {
     expect(source).toContain('maxRuns is a reminder, not a limit');
     expect(page).toMatch(/`maxRuns` +\|.*This is a reminder, not a limit/);
   });
-  it('only the gate, the plan, the preflight, the proof, the signature check and the target rules use it', () => {
+  it('only the other outside-site files use it', () => {
     const dir = new URL('../src/', import.meta.url);
     const files = readdirSync(dir).filter((f) => f.endsWith('.ts') && f !== 'site-authorisation.ts');
     expect(files.length > 0).toBe(true);
@@ -758,10 +758,12 @@ describe('the source and the page', () => {
       /site-authorisation|SiteAuthorisation/.test(readFileSync(new URL(f, dir), 'utf8')),
     );
     expect(using).toEqual([
+      'site-bundle.ts',
       'site-gate.ts',
       'site-plan.ts',
       'site-preflight.ts',
       'site-proof.ts',
+      'site-run.ts',
       'site-signature.ts',
       'site-target.ts',
     ]);

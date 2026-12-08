@@ -7,7 +7,7 @@
 // The terms are remembered in memory, for this run only, so that a later step can see a change before it
 // pays. Only the public fields that this tool reads are kept. Anything else the site sends is dropped, as it
 // could hold something private. No text from the site is in any result: terms are given back only once they
-// are known to match the authorisation. This file has no wallet, signing, file, clock or environment.
+// are known to match the authorisation. This file has no wallet, signing, file or environment.
 import { createHash } from 'node:crypto';
 import type { SiteAuthorisation } from './site-authorisation.js';
 import { type GateRefusal, getFromSite, type SiteTarget, stopForChangedTerms, stopSite } from './site-gate.js';
@@ -77,6 +77,8 @@ function readOffer(header: string | undefined, route: Route, authorisation: Site
 /** One route's facts. Null where they are not known. */
 export interface RouteFacts {
   readonly path: string;
+  /** When the reply came, or the refusal. */
+  readonly at: string;
   /** as-authorised, or the code that stopped the run here. */
   readonly code: string;
   readonly status: number | null;
@@ -130,9 +132,10 @@ export async function preflightSite(site: OpenedSite, choice: PlanChoice): Promi
   for (const route of authorisation.routes) {
     const { path } = route;
     const reply = await getFromSite(target, route.url);
+    const at = new Date().toISOString();
     if (!reply.ok) {
       const unknown = { status: null, bodySha256: null, bodyLength: null, terms: null };
-      routes.push(Object.freeze({ path, code: reply.code, ...unknown }));
+      routes.push(Object.freeze({ path, at, code: reply.code, ...unknown }));
       return refuse(reply);
     }
     const { status, headers, body } = reply;
@@ -144,6 +147,7 @@ export async function preflightSite(site: OpenedSite, choice: PlanChoice): Promi
           : 'preflight-not-402';
     const facts = {
       path,
+      at,
       status,
       bodySha256: createHash('sha256').update(body).digest('hex'),
       bodyLength: body.byteLength,

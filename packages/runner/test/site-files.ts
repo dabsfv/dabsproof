@@ -16,7 +16,11 @@ export const EXPIRES = seconds('2026-12-11T09:00:00Z');
 /** Added to a made-up file, so that it allows bursts. */
 export const BURST = { burstAllowed: true, facilitatorPermission: true };
 
-export function signedFiles(method: 'file' | 'dns', change: Readonly<Record<string, unknown>> = {}) {
+export function signedFiles(
+  method: 'file' | 'dns',
+  change: Readonly<Record<string, unknown>> = {},
+  signerNames: Readonly<Record<string, string>> = {},
+) {
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
   const key = Buffer.from(publicKey.export({ format: 'jwk' }).x ?? '', 'base64url');
   const value = {
@@ -35,6 +39,7 @@ export function signedFiles(method: 'file' | 'dns', change: Readonly<Record<stri
       name: 'A made-up person',
       role: 'Owner',
       organisation: 'A made-up shop',
+      ...signerNames,
       publicKey: key.toString('base64'),
     },
     statementVersion: 1,

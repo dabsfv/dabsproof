@@ -91,6 +91,7 @@ describe('a good preflight', () => {
     expect(r.routes[0]).toEqual({
       path: '/api/paid',
       code: 'as-authorised',
+      at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/),
       status: 402,
       bodySha256: createHash('sha256').update('pay').digest('hex'),
       bodyLength: 3,
