@@ -29,3 +29,6 @@ runs/
 *.keystore
 *keystore*.json
 *.anvil-state.json
+# authorisation files for outside sites, and their signatures
+*.authorisation.json
+*.authorisation.sig

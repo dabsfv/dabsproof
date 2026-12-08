@@ -11,7 +11,7 @@ This page is for the owner of this repository. The tool cannot test an outside s
 - A value over a maximum is refused, never reduced.
 - There is no field for a password, token, cookie or header. Login-protected sites are not supported.
 
-Keep a filled-in file outside the repo. It holds a person's name and role.
+Keep a filled-in file outside the repo. It holds a person's name and role. Name filled-in files `*.authorisation.json` and `*.authorisation.sig`, which git ignores, and keep them outside the repo anyway.
 
 Do not re-save a filled-in file in an editor that reformats it. The signature is over the exact bytes, so even one changed space breaks it.
 
@@ -53,6 +53,28 @@ A separate file with one line: the Ed25519 signature as standard base64 (88 char
 - It covers the exact bytes of the authorisation file.
 - It is checked with `signer.publicKey` from that same file, and no other key.
 - It shows that the holder of that key signed the file. It does not show who they are. The ownership proof, a later step, ties the key to the site.
+
+## Making a key and signing
+
+Run these in your own Terminal, from the repo root. Replace KEY_FOLDER and FOLDER with full paths outside every git repo. The key is for authorisation files only, never a wallet key.
+
+Once, build the runner, make the folder and make the key:
+
+```sh
+(cd packages/runner && ../../node_modules/.bin/tsup)
+mkdir -p -m 700 KEY_FOLDER
+node packages/runner/scripts/site-sign.mjs make-key KEY_FOLDER/owner.key
+```
+
+It prints the public key, which goes in `signer.publicKey`. Then add the key file's full path to your `secret-sources.txt`.
+
+For each authorisation file:
+
+```sh
+node packages/runner/scripts/site-sign.mjs sign KEY_FOLDER/owner.key FOLDER/staging.authorisation.json FOLDER/staging.authorisation.sig
+```
+
+The file's `starts` time must be now or just before. A file that has not started yet cannot be signed.
 
 ## The staging statement, version 1 (DRAFT)
 
