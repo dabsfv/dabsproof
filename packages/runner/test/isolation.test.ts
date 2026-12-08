@@ -1422,7 +1422,27 @@ describe('isolation', () => {
         .filter((f) => /payment-signature/i.test(text(f)))
         .map((f) => basename(f))
         .sort(),
-    ).toEqual(['fake-payment-get.ts', 'pay.ts', 'payment-header.ts', 'probe.ts']);
+    ).toEqual(['fake-payment-get.ts', 'pay.ts', 'payment-header.ts', 'probe.ts', 'site-payment.ts']);
+  });
+
+  it('a sealed outside payment: only the outside payment step may seal or drop one, and only the outside sender may open one', () => {
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const text = (f: string) => readFileSync(join(own, f), 'utf8');
+    const others = readdirSync(own, { recursive: true })
+      .map(String)
+      .filter((f) => f.endsWith('.ts') && f !== 'site-payment.ts');
+    expect(others.length > 0).toBe(true);
+    /** Every other source file that names this, apart from the ones allowed to. */
+    const notAllowed = (pattern: RegExp, allowed: readonly string[]) =>
+      others.filter((f) => pattern.test(text(f)) && !allowed.includes(f));
+    expect(notAllowed(/sealPayment|dropPayment/, ['site-pay.ts'])).toEqual([]);
+    expect(notAllowed(/openPayment/, ['site-send.ts'])).toEqual([]);
+    // The gate may name the type only. No file may take the whole module, or pass it on, under another name.
+    expect(notAllowed(/site-payment/, ['site-gate.ts', 'site-pay.ts', 'site-send.ts'])).toEqual([]);
+    const gateImports = text('site-gate.ts').match(/^import .*site-payment.*$/gm) ?? [];
+    expect(gateImports.filter((line) => line !== "import type { SitePayment } from './site-payment.js';")).toEqual([]);
+    expect(notAllowed(/\*\s*(?:as \w+\s*)?from\s*['"]\.\/site-payment|export [^;]*site-payment/, [])).toEqual([]);
+    expect(notAllowed(/(?:import|require)\s*\(\s*['"`][^'"`]*site-payment/, [])).toEqual([]);
   });
 
   it('fake-payment-get.ts: its imports, an unsigned fake only, one reply header read, no output, and only the facilitator check run module names it', () => {
