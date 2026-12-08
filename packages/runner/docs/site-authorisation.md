@@ -2,7 +2,7 @@
 
 **DRAFT.** The staging statement below is not approved for anyone but the owner's own staging site, until a solicitor's wording replaces it.
 
-This page is for the owner of this repository. The tool cannot test an outside site yet. So far it can only read and check this file and its signature. Nothing is sent, and no ownership proof is checked.
+This page is for the owner of this repository. The tool cannot test an outside site yet. The checks of this file, its signature, the site's address and the ownership proof are written, but nothing joins them up, so nothing is sent.
 
 ## The layout
 
@@ -52,7 +52,26 @@ A separate file with one line: the Ed25519 signature as standard base64 (88 char
 
 - It covers the exact bytes of the authorisation file.
 - It is checked with `signer.publicKey` from that same file, and no other key.
-- It shows that the holder of that key signed the file. It does not show who they are. The ownership proof, a later step, ties the key to the site.
+- It shows that the holder of that key signed the file. It does not show who they are. The ownership proof ties the key to the site.
+
+## The ownership proof
+
+One line that the site publishes, to show that whoever controls it agreed to this exact file:
+
+```text
+site-authorisation-v1 file-sha256=HASH_1 key-sha256=HASH_2
+```
+
+HASH_1 is the SHA-256 of the authorisation file's exact bytes. HASH_2 is the SHA-256 of the signer's 32-byte public key. A proof for one file never works for another.
+
+- **File:** at `/.well-known/` on the host, under the name in `brand.config.json`. At most 256 bytes. No redirect, login or compression.
+- **DNS:** a TXT record on the exact host, at the label in `brand.config.json`. No alias, no parent domain, and only one such record.
+
+The file method is preferred. DNS is weaker: its answers can be forged on the way, and can stay cached for hours after a record is removed.
+
+A host that serves a normal page for every path will be refused as too long or wrong form.
+
+The proof is checked before the first request, and again before each payment. If it goes away during a run, the run stops.
 
 ## Making a key and signing
 
