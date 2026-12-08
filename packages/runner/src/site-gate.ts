@@ -218,6 +218,12 @@ export async function recheckSite(target: SiteTarget): Promise<{ readonly ok: tr
   return run.stopped ? no('site-stopped') : Object.freeze({ ok: true });
 }
 
+/** Stops the run for good, for a reason the caller gives itself. */
+export function stopSite(target: SiteTarget): void {
+  const run = runs.get(target);
+  if (run !== undefined) run.stopped = true;
+}
+
 /** Stops the run because a route now asks for other payment terms. */
 export function stopForChangedTerms(target: SiteTarget): GateRefusal {
   const run = openRun(target);

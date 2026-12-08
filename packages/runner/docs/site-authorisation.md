@@ -75,6 +75,38 @@ The proof is checked before the first request, and again before each payment. If
 
 With the file method, the first GET to the proof URL happens before ownership is proven: one request, to one fixed path, with fixed headers. A hosted version should check a DNS proof first, so that nothing is sent to a site before its owner has agreed.
 
+## The preflight
+
+One unpaid GET to each listed route, one at a time. Each must answer 402, and every payment option it offers must match this file: Base Sepolia, test USDC, the route's own `payTo`, and a price within `limits.perSignature`.
+
+The first route that does not match stops the run, before any payment. That includes a route that answers 200, because it may be a login page. This is not a finding about the site.
+
+The terms are remembered for that run only. If a route later asks for anything different, even a lower price, the run stops.
+
+## What fits in one run
+
+A run is refused if it would need more than 20 requests to one route, or more requests or spending than this file allows. The paid checks are not built yet. This is the plan for them.
+
+The table is for two listed routes, a file proof and a price of 0.01 test USDC. The requests include the preflight.
+
+| Checks                                    | First route | Second route | Proof file | Requests in all | Test USDC | Fits? |
+| ----------------------------------------- | ----------- | ------------ | ---------- | --------------- | --------- | ----- |
+| Preflight only                            | 1           | 1            | 1          | 3               | 0         | Yes   |
+| X402-04                                   | 4           | 1            | 2          | 7               | 0.01      | Yes   |
+| X402-01                                   | 6           | 1            | 3          | 10              | 0.02      | Yes   |
+| X402-01 with a burst                      | 17          | 1            | 4          | 22              | 0.03      | Yes   |
+| X402-03                                   | 6           | 4            | 5          | 15              | 0.04      | Yes   |
+| X402-01 and X402-04                       | 9           | 1            | 4          | 14              | 0.03      | Yes   |
+| X402-01 with a burst, and X402-04         | 20          | 1            | 5          | 26              | 0.04      | Yes   |
+| X402-01 and X402-03                       | 11          | 4            | 7          | 22              | 0.06      | Yes   |
+| X402-03 and X402-04                       | 9           | 4            | 6          | 19              | 0.05      | Yes   |
+| X402-01, X402-03 and X402-04              | 14          | 4            | 8          | 26              | 0.07      | Yes   |
+| X402-01 with a burst, and X402-03         | 22          | 4            | 8          | 34              | 0.07      | No    |
+| X402-01 with a burst, X402-03 and X402-04 | 25          | 4            | 9          | 38              | 0.08      | No    |
+
+- X402-01 ends with one ordinary payment, to see that the site still takes them. X402-03 ends with one on its second route. Without these, an outage could look like a refusal.
+- Each extra listed route adds one request. A DNS proof needs no requests to the site.
+
 ## Making a key and signing
 
 Run these in your own Terminal, from the repo root. Replace KEY_FOLDER and FOLDER with full paths outside every git repo. The key is for authorisation files only, never a wallet key.

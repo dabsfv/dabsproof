@@ -2097,7 +2097,7 @@ describe('isolation', () => {
     expect(outside.filter((f) => readFileSync(join(root, f), 'utf8').includes('live-cli-main'))).toEqual([]);
   });
 
-  it('outside sites: only the listed files can open a connection, only the gate uses the outside sender and the real parts, and nothing uses the gate yet', () => {
+  it('outside sites: only the listed files can open a connection, only the gate uses the outside sender and the real parts, and only the preflight uses the gate', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
@@ -2114,7 +2114,8 @@ describe('isolation', () => {
     expect(naming(/\bfetch\s*\(/)).toEqual(['send.ts']);
     expect(naming(/site-send|sendSiteGet/)).toEqual(['site-gate.ts', 'site-send.ts']);
     expect(naming(/site-parts|realParts/)).toEqual(['site-gate.ts', 'site-parts.ts']);
-    expect(naming(/site-gate|openSite/)).toEqual(['site-gate.ts']);
+    expect(naming(/site-gate|openSite/)).toEqual(['site-gate.ts', 'site-preflight.ts']);
+    expect(naming(/site-preflight|preflightSite|checkTermsAgain/)).toEqual(['site-preflight.ts']);
     // The functions that take replaceable parts are for tests only.
     expect(naming(/sendSiteGetVia|SendVia/)).toEqual(['site-send.ts']);
     expect(naming(/newStepOn/)).toEqual(['site-parts.ts']);
@@ -2133,7 +2134,14 @@ describe('isolation', () => {
       './site-target.js',
       '@dabsproof/brand',
     ]);
-    for (const name of ['site-send.ts', 'site-parts.ts', 'site-gate.ts']) {
+    expect(importsOf('site-preflight.ts')).toEqual([
+      './site-authorisation.js',
+      './site-gate.js',
+      './site-plan.js',
+      './terms.js',
+      'node:crypto',
+    ]);
+    for (const name of ['site-send.ts', 'site-parts.ts', 'site-gate.ts', 'site-preflight.ts']) {
       expect(/\bimport\s*\(|\brequire\s*\(|console|process\.std/.test(text(name)), name).toBe(false);
     }
     // From the process, the settings and the startup flags only. The DNS servers are never changed.
