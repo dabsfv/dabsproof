@@ -1,5 +1,5 @@
 // One request counter for a whole run against an outside site: at most 20 requests per route, and at most
-// 10 in flight at once, shared by every check, burst, preflight and proof request in the run. It is not
+// 10 in flight at once over all routes, shared by every check, burst, preflight and proof request. It is not
 // used by the loopback live script, whose checks each have a RequestBudget of their own, and nothing in the
 // runner uses it yet. It sends nothing itself: no network, file, clock or environment.
 //
@@ -32,6 +32,8 @@ const ROUTE = /^\/[^?#\s\\]*$/;
 export class RunBudget {
   readonly #routes: ReadonlySet<string>;
   readonly #counter = new RequestBudget(HARD_LIMITS);
+  /** Requests in flight now, over all routes. The counter above has a limit for each route only. */
+  #inFlight = 0;
 
   /** The run's whole list of routes, fixed here, so that a new spelling of a route cannot start a new count. */
   constructor(routes: readonly string[]) {
@@ -48,14 +50,17 @@ export class RunBudget {
     request: (permit: SendPermit) => Promise<T>,
   ): Promise<{ ok: true; value: T } | { ok: false; code: RunBudgetCode }> {
     if (!this.#routes.has(route)) return { ok: false, code: 'route-not-listed' };
+    if (this.#inFlight >= HARD_LIMITS.burst) return { ok: false, code: 'burst-limit' };
     const slot = this.#counter.begin(route);
     if (!slot.ok) return slot;
+    this.#inFlight += 1;
     const permit: SendPermit = Object.freeze({ kind: 'send-permit' });
     usable.set(permit, route);
     try {
       return { ok: true, value: await request(permit) };
     } finally {
       usable.delete(permit);
+      this.#inFlight -= 1;
       slot.release();
     }
   }

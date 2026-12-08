@@ -87,6 +87,33 @@ describe('a refusal sends nothing and takes no slot', () => {
     expect(await oneByOne(PAID, 11)).toEqual([...times(10, 'sent'), 'route-request-limit']);
   });
 
+  it('the 10 in flight are for the whole run: a second route gets no 10 of its own', async () => {
+    const { budget, log, go } = setUp();
+    const results = await Promise.all([go(PAID, 6), go(BETA, 6), go(PROOF)]);
+    expect(results).toEqual([times(6, 'sent'), [...times(4, 'sent'), ...times(2, 'burst-limit')], ['burst-limit']]);
+    expect([log.length, budget.sent(PAID), budget.sent(BETA), budget.sent(PROOF)]).toEqual([10, 6, 4, 0]);
+  });
+
+  it('one place is freed as each request ends, whether it worked or failed', async () => {
+    const { budget, go } = setUp();
+    const ends: { done: () => void; fail: (e: Error) => void }[] = [];
+    const held = Array.from({ length: 10 }, (_, i) =>
+      budget
+        .send(i < 5 ? PAID : BETA, () => new Promise<void>((done, fail) => ends.push({ done, fail })))
+        .catch(() => 'failed'),
+    );
+    expect(await go(PROOF)).toEqual(['burst-limit']);
+    ends[0]?.done();
+    await held[0];
+    expect(await go(PROOF, 2)).toEqual(['sent', 'burst-limit']);
+    ends[9]?.fail(new Error('made-up failure'));
+    expect(await held[9]).toBe('failed');
+    expect(await go(PROOF, 3)).toEqual(['sent', 'sent', 'burst-limit']);
+    for (const end of ends) end.done();
+    await Promise.all(held);
+    expect(await go(PROOF, 11)).toEqual([...times(10, 'sent'), 'burst-limit']);
+  });
+
   it('a refused request never calls the request function', async () => {
     const { budget, oneByOne } = setUp();
     await oneByOne(PAID, 20);
