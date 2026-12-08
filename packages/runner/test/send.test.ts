@@ -2,7 +2,7 @@
 // closed after each test. Nothing is sent anywhere else.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildJsonRequest,
   buildRequest,
@@ -154,6 +154,74 @@ describe('sending', () => {
     expect(checkRequiredNetworks(fixture('eip155:8453'))).toEqual({ ok: false, code: 'not-base-sepolia' });
     expect(checkRequiredNetworks(fixture('eip155:84532'))).toEqual({ ok: true });
     expect(checkRequiredNetworks('not base64 json')).toEqual({ ok: false, code: 'payment-required-undecodable' });
+  });
+});
+
+describe('sendLocal checks its target again', () => {
+  /** fetch is replaced, so nothing can leave even if the check were missing; returns the URLs it was given. */
+  function fakeFetch(): string[] {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      urls.push(url);
+      return new Response('{}', { status: 402 });
+    });
+    return urls;
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const refusal = { ok: false, code: 'target-not-loopback' };
+
+  it.each([
+    'http://10.0.0.1:1234',
+    'http://example.test:1234',
+    'http://localhost:1234',
+    'http://127.1:1234',
+    'http://127.0.0.1.example.test:1234',
+    'http://127.0.0.1:1234@example.test',
+    'http://127.0.0.1:1234/path',
+    'http://127.0.0.1',
+    'https://127.0.0.1:1234',
+    '',
+  ])('refuses a forged target with origin "%s": nothing is sent and no slot is taken', async (origin) => {
+    const urls = fakeFetch();
+    const b = budget();
+    // The host and port fields look right; only the origin decides.
+    const forged = { origin, host: '127.0.0.1', port: 1234 } as LocalTarget;
+    expect(await sendLocal(forged, b, '/a', '/a')).toEqual(refusal);
+    expect([urls, b.sent()]).toEqual([[], 0]);
+  });
+
+  it('refuses a missing target, or one whose origin is not text', async () => {
+    const urls = fakeFetch();
+    for (const bad of [undefined, null, {}, { origin: 4319 }, { origin: ['http://127.0.0.1:4319'] }]) {
+      expect(await sendLocal(bad as unknown as LocalTarget, budget(), '/a', '/a')).toEqual(refusal);
+    }
+    expect(urls).toEqual([]);
+  });
+
+  it('reads the origin once, so a target that changes after the check cannot redirect the request', async () => {
+    const urls = fakeFetch();
+    let reads = 0;
+    const changing = {
+      get origin() {
+        reads += 1;
+        return reads === 1 ? 'http://127.0.0.1:4319' : 'http://example.test:4319';
+      },
+      host: '127.0.0.1',
+      port: 4319,
+    } as LocalTarget;
+    expect((await sendLocal(changing, budget(), '/a', '/a')).ok).toBe(true);
+    expect([urls, reads]).toEqual([['http://127.0.0.1:4319/a'], 1]);
+  });
+
+  it('still sends to both loopback literals', async () => {
+    const urls = fakeFetch();
+    for (const origin of ['http://127.0.0.1:4319', 'http://[::1]:4319']) {
+      const t = checkTarget(origin, { local: true });
+      expect(t.ok && (await sendLocal(t.target, budget(), '/a', '/a')).ok).toBe(true);
+    }
+    expect(urls).toEqual(['http://127.0.0.1:4319/a', 'http://[::1]:4319/a']);
   });
 });
 

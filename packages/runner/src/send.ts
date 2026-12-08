@@ -83,7 +83,11 @@ async function readCapped(res: Response): Promise<Uint8Array | 'too-large' | 'fa
   return out;
 }
 
-/** Sends one GET within the budget. Redirects are never followed. */
+/**
+ * Sends one GET within the budget. Redirects are never followed. The target is checked again here, before
+ * a slot is taken or anything is sent, and the request is built from the checked copy, not the caller's
+ * object, so its origin cannot change after the check.
+ */
 export async function sendLocal(
   target: LocalTarget,
   budget: RequestBudget,
@@ -93,7 +97,9 @@ export async function sendLocal(
 ): Promise<
   { ok: true; status: number; headers: Record<string, string>; body: Uint8Array } | { ok: false; code: SendCode }
 > {
-  const built = buildRequest(target, path, headers);
+  const checked = checkTarget(target?.origin, { local: true });
+  if (!checked.ok) return { ok: false, code: 'target-not-loopback' };
+  const built = buildRequest(checked.target, path, headers);
   if (!built.ok) return built;
   const slot = budget.begin(route);
   if (!slot.ok) return slot;
