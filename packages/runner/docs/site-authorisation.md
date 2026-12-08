@@ -2,7 +2,7 @@
 
 **DRAFT.** The staging statement below is not approved for anyone but the owner's own staging site, until a solicitor's wording replaces it.
 
-This page is for the owner of this repository. The tool cannot test an outside site yet. So far it can only read and check this file. Nothing is sent, and no signature or ownership proof is checked.
+This page is for the owner of this repository. The tool cannot test an outside site yet. So far it can only read and check this file and its signature. Nothing is sent, and no ownership proof is checked.
 
 ## The layout
 
@@ -45,6 +45,14 @@ Do not re-save a filled-in file in an editor that reformats it. The signature is
 Two routes that differ only in letter case, or in a slash at the end, count as the same route and are refused.
 
 A seller who lowers `perRun` must also lower `perSignature`, or lower neither. On its own, a `perRun` below 10,000 is refused, because `perSignature` is still 10,000.
+
+## The signature file
+
+A separate file with one line: the Ed25519 signature as standard base64 (88 characters), then a newline. Nothing else.
+
+- It covers the exact bytes of the authorisation file.
+- It is checked with `signer.publicKey` from that same file, and no other key.
+- It shows that the holder of that key signed the file. It does not show who they are. The ownership proof, a later step, ties the key to the site.
 
 ## The staging statement, version 1 (DRAFT)
 
