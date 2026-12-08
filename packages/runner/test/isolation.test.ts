@@ -2397,8 +2397,17 @@ describe('isolation', () => {
         source,
       ),
     ).toBe(false);
-    // From using the reservation to sending, the only wait is the send itself.
+    // From using the reservation, the first wait is for the first copies, which all start together, and the only
+    // other one is for the later copy. The proof is checked once, before both, and one price and one signature
+    // cover every copy.
     const run = source.slice(source.indexOf('const used = useReservation('), source.indexOf('function cheapestOf('));
-    expect(run.match(/await [^(]*\(/g)).toEqual(['await sendPayment(']);
+    expect(run.match(/await [^(]*\(/g)).toEqual(['await Promise.all(', 'await sendPayment(']);
+    expect(run).toContain(
+      'await Promise.all(Array.from({ length: first }, () => sendPayment(target, sends.url, payment)));',
+    );
+    for (const once of ['recheckSite(', 'reserveSpend(', 'useReservation(', 'signPlan(', 'sealPayment(']) {
+      expect(source.split(once).length - 1, once).toBe(1);
+    }
+    expect(run.includes('recheckSite')).toBe(false);
   });
 });

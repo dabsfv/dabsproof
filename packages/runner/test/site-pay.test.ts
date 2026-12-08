@@ -16,7 +16,7 @@ import { RequestBudget } from '../src/budget.js';
 import { type JournalHandle, openJournal } from '../src/journal.js';
 import { payOnce } from '../src/pay.js';
 import { getFromSite, openSiteWith, requestsSent, type SiteTarget, stopSite } from '../src/site-gate.js';
-import { PAY_TEXT, paySite, type SitePayInput, type SitePayResult } from '../src/site-pay.js';
+import { PAY_TEXT, paySite, type SitePayInput, type SitePayResult, type SiteSends } from '../src/site-pay.js';
 import { reservedSpend } from '../src/site-policy.js';
 import { preflightSite } from '../src/site-preflight.js';
 import { sendSiteGetVia } from '../src/site-send.js';
@@ -110,6 +110,8 @@ async function setUp(
     /** Called before each journal line is written, with its event. False means the disk has failed for good. */
     onLine: (_event: unknown): boolean => true,
     paid: (_header: string): PaidReply => ({ status: 200, headers: receipt(), body: 'content' }),
+    /** The reply to the nth payment waits for this. */
+    holdPaid: async (_n: number): Promise<void> => {},
   };
   /** Every payment header received, kept in this test's memory only. */
   const headers: string[] = [];
@@ -121,7 +123,8 @@ async function setUp(
     } else if (typeof header === 'string') {
       headers.push(header);
       const reply = state.paid(header);
-      res.writeHead(reply.status, { ...reply.headers }).end(reply.body ?? '');
+      const send = () => void res.writeHead(reply.status, { ...reply.headers }).end(reply.body ?? '');
+      void state.holdPaid(headers.length).then(send);
     } else {
       state.onUnpaid();
       const terms = { 'PAYMENT-REQUIRED': b64({ x402Version: 2, accepts: state.accepts }) };
@@ -658,6 +661,15 @@ describe('no signature, nonce or header anywhere', () => {
       expect(leaks(marker, { [name]: marker })).not.toEqual([]);
   });
 
+  it('when the site echoes it back to every copy of a burst, and to the later one', async () => {
+    const s = await setUp(BURST);
+    s.input = { ...s.input, sends: { url: PAID, first: 4, later: 1 } };
+    s.state.paid = (header) => ({ status: 200, headers: { ...receipt(), 'X-Echo': header }, body: header });
+    const { r, out, text } = await seen(s);
+    expect([r.ok && r.copies.length, s.headers.length, out]).toEqual([5, 5, []]);
+    expect(leaks(text, markersOf(s.headers[0] ?? ''))).toEqual([]);
+  });
+
   it('when a line fails after signing, and in the line that closes the attempt', async () => {
     // The signature never leaves here, so it is looked for by its shape: no long run of hex or base64.
     for (const at of ['signed', 'send-begin']) {
@@ -691,5 +703,270 @@ describe('the sentences', () => {
     for (const text of Object.values(PAY_TEXT)) {
       expect([text, lintWording(text), /\bpass(?:ed|es)?\b/i.test(text)]).toEqual([text, [], false]);
     }
+  });
+});
+
+describe('copies of one payment', () => {
+  const burst = (first: number, later: 0 | 1 = 0, url = PAID): SiteSends => ({ url, first, later });
+  const times = <T>(n: number, value: T): T[] => Array.from({ length: n }, () => value);
+  const outcomes = (r: SitePayResult) => (r.ok ? r.copies.map((c) => c.code ?? c.outcome) : [r.code]);
+  const paths = (s: Awaited<ReturnType<typeof setUp>>, from: number) => s.server.seen.slice(from).map((x) => x.url);
+  const soon = () => new Promise((done) => setTimeout(done, 60));
+
+  it('a burst of 10: one signature, one price, one set of journal lines, and one proof check before it', async () => {
+    const s = await setUp(BURST);
+    const before = s.server.seen.length;
+    const order: string[] = [];
+    s.state.onProof = () => order.push('proof');
+    s.state.onLine = (event) => order.push(String(event)) > 0;
+    const r = await paySite({ ...s.input, sends: burst(10) });
+    expect([r.ok && r.value, outcomes(r)]).toEqual(['1000', times(10, 'paid')]);
+    expect(paths(s, before)).toEqual(['/api/paid', PROOF_PATH, ...times(10, '/api/paid')]);
+    expect(order).toEqual(['proof', 'intent', 'signed', 'send-begin', 'outcome']);
+    expect([s.headers.length, new Set(s.headers).size, reservedSpend(s.target)]).toEqual([10, 1, '1000']);
+    expect([s.events().at(-1), s.reopened(), await next(s.target)]).toEqual(['outcome paid', 'ok', 'ok']);
+  });
+
+  it('all copies start together: none is answered until all 10 have arrived', async () => {
+    const s = await setUp(BURST);
+    let release = () => {};
+    const all = new Promise<void>((done) => (release = done));
+    s.state.holdPaid = (n) => {
+      if (n === 10) release();
+      return all;
+    };
+    expect(outcomes(await paySite({ ...s.input, sends: burst(10) }))).toEqual(times(10, 'paid'));
+  });
+
+  it('two or more at once without burst permission: nothing is sent or signed, and the run stops', async () => {
+    for (const first of [2, 10]) {
+      const s = await setUp();
+      const before = s.server.seen.length;
+      const r = await paySite({ ...s.input, sends: burst(first) });
+      expect([codeOf(r), signedOf(r), s.server.seen.length, s.lines()]).toEqual(['pay-room', false, before, []]);
+      expect([reservedSpend(s.target), await next(s.target)]).toEqual(['0', 'site-stopped']);
+    }
+  });
+
+  it('one copy and a later one need no burst permission', async () => {
+    const s = await setUp();
+    expect(outcomes(await paySite({ ...s.input, sends: burst(1, 1) }))).toEqual(['paid', 'paid']);
+    expect([s.headers.length, new Set(s.headers).size, reservedSpend(s.target)]).toEqual([2, 1, '1000']);
+  });
+
+  it('10 copies at most, the later one included', async () => {
+    const s = await setUp(BURST);
+    expect(outcomes(await paySite({ ...s.input, sends: burst(9, 1) }))).toEqual(times(10, 'paid'));
+    const over = await setUp(BURST);
+    expect([codeOf(await paySite({ ...over.input, sends: burst(10, 1) })), over.headers.length]).toEqual([
+      'pay-input',
+      0,
+    ]);
+  });
+
+  it.each<[string, unknown]>([
+    ['11 copies', burst(11)],
+    ['no copies', burst(0)],
+    ['a negative number', burst(-1)],
+    ['half a copy', burst(1.5)],
+    ['endless copies', burst(Number.POSITIVE_INFINITY)],
+    ['text', { ...burst(1), first: '1' }],
+    ['two later copies', { ...burst(1), later: 2 }],
+    ['later left out', { url: PAID, first: 1 }],
+    ['later as true', { ...burst(1), later: true }],
+    ['no URL', { first: 1, later: 0 }],
+    ['null', null],
+    ['an empty object', {}],
+    [
+      'a field that throws',
+      {
+        get url() {
+          throw new Error('made-up');
+        },
+      },
+    ],
+  ])('sends that make no sense (%s): nothing is sent, and the run stops', async (_name, sends) => {
+    const s = await setUp(BURST);
+    const before = s.server.seen.length;
+    expect(codeOf(await paySite({ ...s.input, sends: sends as SiteSends }))).toBe('pay-input');
+    expect([s.server.seen.length, await next(s.target)]).toEqual([before, 'site-stopped']);
+  });
+
+  it('a number that changes after it is checked is not read again', async () => {
+    const s = await setUp(BURST);
+    let reads = 0;
+    const sends = {
+      url: PAID,
+      later: 0 as const,
+      get first() {
+        reads += 1;
+        return reads === 1 ? 2 : 10;
+      },
+    };
+    await paySite({ ...s.input, sends });
+    expect([s.headers.length, reads]).toEqual([2, 1]);
+  });
+
+  it('needs room for every copy before anything is sent: in the run’s total, and in the route’s 20', async () => {
+    // Three were sent by the preflight. A burst of 10 needs an unpaid request, the proof and ten copies.
+    for (const [requests, code] of [[15, 'ok'] as const, [14, 'pay-room'] as const]) {
+      const s = await setUp({ ...BURST, limits: { requests } });
+      expect(codeOf(await paySite({ ...s.input, sends: burst(10) }))).toBe(code);
+      expect([requestsSent(s.target), s.headers.length]).toEqual(code === 'ok' ? [15, 10] : [3, 0]);
+    }
+    const s = await setUp(BURST);
+    expect((await paySite({ ...s.input, sends: burst(10) })).ok).toBe(true);
+    const sent = requestsSent(s.target);
+    // 12 have gone to this route, so 8 are left: an unpaid request and 8 copies are one too many.
+    expect(codeOf(await paySite({ ...s.input, att: 1, sends: burst(7, 1) }))).toBe('pay-room');
+    expect([requestsSent(s.target), s.headers.length, reservedSpend(s.target)]).toEqual([sent, 10, '1000']);
+  });
+
+  it('room is looked at again after the proof check: another request open then means nothing is signed', async () => {
+    const s = await setUp(BURST);
+    let other: Promise<unknown> = Promise.resolve();
+    let release = () => {};
+    s.state.onProof = () => {
+      s.state.held = new Promise((done) => (release = done));
+      other = getFromSite(s.target, BETA);
+    };
+    const r = await paySite({ ...s.input, sends: burst(9) });
+    release();
+    await other;
+    expect([codeOf(r), signedOf(r), s.headers.length]).toEqual(['pay-room', false, 0]);
+  });
+
+  it('the later copy waits for every first reply, even when the others were paid', async () => {
+    const s = await setUp(BURST);
+    let release = () => {};
+    const slow = new Promise<void>((done) => (release = done));
+    s.state.holdPaid = (n) => (n === 2 ? slow : Promise.resolve());
+    const pending = paySite({ ...s.input, sends: burst(3, 1) });
+    while (s.headers.length < 3) await soon();
+    await soon();
+    expect(s.headers.length).toBe(3);
+    release();
+    expect([outcomes(await pending), s.headers.length]).toEqual([times(4, 'paid'), 4]);
+  });
+
+  it.each<[string, (s: Awaited<ReturnType<typeof setUp>>) => PaidReply, string[]]>([
+    ['every copy was refused', () => ({ status: 402 }), ['payment-refused', 'payment-refused']],
+    ['no copy had a receipt', () => ({ status: 200 }), ['no-settlement-receipt', 'no-settlement-receipt']],
+    [
+      'one was paid but another stopped the run',
+      (s) => (s.headers.length === 1 ? { status: 200, headers: receipt() } : { status: 429 }),
+      ['paid', 'site-busy'],
+    ],
+    [
+      'the authorisation ended',
+      (s) => {
+        s.state.now = EXPIRES;
+        return { status: 200, headers: receipt() };
+      },
+      ['paid', 'paid'],
+    ],
+    [
+      'the payment expired',
+      (s) => {
+        s.state.now = NOW + 60;
+        return { status: 200, headers: receipt() };
+      },
+      ['paid', 'paid'],
+    ],
+  ])('no later copy if %s', async (_name, paid, expected) => {
+    const s = await setUp(BURST);
+    s.state.paid = () => paid(s);
+    const r = await paySite({ ...s.input, sends: burst(2, 1) });
+    expect([outcomes(r).sort(), s.headers.length]).toEqual([expected, 2]);
+  });
+
+  it('the later copy still goes in the payment’s last second', async () => {
+    const s = await setUp();
+    s.state.paid = () => {
+      s.state.now = NOW + 59;
+      return { status: 200, headers: receipt() };
+    };
+    expect(outcomes(await paySite({ ...s.input, sends: burst(1, 1) }))).toEqual(['paid', 'paid']);
+  });
+
+  it('one paid copy is enough for the later one, whose own refusal leaves the outcome paid', async () => {
+    const s = await setUp(BURST);
+    s.state.paid = () => (s.headers.length === 1 ? { status: 200, headers: receipt() } : { status: 402 });
+    const r = await paySite({ ...s.input, sends: burst(3, 1) });
+    expect(outcomes(r).sort()).toEqual(['paid', ...times(3, 'payment-refused')]);
+    expect([outcomes(r)[3], s.events().at(-1)]).toEqual(['payment-refused', 'outcome paid']);
+  });
+
+  it('a copy to another listed route: signed for the first, sent only to the second', async () => {
+    const s = await setUp();
+    const before = s.server.seen.length;
+    const r = await paySite({ ...s.input, sends: burst(1, 0, BETA) });
+    expect([outcomes(r), paths(s, before)]).toEqual([['paid'], ['/api/paid', PROOF_PATH, '/api/beta']]);
+    expect([s.lines()[0]?.route, s.payload().payload.authorization.to]).toEqual(['/api/paid', PAY_TO]);
+    expect([s.headers.length, reservedSpend(s.target)]).toEqual([1, '1000']);
+  });
+
+  it.each([
+    'https://other.example.com/api/beta',
+    `https://${HOST}/api/other`,
+    `${BETA}?x=1`,
+    `${BETA}/`,
+    `https://${HOST}${PROOF_PATH}`,
+    BETA.replace('https', 'http'),
+    'http://127.0.0.1:3000/api/beta',
+    '/api/beta',
+  ])('a copy to %s, which is not listed: nothing is sent, and the run stops', async (url) => {
+    const s = await setUp();
+    const before = s.server.seen.length;
+    const r = await paySite({ ...s.input, sends: burst(1, 0, url) });
+    expect([codeOf(r), signedOf(r), s.server.seen.length]).toEqual(['pay-route', false, before]);
+    expect([reservedSpend(s.target), await next(s.target)]).toEqual(['0', 'site-stopped']);
+  });
+
+  it.each<[number, string]>([
+    [302, 'site-redirect'],
+    [401, 'login-required'],
+    [429, 'site-busy'],
+    [500, 'site-error'],
+  ])('one copy answered with a %i stops the run: the others finish, and nothing new starts', async (status, code) => {
+    const s = await setUp(BURST);
+    let release = () => {};
+    const stopped = new Promise<void>((done) => (release = done));
+    s.state.paid = () => (s.headers.length === 1 ? { status } : { status: 200, headers: receipt() });
+    s.state.holdPaid = (n) => (n === 1 ? Promise.resolve() : stopped);
+    const pending = paySite({ ...s.input, sends: burst(9, 1) });
+    while (s.headers.length < 9) await soon();
+    while ((await next(s.target)) !== 'site-stopped') await soon();
+    release();
+    const r = await pending;
+    expect(outcomes(r).sort()).toEqual([...times(8, 'paid'), code].sort());
+    expect([s.headers.length, reservedSpend(s.target), s.events().at(-1)]).toEqual([9, '1000', 'outcome paid']);
+    expect(codeOf(await paySite({ ...s.input, att: 1 }))).toBe('site-stopped');
+    expect(s.headers.length).toBe(9);
+  });
+
+  it('the outcome line: refused if every copy was, otherwise the first unclear copy’s code', async () => {
+    for (const [other, result, reason] of [
+      [402, 'payment-refused', undefined],
+      [404, 'could-not-verify', 'unexpected-status'],
+    ] as const) {
+      const s = await setUp(BURST);
+      s.state.paid = () => ({ status: s.headers.length === 1 ? other : 402 });
+      await paySite({ ...s.input, sends: burst(3) });
+      expect(s.lines().at(-1)).toMatchObject({ ev: 'outcome', result, status: other });
+      expect(s.lines().at(-1)?.reason).toBe(reason);
+    }
+  });
+
+  it('a second payment during a burst stops the run, and only the first one’s copies were sent', async () => {
+    const s = await setUp(BURST);
+    let second: Promise<SitePayResult> | undefined;
+    s.state.paid = () => {
+      second ??= paySite({ ...s.input, att: 1 });
+      return { status: 200, headers: receipt() };
+    };
+    const r = await paySite({ ...s.input, sends: burst(5, 1) });
+    expect([outcomes(r), s.headers.length]).toEqual([times(5, 'paid'), 5]);
+    expect(second && codeOf(await second)).toBe('pay-overlap');
   });
 });

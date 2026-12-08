@@ -1,12 +1,18 @@
-// One payment to an outside site, sent once. It takes only a target that came from the gate, after its
-// preflight. The caller gives no URL outside the authorisation, no price, no pay-to address, no clock and no
-// random bytes: the time is the gate's, and the rest comes from the authorisation, the terms the preflight saw
-// and Node.
+// One payment to an outside site, sent once or as deliberate copies. It takes only a target that came from the
+// gate, after its preflight. The caller gives no URL outside the authorisation, no price, no pay-to address, no
+// clock and no random bytes: the time is the gate's, and the rest comes from the authorisation, the terms the
+// preflight saw and Node.
+//
+// Copies are for the replay checks. There is one reservation and one signature, however many copies are sent, so
+// the price is counted once. The first copies all start together, which needs burst permission if there is more
+// than one. One later copy can follow, but only once every first reply is in, one of them was paid, the run is
+// still open and the payment has not expired. There are 10 copies at most, the later one included. They can go to
+// another route in the authorisation. The proof is checked once, before the first copy, and never between copies.
 //
 // The order: the input and the room; one unpaid GET; the same terms as the preflight; the price reserved; the
 // time and the proof again; the reservation used; an unsigned plan; its expiry, which must be before the
 // authorisation ends; the intent line; the signature; the signed line; the sealed header; the send-begin line;
-// the paid GET; the outcome line. Nothing waits between using the reservation and sending, so no other request
+// the paid GETs; one outcome line. Nothing waits between using the reservation and sending, so no other request
 // can come in between. One payment at a time for each run, with nothing else in flight.
 //
 // Any refusal stops the run for good. A reserved price stays counted, whatever happens. After send-begin the
@@ -67,6 +73,18 @@ export interface SitePayInput {
   /** This payment's number in the journal. Each payment of a run has its own. */
   readonly att: number;
   readonly ctx: RunContext;
+  /** Left out: one copy, to url. */
+  readonly sends?: SiteSends;
+}
+
+/** Where the signed payment goes, and how many times: 10 at most in all. */
+export interface SiteSends {
+  /** The route to send it to, which is in the authorisation too. The payment is still signed for input.url. */
+  readonly url: string;
+  /** Copies that start together, from 1 to 10. */
+  readonly first: number;
+  /** One more copy once those are answered and one was paid. */
+  readonly later: 0 | 1;
 }
 
 export interface SiteCopyResult {
@@ -88,6 +106,7 @@ export type SitePayResult =
       readonly value: string;
       /** False if the outcome line could not be written. The run has then stopped. */
       readonly journaled: boolean;
+      /** The first copies, then the later one. The later one is missing if it was not sent. */
       readonly copies: readonly SiteCopyResult[];
     }
   /** The run has stopped. Nothing paid was sent, unless the code is pay-failed: then it may have been. */
@@ -105,18 +124,34 @@ const own = (code: PayCode): Reason => ({ code, sentence: PAY_TEXT[code] });
 /** The targets with a payment under way. */
 const paying = new WeakSet<object>();
 
-/** Makes and sends one payment, once. Never throws. */
+const MAX_COPIES = 10;
+type Given = Omit<SitePayInput, 'sends'> & { readonly sends: SiteSends | null };
+
+/** A copy of what was asked for, each field read once; or null if it is not allowed. */
+function sendsOf(sends: unknown, url: string): SiteSends | null {
+  if (sends === undefined) return { url, first: 1, later: 0 };
+  try {
+    const { url: to, first, later } = sends as SiteSends;
+    if (typeof to !== 'string' || !Number.isInteger(first) || first < 1) return null;
+    if ((later !== 0 && later !== 1) || first + later > MAX_COPIES) return null;
+    return { url: to, first, later };
+  } catch {
+    return null;
+  }
+}
+
+/** Makes one payment, and sends it once or as the copies asked for. Never throws. */
 export async function paySite(input: SitePayInput): Promise<SitePayResult> {
   const state = { signed: false };
   const refuse = (target: SiteTarget | null, { code, sentence }: Reason): SitePayResult => {
     if (target !== null) stopSite(target);
     return Object.freeze({ ok: false, code, sentence, signed: state.signed });
   };
-  let given: SitePayInput;
+  let given: Given;
   try {
     // Each field is read once, so that it cannot change after it is checked. Any other field is left behind.
-    const { target, url, payer, home, journal, att, ctx } = input;
-    given = { target, url, payer, home, journal, att, ctx };
+    const { target, url, payer, home, journal, att, ctx, sends } = input;
+    given = { target, url, payer, home, journal, att, ctx, sends: sendsOf(sends, url) };
   } catch {
     return refuse(null, own('pay-input'));
   }
@@ -135,24 +170,32 @@ export async function paySite(input: SitePayInput): Promise<SitePayResult> {
 }
 
 async function pay(
-  given: SitePayInput,
+  given: Given,
   state: { signed: boolean },
   refuse: (reason: Reason) => SitePayResult,
 ): Promise<SitePayResult> {
-  const { target, url, payer, home, journal, att, ctx } = given;
+  const { target, url, payer, home, journal, att, ctx, sends } = given;
   const isText = typeof url === 'string' && typeof payer === 'string' && typeof home === 'string';
   if (!isText || typeof journal?.append !== 'function' || !Number.isSafeInteger(att) || !(ctx instanceof RunContext)) {
     return refuse(own('pay-input'));
   }
+  if (sends === null) return refuse(own('pay-input'));
   const authorisation = authorisationOf(target);
   if ('ok' in authorisation) return refuse(authorisation);
   const { host, limits, proof, routes } = authorisation;
   const route = routes.find((r) => r.url === url);
-  if (route === undefined) return refuse(own('pay-route'));
+  const sendRoute = routes.find((r) => r.url === sends.url);
+  if (route === undefined || sendRoute === undefined) return refuse(own('pay-route'));
   const { path } = route;
-  // Two requests to the route, and one for a proof file.
-  const needed = proof.method === 'file' ? 3 : 2;
-  if (!roomFor(target, url, 1, 2) || requestsSent(target) + needed > limits.requests) return refuse(own('pay-room'));
+  const { first, later } = sends;
+  const total = first + later;
+  // The unpaid request, every copy, and one for a proof file.
+  const fits =
+    route === sendRoute
+      ? roomFor(target, url, first, total + 1)
+      : roomFor(target, url, 1, 1) && roomFor(target, sends.url, first, total);
+  const needed = 1 + total + (proof.method === 'file' ? 1 : 0);
+  if (!fits || requestsSent(target) + needed > limits.requests) return refuse(own('pay-room'));
 
   const unpaid = await getFromSite(target, url);
   if (!unpaid.ok) return refuse(unpaid);
@@ -182,7 +225,7 @@ async function pay(
   if (!made.ok) return refuse(own('pay-terms'));
   const { plan } = made;
   if (!(Number(plan.validBefore) < time.expires)) return refuse(own('pay-outlives'));
-  if (!roomFor(target, url, 1, 1)) return refuse(own('pay-room'));
+  if (!roomFor(target, sends.url, first, total)) return refuse(own('pay-room'));
 
   // Core's own function, whatever the context given has in its place: it is handed the nonce.
   const fingerprint = (p: string, n: string, v: string) => RunContext.prototype.fingerprint.call(ctx, p, n, v);
@@ -222,14 +265,23 @@ async function pay(
   const taken = signed.payment.take();
   const built = buildPaymentHeader({ taken, accepted, resource: chosen.resource });
   const header = built.ok ? built.header.take() : null;
-  const payment = typeof header === 'string' ? sealPayment(header, host, path, 1) : null;
+  const payment = typeof header === 'string' ? sealPayment(header, host, sendRoute.path, total) : null;
   if (payment === null) return close(own('pay-header'));
   try {
     const last = timeOf(target);
     if (!last.ok) return close(last);
     if (!line({ ev: 'send-begin', fp })) return refuse(own('pay-journal'));
-    const copy = judge(await sendPayment(target, url, payment), { url, network, value, ctx });
-    const { outcome, status, code } = copy;
+    const facts = { url: sends.url, network, value, ctx };
+    // Every first copy starts before any reply can be read. One that stops the run does not cut off the others.
+    const replies = await Promise.all(Array.from({ length: first }, () => sendPayment(target, sends.url, payment)));
+    const copies = replies.map((reply) => judge(reply, facts));
+    if (later === 1 && copies.some((c) => c.outcome === 'paid')) {
+      const now = timeOf(target);
+      if (now.ok && now.now < Number(validBefore)) {
+        copies.push(judge(await sendPayment(target, sends.url, payment), facts));
+      }
+    }
+    const { outcome, status, code } = combine(copies);
     const journaled = line({
       ev: 'outcome',
       fp,
@@ -238,7 +290,7 @@ async function pay(
       ...(code === null ? {} : { reason: code }),
     });
     if (!journaled) stopSite(target);
-    return Object.freeze({ ok: true, fp, value, journaled, copies: Object.freeze([copy]) });
+    return Object.freeze({ ok: true, fp, value, journaled, copies: Object.freeze(copies) });
   } finally {
     dropPayment(payment);
   }
@@ -253,6 +305,13 @@ function cheapestOf(header: string | undefined): { entry: RequiredEntry; resourc
   if (first === undefined) return null;
   const entry = more.reduce((best, e) => (BigInt(e.terms.amount) < BigInt(best.terms.amount) ? e : best), first);
   return { entry, resource };
+}
+
+/** For the one outcome line: paid if any copy was, refused if every copy was, otherwise the first unclear one. */
+function combine(copies: readonly SiteCopyResult[]): Pick<SiteCopyResult, 'outcome' | 'status' | 'code'> {
+  const found =
+    copies.find((c) => c.outcome === 'paid') ?? copies.find((c) => c.outcome === 'could-not-verify') ?? copies[0];
+  return found ?? { outcome: 'could-not-verify', status: null, code: null };
 }
 
 interface Signed {
