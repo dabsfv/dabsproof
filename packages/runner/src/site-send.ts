@@ -1,5 +1,5 @@
 // The one file that opens a connection to an outside site. It sends one GET, once, to an address that has
-// already been checked. Only the gate, a later step, may use it, and nothing in the runner does yet.
+// already been checked. Only the gate may use it.
 //
 // Node gets the site's real host name, so it sets the Host header, the TLS server name and the certificate
 // name check itself. Its lookup is replaced by one that only ever answers with the checked address. The

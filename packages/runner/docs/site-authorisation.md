@@ -2,7 +2,7 @@
 
 **DRAFT.** The staging statement below is not approved for anyone but the owner's own staging site, until a solicitor's wording replaces it.
 
-This page is for the owner of this repository. The tool cannot test an outside site yet. The checks of this file, its signature, the site's address and the ownership proof are written, but nothing joins them up, so nothing is sent.
+This page is for the owner of this repository. The tool cannot test an outside site yet. The checks of this file, its signature, the site's address and the ownership proof are written and joined up, but no command uses them yet, so nothing is sent.
 
 ## The layout
 
@@ -72,6 +72,8 @@ The file method is preferred. DNS is weaker: its answers can be forged on the wa
 A host that serves a normal page for every path will be refused as too long or wrong form.
 
 The proof is checked before the first request, and again before each payment. If it goes away during a run, the run stops.
+
+With the file method, the first GET to the proof URL happens before ownership is proven: one request, to one fixed path, with fixed headers. A hosted version should check a DNS proof first, so that nothing is sent to a site before its owner has agreed.
 
 ## Making a key and signing
 

@@ -1,7 +1,7 @@
 // Checks the signature on a seller's authorisation file. Verify only: no private key is ever read, made or
 // used here, and there is no file, network, clock or environment. It uses Node's own Ed25519 verify.
-// Nothing in the runner uses it yet, and nothing may be sent on this alone: a signature shows that the
-// holder of a key signed these bytes, not who they are. The ownership proof, a later step, ties the key to
+// Only the gate and the signing script use it, and nothing may be sent on this alone: a signature shows that the
+// holder of a key signed these bytes, not who they are. The ownership proof ties the key to
 // the site.
 //
 // The signature file is one line: the 64-byte signature as standard base64 (88 characters, canonical

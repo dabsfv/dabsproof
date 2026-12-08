@@ -1,6 +1,6 @@
-// The real clock, timer, DNS resolver, Node settings and own addresses, for the gate, a later step. The
+// The real clock, timer, DNS resolver, Node settings and own addresses, for the gate. The
 // rules that use them are in other files and take them as inputs, so those files need none of their own.
-// Loading this file does nothing, and nothing in the runner uses it yet.
+// Loading this file does nothing, and only the gate uses it.
 //
 // Each step, which is the address lookup or one proof check, gets a resolver and an abort signal of its own.
 // Cancelling a step stops only that step's lookups and request. A fresh resolver also starts with nothing

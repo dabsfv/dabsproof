@@ -2,7 +2,7 @@
 // host. It connects to nothing and sends nothing. The resolver, the timer, this computer's own addresses
 // and Node's settings are all passed in, so there is no DNS, network, clock or environment here, and no test
 // needs any. What the lookup gives back is plain data: the address to use later. It is not a target that any
-// sender accepts, and nothing in the runner uses this file yet.
+// sender accepts. Only the gate uses this file.
 //
 // The host is looked up once for a run, for IPv4 and IPv6 together, within 5 seconds and with no second try.
 // One bad address refuses the whole host. Only an IPv4 address is ever chosen. So a failed or slow IPv6
@@ -255,7 +255,7 @@ export interface LookupDeps {
   readonly startupFlags: unknown;
 }
 
-/** The address a later step may connect to. Plain data: no sender accepts it as a target. */
+/** The address the gate may connect to. Plain data: no sender accepts it as a target. */
 export interface SiteAddress {
   readonly kind: 'looked-up-address';
   readonly host: string;

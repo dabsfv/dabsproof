@@ -1,8 +1,8 @@
 // Reads a seller's authorisation file for testing their own staging site. Pure: it takes the file's
 // contents and the time now, and gives back the checked authorisation or one refusal: a fixed code, the
 // name of the field from our own list (or null) and a fixed sentence. A refusal never repeats anything
-// from the file. No file, network, clock or environment, and nothing in the runner uses it yet. It checks
-// no signature and no ownership proof: those are later steps, and nothing may be sent on this alone.
+// from the file. No file, network, clock or environment, and only the gate and its checks use it. It checks
+// no signature and no ownership proof: other files do, and nothing may be sent on this alone.
 //
 // Everything is strict: no unknown field, no repeated field, one fixed layout (JSON indented by two spaces,
 // with a newline at the end), and a value over a maximum is refused, never reduced. There is no field for

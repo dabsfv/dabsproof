@@ -3,8 +3,8 @@
 // of the signer's public key, so a proof for one file can never be used for another.
 //
 // This file connects to nothing. The HTTP get, the DNS lookups and the timer are passed in. The get must be
-// the gate's own sender, a later step, so that it goes to the pinned address and is counted. Nothing in the
-// runner uses this file yet.
+// the gate's own sender, so that it goes to the pinned address and is counted. Only the gate uses this
+// file, and the signing script its proofLine.
 //
 // The file method is the stronger one, because the site's certificate protects it. DNS answers can be
 // forged on the way, and stay cached after a record is removed. Nothing is remembered here: every call
