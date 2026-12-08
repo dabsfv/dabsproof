@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { RunBudget, type RunLimits, type SendPermit, usePermit } from '../src/run-budget.js';
+import { MAX_SITE_REQUESTS } from '../src/site-authorisation.js';
 
 const PAID = '/api/paid';
 const BETA = '/api/beta';
@@ -195,6 +196,30 @@ describe('the authorisation’s own limits', () => {
     for (const limits of bad) {
       expect(() => new RunBudget(ROUTES, limits as RunLimits)).toThrow(/^run-budget-limits-invalid$/);
     }
+  });
+
+  it('a total above 100 is refused, never reduced, whoever gives it', () => {
+    for (const requests of [101, 1000, Number.MAX_SAFE_INTEGER, 100.5, '1000', 101n]) {
+      const limits = { ...MOST, requests } as RunLimits;
+      expect(() => new RunBudget(ROUTES, limits), String(requests)).toThrow(/^run-budget-limits-invalid$/);
+    }
+    // The same maximum as the authorisation reader's: that many is allowed, and one more is not.
+    expect(MAX_SITE_REQUESTS).toBe(100);
+    expect(new RunBudget(ROUTES, { ...MOST, requests: MAX_SITE_REQUESTS }).sent()).toBe(0);
+    expect(() => new RunBudget(ROUTES, { ...MOST, requests: MAX_SITE_REQUESTS + 1 })).toThrow();
+  });
+
+  it('a total that changes after it is checked is not read again', async () => {
+    let reads = 0;
+    const limits = {
+      burstAllowed: true,
+      get requests() {
+        reads += 1;
+        return reads === 1 ? 2 : 1000;
+      },
+    };
+    const { oneByOne } = setUp(ROUTES, limits);
+    expect([await oneByOne(PAID, 3), reads]).toEqual([['sent', 'sent', 'run-request-limit'], 1]);
   });
 });
 

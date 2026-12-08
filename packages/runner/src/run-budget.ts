@@ -1,14 +1,18 @@
 // One request counter for a whole run against an outside site: at most 20 requests per route, and at most
-// the authorisation's own total. One request is in flight at a time, or up to 10 over all routes if the
-// authorisation allows bursts. Every check, burst, preflight and proof request shares the count. It is not
-// used by the loopback live script, whose checks each have a RequestBudget of their own. Only the
-// outside gate and sender use it. It sends nothing itself: no network, file, clock or environment.
+// the authorisation's own total, which is refused here too if it is above 100. One request is in flight at a
+// time, or up to 10 over all routes if the authorisation allows bursts. Every check, burst, preflight and
+// proof request shares the count. It is not used by the loopback live script, whose checks each have a
+// RequestBudget of their own. Only the outside gate and sender use it. It sends nothing itself: no network,
+// file, clock or environment.
 //
 // The only way to a request is send(): it counts first, then calls the caller's function once, with a
 // permit. A refusal never calls that function and counts nothing. The sender must hand the permit to
 // usePermit, which says yes once, for that route, and only while the call is running, so one count can
 // never become two requests. A request that fails still counts.
 import { HARD_LIMITS, RequestBudget } from './budget.js';
+
+/** The authorisation reader has its own copy. A test keeps them the same. */
+const MAX_RUN_REQUESTS = 100;
 
 export type RunBudgetCode = 'route-not-listed' | 'run-request-limit' | 'route-request-limit' | 'burst-limit';
 
@@ -53,9 +57,8 @@ export class RunBudget {
       throw new Error('run-budget-routes-invalid');
     }
     const { requests, burstAllowed } = limits ?? {};
-    if (!Number.isSafeInteger(requests) || requests < 1 || typeof burstAllowed !== 'boolean') {
-      throw new Error('run-budget-limits-invalid');
-    }
+    const requestsOk = Number.isSafeInteger(requests) && requests >= 1 && requests <= MAX_RUN_REQUESTS;
+    if (!requestsOk || typeof burstAllowed !== 'boolean') throw new Error('run-budget-limits-invalid');
     this.#routes = new Set(list);
     this.#maxRequests = requests;
     this.#maxInFlight = burstAllowed ? HARD_LIMITS.burst : 1;
