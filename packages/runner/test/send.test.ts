@@ -225,6 +225,76 @@ describe('sendLocal checks its target again', () => {
   });
 });
 
+describe('sendLocalJson builds its request from the checked copy of its target', () => {
+  /** fetch is replaced, so nothing can leave even if the check were missing; returns the URLs it was given. */
+  function fakeFetch(): string[] {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      urls.push(url);
+      return new Response('{}', { status: 200 });
+    });
+    return urls;
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const refusal = { ok: false, code: 'target-not-loopback' };
+  const call = { jsonrpc: '2.0', id: 1, method: 'test_call', params: [] };
+
+  it.each([
+    'http://10.0.0.1:1234',
+    'http://example.test:1234',
+    'http://localhost:1234',
+    'http://127.1:1234',
+    'http://127.0.0.1.example.test:1234',
+    'http://127.0.0.1:1234@example.test',
+    'http://127.0.0.1:1234/path',
+    'http://127.0.0.1',
+    'https://127.0.0.1:1234',
+    '',
+  ])('refuses a forged target with origin "%s": nothing is sent and no slot is taken', async (origin) => {
+    const urls = fakeFetch();
+    const b = budget();
+    // The host and port fields look right; only the origin decides.
+    const forged = { origin, host: '127.0.0.1', port: 1234 } as LocalTarget;
+    expect(await sendLocalJson(forged, b, 'r', '/', call)).toEqual(refusal);
+    expect([urls, b.sent()]).toEqual([[], 0]);
+  });
+
+  it('refuses a missing target, or one whose origin is not text', async () => {
+    const urls = fakeFetch();
+    const b = budget();
+    for (const bad of [undefined, null, {}, { origin: 4319 }, { origin: ['http://127.0.0.1:4319'] }]) {
+      expect(await sendLocalJson(bad as unknown as LocalTarget, b, 'r', '/', call)).toEqual(refusal);
+    }
+    expect([urls, b.sent()]).toEqual([[], 0]);
+  });
+
+  it('reads the origin once, so a target that changes after the check cannot redirect the request', async () => {
+    const urls = fakeFetch();
+    let reads = 0;
+    const changing = {
+      get origin() {
+        reads += 1;
+        return reads === 1 ? 'http://127.0.0.1:4319' : 'http://example.test:4319';
+      },
+      host: '127.0.0.1',
+      port: 4319,
+    } as LocalTarget;
+    expect((await sendLocalJson(changing, budget(), 'r', '/', call)).ok).toBe(true);
+    expect([urls, reads]).toEqual([['http://127.0.0.1:4319/'], 1]);
+  });
+
+  it('still sends to both loopback literals', async () => {
+    const urls = fakeFetch();
+    for (const origin of ['http://127.0.0.1:4319', 'http://[::1]:4319']) {
+      const t = checkTarget(origin, { local: true });
+      expect(t.ok && (await sendLocalJson(t.target, budget(), 'r', '/', call)).ok).toBe(true);
+    }
+    expect(urls).toEqual(['http://127.0.0.1:4319/', 'http://[::1]:4319/']);
+  });
+});
+
 describe('sending one JSON body (sendLocalJson)', () => {
   /** Records method, content type and body text only; answers with a small JSON reply. */
   const seen: { method?: string | undefined; contentType?: string | undefined; body?: string; names?: string[] } = {};

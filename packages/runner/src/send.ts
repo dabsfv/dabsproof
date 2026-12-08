@@ -138,7 +138,8 @@ export async function sendLocal(
 /**
  * The JSON request the runner will make: POST, the target's origin plus a checked path, exactly one
  * header (content-type: application/json) and the body as JSON text of at most MAX_JSON_BODY_BYTES.
- * No other header can be given, and never a Host header. The target is checked again here.
+ * No other header can be given, and never a Host header. The target is checked again here, and the
+ * request is built from the checked copy, not the caller's object.
  */
 export function buildJsonRequest(
   target: LocalTarget,
@@ -151,8 +152,9 @@ export function buildJsonRequest(
       init: { method: 'POST'; headers: { 'content-type': 'application/json' }; body: string; redirect: 'manual' };
     }
   | { ok: false; code: 'target-not-loopback' | 'path-invalid' | 'request-body-not-json' | 'request-body-too-large' } {
-  if (!checkTarget(target?.origin, { local: true }).ok) return { ok: false, code: 'target-not-loopback' };
-  const built = buildRequest(target, path);
+  const checked = checkTarget(target?.origin, { local: true });
+  if (!checked.ok) return { ok: false, code: 'target-not-loopback' };
+  const built = buildRequest(checked.target, path);
   if (!built.ok) return { ok: false, code: 'path-invalid' };
   let text: string | undefined;
   try {
