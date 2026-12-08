@@ -7,6 +7,7 @@ export default defineConfig({
     'ack-cli': 'src/ack-cli-main.ts',
     'live-cli': 'src/live-cli-main.ts',
     'site-authorisation': 'src/site-authorisation.ts',
+    'site-proof': 'src/site-proof.ts',
     'site-signature': 'src/site-signature.ts',
   },
   format: ['esm'],

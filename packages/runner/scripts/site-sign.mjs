@@ -1,12 +1,15 @@
-// Makes a signing key, and signs an authorisation file with it. The person who owns the key runs it, in
-// their own Terminal, once the runner is built. Every path must be a full one:
+// Makes a signing key, signs an authorisation file with it, and prints a file's ownership proof line. The
+// person who owns the key runs it, in their own Terminal, once the runner is built. Every path must be a
+// full one:
 //
 //   node packages/runner/scripts/site-sign.mjs make-key KEY_FILE
 //   node packages/runner/scripts/site-sign.mjs sign KEY_FILE AUTHORISATION_FILE SIGNATURE_FILE
+//   node packages/runner/scripts/site-sign.mjs proof-line AUTHORISATION_FILE
 //
 // The key is an Ed25519 key for authorisation files only, never a wallet key. It is never printed, logged
-// or put in an error: every message is a fixed sentence, and the only value ever printed is the public key,
-// by make-key. No network and no environment.
+// or put in an error: every message is a fixed sentence. The only other things ever printed are the public
+// key, by make-key, and the proof line, by proof-line, which never reads a key. No network and no
+// environment.
 //
 // The key must be a plain file of the person's own, not a link, with no access for anyone else, in a folder
 // of mode 700 that is not inside a git repo. sign checks the authorisation file first, then checks its own
@@ -34,7 +37,8 @@ const MAX_KEY_FILE_BYTES = 4096;
 const MAX_READ_BYTES = 16 * 1024 + 1;
 
 export const SIGN_TEXT = Object.freeze({
-  usage: 'Use: make-key KEY_FILE, or: sign KEY_FILE AUTHORISATION_FILE SIGNATURE_FILE. Every path must be a full path.',
+  usage:
+    'Use: make-key KEY_FILE, or: sign KEY_FILE AUTHORISATION_FILE SIGNATURE_FILE, or: proof-line AUTHORISATION_FILE. Every path must be a full path.',
   'not-built': 'Build the runner first, then try again.',
   'key-folder-missing': 'The folder for the key does not exist, or is a link or not yours.',
   'key-in-repo': 'The key must not be inside a git repo.',
@@ -164,31 +168,45 @@ function makeKey([keyFile, ...rest]) {
   return [SIGN_TEXT['key-made'], publicKey, SIGN_TEXT['add-to-sources']];
 }
 
-function signFile(paths, { readSiteAuthorisation, checkSiteSignature, now }) {
-  if (paths.length !== 3 || !paths.every(isFullPath)) throw stop('usage');
-  const [keyFile, authorisationFile, signatureFile] = paths;
-  if (exists(signatureFile)) throw stop('output-exists');
+/** The file's bytes, and what the reader says they hold. Anything the reader refuses stops here. */
+function readChecked(authorisationFile, { readSiteAuthorisation, now }) {
   const file = readAuthorisation(authorisationFile);
   const read = readSiteAuthorisation(file, now());
   // The reader's sentences are fixed too, and never repeat anything from the file.
   if (!read.ok) throw new Stop(read.sentence);
+  return { file, authorisation: read.authorisation };
+}
+
+function signFile(paths, checks) {
+  if (paths.length !== 3 || !paths.every(isFullPath)) throw stop('usage');
+  const [keyFile, authorisationFile, signatureFile] = paths;
+  if (exists(signatureFile)) throw stop('output-exists');
+  const { file, authorisation } = readChecked(authorisationFile, checks);
   checkKeyFolder(keyFile);
   const line = `${sign(null, file, readKey(keyFile)).toString('base64')}\n`;
-  const checked = checkSiteSignature(file, line, read.authorisation);
+  const checked = checks.checkSiteSignature(file, line, authorisation);
   if (!checked.ok) throw new Stop(checked.sentence);
   writeNew(signatureFile, line, 'output-exists');
   return [SIGN_TEXT.signed];
 }
 
+/** The proof line and nothing else. It reads the authorisation file only, never a key. */
+function printProofLine(paths, checks) {
+  if (paths.length !== 1 || !paths.every(isFullPath)) throw stop('usage');
+  const { file, authorisation } = readChecked(paths[0], checks);
+  return [checks.proofLine(file, authorisation)];
+}
+
 /**
- * args: the command and its paths. loadChecks: gives readSiteAuthorisation, checkSiteSignature and now, for
- * sign only. Returns the exit code and the lines to print. Never throws.
+ * args: the command and its paths. loadChecks: gives readSiteAuthorisation, checkSiteSignature, proofLine and
+ * now, for sign and proof-line. Returns the exit code and the lines to print. Never throws.
  */
 export async function siteSign(args, loadChecks) {
   try {
     const [command, ...paths] = args;
     if (command === 'make-key') return { code: 0, lines: makeKey(paths) };
     if (command === 'sign') return { code: 0, lines: signFile(paths, await loadChecks()) };
+    if (command === 'proof-line') return { code: 0, lines: printProofLine(paths, await loadChecks()) };
     throw stop('usage');
   } catch (e) {
     return { code: 2, lines: [e instanceof Stop ? e.message : SIGN_TEXT.failed] };
@@ -200,7 +218,8 @@ async function builtChecks() {
   try {
     const { readSiteAuthorisation } = await import('../dist/site-authorisation.js');
     const { checkSiteSignature } = await import('../dist/site-signature.js');
-    return { readSiteAuthorisation, checkSiteSignature, now: () => Math.floor(Date.now() / 1000) };
+    const { proofLine } = await import('../dist/site-proof.js');
+    return { readSiteAuthorisation, checkSiteSignature, proofLine, now: () => Math.floor(Date.now() / 1000) };
   } catch {
     throw stop('not-built');
   }

@@ -171,7 +171,7 @@ describe('the signature file', () => {
     ['a space after', (l) => l.replace('\n', ' \n')],
     ['a second line', (l) => `${l}x\n`],
     ['a label', (l) => `ed25519 ${l}`],
-    ['a byte-order mark', (l) => `﻿${l}`],
+    ['a byte-order mark', (l) => `\ufeff${l}`],
     ['extra padding', (l) => l.replace('==', '===')],
     ['one = missing', (l) => l.replace('==', '=')],
     ['no padding', (l) => l.replace('==', '')],

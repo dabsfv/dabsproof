@@ -293,7 +293,7 @@ describe('journal: what is read back', () => {
       seed(file, good.slice(0, -1));
       expect(reasonOf(openJournal({ dir, repoRoot: repo, run: RUN }))).toBe('journal-corrupt');
       // A byte order mark in front is not dropped: it makes the first line fail.
-      seed(file, `﻿${good}`);
+      seed(file, `\ufeff${good}`);
       expect(reasonOf(openJournal({ dir, repoRoot: repo, run: RUN }))).toBe('journal-corrupt');
     });
   });

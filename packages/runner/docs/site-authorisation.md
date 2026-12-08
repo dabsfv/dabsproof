@@ -95,6 +95,14 @@ node packages/runner/scripts/site-sign.mjs sign KEY_FOLDER/owner.key FOLDER/stag
 
 The file's `starts` time must be now or just before. A file that has not started yet cannot be signed.
 
+Then print the proof line, and publish it on your site as the ownership proof section says:
+
+```sh
+node packages/runner/scripts/site-sign.mjs proof-line FOLDER/staging.authorisation.json
+```
+
+It reads the authorisation file only, never the key. If you change the file, sign it again and publish the new line.
+
 ## The staging statement, version 1 (DRAFT)
 
 - The site at the host named in this file is a staging site, used only for testing.

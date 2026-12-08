@@ -26,12 +26,13 @@ import { lintWording } from '@dabsproof/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SIGN_TEXT, siteSign } from '../scripts/site-sign.mjs';
 import { readSiteAuthorisation, SITE_SENTENCES, STATEMENT } from '../src/site-authorisation.ts';
+import { checkSiteProof, proofLine } from '../src/site-proof.ts';
 import { checkSiteSignature, SIGNATURE_SENTENCES } from '../src/site-signature.ts';
 
 const SCRIPT = fileURLToPath(new URL('../scripts/site-sign.mjs', import.meta.url));
 const NOW = Date.parse('2026-12-09T09:00:00Z') / 1000;
 const HOST = 'staging.example.com';
-const checks = async () => ({ readSiteAuthorisation, checkSiteSignature, now: () => NOW });
+const checks = async () => ({ readSiteAuthorisation, checkSiteSignature, proofLine, now: () => NOW });
 
 let root;
 let keys;
@@ -271,6 +272,59 @@ describe('the authorisation file and the signature file', () => {
   });
 });
 
+describe('proof-line', () => {
+  const PUBLIC_KEY = Buffer.alloc(32, 7).toString('base64');
+  const print = (file = authorisationFile) => siteSign(['proof-line', file], checks);
+
+  it('prints one line, which the proof check accepts for that file, and writes nothing', async () => {
+    writeAuthorisation(PUBLIC_KEY);
+    const before = readdirSync(root);
+    const { code, lines } = await print();
+    expect([code, lines.length]).toEqual([0, 1]);
+    expect(lines[0]).toMatch(/^site-authorisation-v1 file-sha256=[0-9a-f]{64} key-sha256=[0-9a-f]{64}$/);
+    expect(readdirSync(root)).toEqual(before);
+    const file = new Uint8Array(readFileSync(authorisationFile));
+    const read = readSiteAuthorisation(file, NOW);
+    // Fakes: a DNS record holding the line, no alias, and a timer that never fires.
+    const none = () => Promise.reject(Object.assign(new Error('none'), { code: 'ENODATA' }));
+    const deps = { resolveTxt: async () => [lines], resolveCname: none, cancel: () => {}, startTimer: () => () => {} };
+    expect(read.ok && (await checkSiteProof(file, read.authorisation, deps))).toEqual({ ok: true });
+  });
+  it('a file that differs only by a space gives another line', async () => {
+    writeAuthorisation(PUBLIC_KEY);
+    const first = await print();
+    writeAuthorisation(PUBLIC_KEY, { tester: 'A made-up  tester' });
+    const second = await print();
+    expect([first.code, second.code, first.lines[0] === second.lines[0]]).toEqual([0, 0, false]);
+  });
+  it('never reads a key: it works with no key anywhere', async () => {
+    rmSync(keys, { recursive: true });
+    writeAuthorisation(PUBLIC_KEY);
+    expect((await print()).code).toBe(0);
+  });
+  it('refuses whatever the reader refuses, with its fixed sentence', async () => {
+    for (const [change, code] of [
+      [{ expires: '2026-12-08T10:00:00Z' }, 'authorisation-expired'],
+      [{ starts: '2026-12-10T09:00:00Z' }, 'authorisation-not-started'],
+      [{ zqmarker: 'zqmarker' }, 'field-unknown'],
+    ]) {
+      writeAuthorisation(PUBLIC_KEY, change);
+      expect(await print()).toEqual({ code: 2, lines: [SITE_SENTENCES[code]] });
+    }
+    writeFileSync(authorisationFile, ' '.repeat(16_385));
+    expect(await print()).toEqual({ code: 2, lines: [SITE_SENTENCES['authorisation-too-large']] });
+  });
+  it('refuses a missing file, a folder, and the wrong paths', async () => {
+    expect([await print(join(root, 'none')), await print(keys)]).toEqual([
+      refusal('file-not-read'),
+      refusal('file-not-read'),
+    ]);
+    for (const args of [[], ['authorisation.json'], [authorisationFile, 'extra']]) {
+      expect(await siteSign(['proof-line', ...args], checks)).toEqual(refusal('usage'));
+    }
+  });
+});
+
 describe('the command line, the messages and the source', () => {
   it('refuses any other command, count of paths, or path that is not a full one', async () => {
     await ready();
@@ -318,7 +372,7 @@ describe('the command line, the messages and the source', () => {
     const modules = [...source.matchAll(/^(?:import|\}) .*?from '([^']+)';$/gm)].map((m) => m[1]);
     expect(modules).toEqual(['node:crypto', 'node:fs', 'node:path', 'node:url']);
     const loaded = [...source.matchAll(/\bimport\('([^']+)'\)/g)].map((m) => m[1]);
-    expect(loaded).toEqual(['../dist/site-authorisation.js', '../dist/site-signature.js']);
+    expect(loaded).toEqual(['../dist/site-authorisation.js', '../dist/site-signature.js', '../dist/site-proof.js']);
     expect(/\bfetch\b|node:(?:http|https|http2|net|tls|dns|dgram|child_process)|require\(/.test(source)).toBe(false);
     expect(/process\.env|homedir|console|util\.inspect|\.stack\b/.test(source)).toBe(false);
     expect(source.match(/process\.std(?:out|err)/g)?.length).toBe(2);
@@ -339,26 +393,31 @@ describe('the command line, the messages and the source', () => {
     expect(run()).toEqual({ status: 2, out: '', err: `${SIGN_TEXT.usage}\n` });
   });
 
-  // sign needs the runner's built files, which CI does not build before its tests. So this one runs only
-  // when they are there and newer than their source.
-  const builtAndFresh = ['site-authorisation', 'site-signature'].every((name) => {
+  // sign and proof-line need the runner's built files, which CI does not build before its tests. So this one
+  // runs only when they are there and newer than their source.
+  const builtAndFresh = ['site-authorisation', 'site-proof', 'site-signature'].every((name) => {
     const built = new URL(`../dist/${name}.js`, import.meta.url);
     return (
       existsSync(built) && statSync(built).mtimeMs > statSync(new URL(`../src/${name}.ts`, import.meta.url)).mtimeMs
     );
   });
-  it.skipIf(!builtAndFresh)('the real script signs, with the built checks and the real time', () => {
-    const publicKey = run('make-key', keyFile).out.split('\n')[1];
-    const at = (seconds) => new Date(Date.now() + seconds * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
-    writeAuthorisation(publicKey, { starts: at(-60), expires: at(3600) });
-    expect(run('sign', keyFile, authorisationFile, signatureFile)).toEqual({
-      status: 0,
-      out: `${SIGN_TEXT.signed}\n`,
-      err: '',
-    });
-    const file = new Uint8Array(readFileSync(authorisationFile));
-    const read = readSiteAuthorisation(file, Math.floor(Date.now() / 1000));
-    const line = readFileSync(signatureFile, 'utf8');
-    expect(read.ok && checkSiteSignature(file, line, read.authorisation).ok).toBe(true);
-  });
+  it.skipIf(!builtAndFresh)(
+    'the real script signs and prints the proof line, with the built checks and the real time',
+    () => {
+      const publicKey = run('make-key', keyFile).out.split('\n')[1];
+      const at = (seconds) => new Date(Date.now() + seconds * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+      writeAuthorisation(publicKey, { starts: at(-60), expires: at(3600) });
+      expect(run('sign', keyFile, authorisationFile, signatureFile)).toEqual({
+        status: 0,
+        out: `${SIGN_TEXT.signed}\n`,
+        err: '',
+      });
+      const file = new Uint8Array(readFileSync(authorisationFile));
+      const read = readSiteAuthorisation(file, Math.floor(Date.now() / 1000));
+      const line = readFileSync(signatureFile, 'utf8');
+      expect(read.ok && checkSiteSignature(file, line, read.authorisation).ok).toBe(true);
+      const printed = run('proof-line', authorisationFile);
+      expect(printed).toEqual({ status: 0, out: `${read.ok && proofLine(file, read.authorisation)}\n`, err: '' });
+    },
+  );
 });
