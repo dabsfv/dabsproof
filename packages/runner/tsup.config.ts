@@ -6,6 +6,8 @@ export default defineConfig({
     'wallet-cli': 'src/wallet-cli.ts',
     'ack-cli': 'src/ack-cli-main.ts',
     'live-cli': 'src/live-cli-main.ts',
+    'site-authorisation': 'src/site-authorisation.ts',
+    'site-signature': 'src/site-signature.ts',
   },
   format: ['esm'],
   platform: 'node',
