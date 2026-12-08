@@ -915,7 +915,7 @@ describe('isolation', () => {
     });
     expect(named).toEqual([]);
   });
-  it('payment-header.ts imports nothing, has no output, and only pay.ts and the tests may import it', () => {
+  it('payment-header.ts imports nothing, has no output, and only pay.ts, site-pay.ts and the tests may import it', () => {
     const source = readFileSync(new URL('../src/payment-header.ts', import.meta.url), 'utf8');
     expect(/^\s*import\s/m.test(source)).toBe(false);
     expect(/\bimport\s*\(|\brequire\s*\(/.test(source)).toBe(false);
@@ -934,7 +934,7 @@ describe('isolation', () => {
     expect(/\bfetch\s*\(/.test(source)).toBe(false);
     // The module named as a whole word, so that codes such as payment-header-not-allowed are not counted.
     const NAME = /(?:^|[^A-Za-z0-9_-])payment-header(?:\.(?:ts|js))?(?![A-Za-z0-9_-])/;
-    // In the runner's source, only pay.ts may name it, as well as the file itself.
+    // In the runner's source, only pay.ts and site-pay.ts may name it, as well as the file itself.
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
@@ -943,7 +943,7 @@ describe('isolation', () => {
       .filter((f) => basename(f) !== 'payment-header.ts' && NAME.test(readFileSync(f, 'utf8')))
       .map((f) => basename(f));
     expect(
-      naming.every((n) => n === 'pay.ts'),
+      naming.every((n) => n === 'pay.ts' || n === 'site-pay.ts'),
       naming.join(','),
     ).toBe(true);
     // Nothing outside the runner names it (tracked and new files, ignored left out).
@@ -2117,7 +2117,7 @@ describe('isolation', () => {
     expect(outside.filter((f) => readFileSync(join(root, f), 'utf8').includes('live-cli-main'))).toEqual([]);
   });
 
-  it('outside sites: only the listed files can open a connection, only the gate uses the outside sender and the real parts, and only the preflight, the unpaid run and the spending limits use the gate', () => {
+  it('outside sites: only the listed files can open a connection, only the gate uses the outside sender and the real parts, and only the preflight, the unpaid run, the spending limits and the payment step use the gate', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
@@ -2136,6 +2136,7 @@ describe('isolation', () => {
     expect(naming(/site-parts|realParts/)).toEqual(['site-gate.ts', 'site-parts.ts']);
     expect(naming(/site-gate|openSite/)).toEqual([
       'site-gate.ts',
+      'site-pay.ts',
       'site-policy.ts',
       'site-preflight.ts',
       'site-run.ts',
@@ -2143,9 +2144,9 @@ describe('isolation', () => {
     // Opening a site starts a run with fresh limits, so one place does it, once.
     expect(naming(/\bopenSite\(/)).toEqual(['site-run.ts']);
     expect(text('site-run.ts').match(/\bopenSite\(/g)?.length).toBe(1);
-    // Nothing can send an outside payment yet.
-    expect(naming(/sendPayment/)).toEqual(['site-gate.ts']);
-    expect(naming(/preflightSite|checkTermsAgain/)).toEqual(['site-preflight.ts', 'site-run.ts']);
+    // Only the payment step can send an outside payment, and nothing uses it yet: see its own test below.
+    expect(naming(/sendPayment/)).toEqual(['site-gate.ts', 'site-pay.ts']);
+    expect(naming(/preflightSite|checkTermsAgain/)).toEqual(['site-pay.ts', 'site-preflight.ts', 'site-run.ts']);
     expect(naming(/createBundleFile/)).toEqual(['site-bundle.ts', 'site-run.ts']);
     expect(naming(/site-run|runSitePreflight/)).toEqual(['site-cli.ts', 'site-run.ts']);
     expect(naming(/site-cli|siteCli/)).toEqual(['site-cli-main.ts', 'site-cli.ts']);
@@ -2295,16 +2296,16 @@ describe('isolation', () => {
     expect(text('site-cli.ts').includes('process.')).toBe(false);
   });
 
-  it('the outside spending limits: nothing uses them yet, and they load no wallet, key, journal, payment or signing code and cannot send', () => {
+  it('the outside spending limits: only the payment step uses them, and they load no wallet, key, journal, payment or signing code and cannot send', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const text = (name: string) => readFileSync(join(own, name), 'utf8');
     const naming = (pattern: RegExp) =>
       readdirSync(own)
         .filter((f) => f.endsWith('.ts') && pattern.test(text(f)))
         .sort();
-    expect(naming(/site-policy|reserveSpend|useReservation|reservedSpend/)).toEqual(['site-policy.ts']);
+    expect(naming(/site-policy|reserveSpend|useReservation|reservedSpend/)).toEqual(['site-pay.ts', 'site-policy.ts']);
     expect(naming(/spend-budget|SpendBudget/)).toEqual(['site-policy.ts', 'spend-budget.ts']);
-    expect(naming(/authorisationOf/)).toEqual(['site-gate.ts', 'site-policy.ts']);
+    expect(naming(/authorisationOf/)).toEqual(['site-gate.ts', 'site-pay.ts', 'site-policy.ts']);
     expect(readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8')).not.toMatch(/site-policy|spend-budget/);
     // From the gate, nothing that opens a site or sends.
     const policy = text('site-policy.ts');
@@ -2354,5 +2355,50 @@ describe('isolation', () => {
       "import { createHash } from 'node:crypto';",
       "import { createPublicKey, verify } from 'node:crypto';",
     ]);
+  });
+
+  it('the outside payment step: no source file, script, command or build entry reaches it, and it has no clock, setting, file or output of its own', () => {
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const source = readFileSync(join(own, 'site-pay.ts'), 'utf8');
+    const NAMES = /site-pay(?!ment)|paySite/;
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    // Tracked files and new files not yet committed, tests left out.
+    const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/test/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    expect(files.filter((f) => NAMES.test(readFileSync(join(root, f), 'utf8')))).toEqual([
+      'packages/runner/src/site-pay.ts',
+    ]);
+    // The build has a fixed list of entries, with no pattern that could take in another file.
+    const entries = readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8').match(/'src\/[^']*'/g) ?? [];
+    expect(entries.length > 0 && entries.every((e) => /^'src\/[a-z-]+\.ts'$/.test(e))).toBe(true);
+    const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
+    expect(specifiers.sort()).toEqual([
+      './authorise.js',
+      './journal.js',
+      './payment-header.js',
+      './signer.js',
+      './site-gate.js',
+      './site-payment.js',
+      './site-policy.js',
+      './site-preflight.js',
+      './terms.js',
+      '@dabsproof/core',
+      'node:crypto',
+    ]);
+    expect(source.includes("import { randomBytes } from 'node:crypto';")).toBe(true);
+    expect(source.includes("import type { JournalHandle } from './journal.js';")).toBe(true);
+    expect(
+      /\bimport\s*\(|\brequire\s*\(|\bfetch\b|process\.|console|Date\b|Math\.random|setTimeout|homedir|@noble|\.key\b/.test(
+        source,
+      ),
+    ).toBe(false);
+    // From using the reservation to sending, the only wait is the send itself.
+    const run = source.slice(source.indexOf('const used = useReservation('), source.indexOf('function cheapestOf('));
+    expect(run.match(/await [^(]*\(/g)).toEqual(['await sendPayment(']);
   });
 });
