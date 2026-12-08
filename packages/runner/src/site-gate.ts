@@ -174,7 +174,11 @@ async function open(file: Uint8Array | null, signature: Uint8Array | null, parts
   const paths = routes.map((r) => r.path);
   if (proof.url !== null) paths.push(pathOf(proof.url, authorisation));
   const { address } = found.address;
-  const run: Run = { file, authorisation, address, budget: new RunBudget(paths), parts, stopped: false };
+  const budget = new RunBudget(paths, {
+    requests: authorisation.limits.requests,
+    burstAllowed: authorisation.burstAllowed,
+  });
+  const run: Run = { file, authorisation, address, budget, parts, stopped: false };
   const problem = await proofProblem(run);
   if (problem !== null) return problem;
 

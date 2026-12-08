@@ -84,7 +84,7 @@ describe('a real request trusts only Node’s built-in certificate list', () => 
   });
   it('through the sender itself, with other trust slipped into the request and beside it', async () => {
     const send = sendSiteGet as (...args: unknown[]) => ReturnType<typeof sendSiteGet>;
-    await new RunBudget(['/api/paid']).send('/api/paid', (permit) => {
+    await new RunBudget(['/api/paid'], { requests: 1, burstAllowed: false }).send('/api/paid', (permit) => {
       const ask: SiteAsk = {
         host: HOST,
         address: '8.8.8.8',

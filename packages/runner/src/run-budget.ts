@@ -1,5 +1,6 @@
 // One request counter for a whole run against an outside site: at most 20 requests per route, and at most
-// 10 in flight at once over all routes, shared by every check, burst, preflight and proof request. It is not
+// the authorisation's own total. One request is in flight at a time, or up to 10 over all routes if the
+// authorisation allows bursts. Every check, burst, preflight and proof request shares the count. It is not
 // used by the loopback live script, whose checks each have a RequestBudget of their own. Only the
 // outside gate and sender use it. It sends nothing itself: no network, file, clock or environment.
 //
@@ -9,7 +10,15 @@
 // never become two requests. A request that fails still counts.
 import { HARD_LIMITS, RequestBudget } from './budget.js';
 
-export type RunBudgetCode = 'route-not-listed' | 'route-request-limit' | 'burst-limit';
+export type RunBudgetCode = 'route-not-listed' | 'run-request-limit' | 'route-request-limit' | 'burst-limit';
+
+/** From the authorisation. Both must be given, so that neither limit can be left out by mistake. */
+export interface RunLimits {
+  /** The most requests in the whole run, over all routes, the proof included. */
+  readonly requests: number;
+  /** False means one request at a time. */
+  readonly burstAllowed: boolean;
+}
 
 /** Stands for one counted request. Only send() makes one that usePermit accepts. */
 export interface SendPermit {
@@ -34,14 +43,22 @@ export class RunBudget {
   readonly #counter = new RequestBudget(HARD_LIMITS);
   /** Requests in flight now, over all routes. The counter above has a limit for each route only. */
   #inFlight = 0;
+  readonly #maxInFlight: number;
+  readonly #maxRequests: number;
 
   /** The run's whole list of routes, fixed here, so that a new spelling of a route cannot start a new count. */
-  constructor(routes: readonly string[]) {
+  constructor(routes: readonly string[], limits: RunLimits) {
     const list = Array.isArray(routes) ? [...routes] : [];
     if (list.length === 0 || !list.every((r) => typeof r === 'string' && ROUTE.test(r))) {
       throw new Error('run-budget-routes-invalid');
     }
+    const { requests, burstAllowed } = limits ?? {};
+    if (!Number.isSafeInteger(requests) || requests < 1 || typeof burstAllowed !== 'boolean') {
+      throw new Error('run-budget-limits-invalid');
+    }
     this.#routes = new Set(list);
+    this.#maxRequests = requests;
+    this.#maxInFlight = burstAllowed ? HARD_LIMITS.burst : 1;
   }
 
   /** Counts one request for this route, then calls request once; or refuses, and does neither. */
@@ -50,7 +67,8 @@ export class RunBudget {
     request: (permit: SendPermit) => Promise<T>,
   ): Promise<{ ok: true; value: T } | { ok: false; code: RunBudgetCode }> {
     if (!this.#routes.has(route)) return { ok: false, code: 'route-not-listed' };
-    if (this.#inFlight >= HARD_LIMITS.burst) return { ok: false, code: 'burst-limit' };
+    if (this.#counter.sent() >= this.#maxRequests) return { ok: false, code: 'run-request-limit' };
+    if (this.#inFlight >= this.#maxInFlight) return { ok: false, code: 'burst-limit' };
     const slot = this.#counter.begin(route);
     if (!slot.ok) return slot;
     this.#inFlight += 1;

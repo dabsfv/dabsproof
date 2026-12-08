@@ -18,7 +18,7 @@ import {
 } from '../src/site-gate.js';
 import { type SiteAsk, type SiteSendResult, sendSiteGetVia } from '../src/site-send.js';
 import { loopbackOnly, startLocalHttps, throwawayCertificate } from './local-https.js';
-import { BETA, EXPIRES, HOST, NOW, PAID, PROOF_PATH, STARTS, signedFiles } from './site-files.js';
+import { BETA, BURST, EXPIRES, HOST, NOW, PAID, PROOF_PATH, STARTS, signedFiles } from './site-files.js';
 
 const urls = vi.hoisted(() => ({ checked: [] as unknown[], refuse: null as unknown }));
 vi.mock('../src/site-target.js', async (original) => {
@@ -51,8 +51,8 @@ const reply = (status: number, body = ''): SiteSendResult => ({
 const none = () => Promise.reject(Object.assign(new Error('zqmarker'), { code: 'ENODATA' }));
 
 /** Signed files, and parts that work. Each test changes what it needs to in state. */
-function setUp(method: 'file' | 'dns' = 'file') {
-  const files = signedFiles(method);
+function setUp(method: 'file' | 'dns' = 'file', change: Readonly<Record<string, unknown>> = {}) {
+  const files = signedFiles(method, change);
   const log: string[] = [];
   const asks: SiteAsk[] = [];
   const state = {
@@ -281,6 +281,26 @@ describe('requests', () => {
     expect(codeOf(await getFromSite(target, PAID))).toBe('run-request-limit');
     expect((await getFromSite(target, BETA)).ok).toBe(true);
   });
+  it('the authorisation’s total covers the proof and every route, and one request over it is refused', async () => {
+    const { asks, opened } = setUp('file', { limits: { requests: 3 } });
+    const target = await opened();
+    expect([(await getFromSite(target, PAID)).ok, (await getFromSite(target, BETA)).ok]).toEqual([true, true]);
+    expect(codeOf(await getFromSite(target, BETA))).toBe('run-request-limit');
+    // A proof that can no longer be counted stops the run.
+    expect(codeOf(await recheckSite(target))).toBe('run-request-limit');
+    expect([codeOf(await getFromSite(target, PAID)), asks.length]).toEqual(['site-stopped', 3]);
+  });
+  it('two requests at once need burst permission in the authorisation', async () => {
+    const both = async (change: Readonly<Record<string, unknown>>) => {
+      const { opened } = setUp('file', change);
+      const target = await opened();
+      return (await Promise.all([getFromSite(target, PAID), getFromSite(target, BETA)])).map(codeOf);
+    };
+    expect([await both({}), await both(BURST)]).toEqual([
+      ['ok', 'run-request-limit'],
+      ['ok', 'ok'],
+    ]);
+  });
   it.each([200, 204, 400, 402, 403, 404, 409])('a %i is an ordinary reply', async (status) => {
     const { state, opened } = setUp();
     state.page = async () => reply(status);
@@ -323,7 +343,7 @@ describe('stop rules', () => {
     expect(asks.length).toBe(2);
   });
   it('a request in flight when the run stops still finishes, and nothing new starts', async () => {
-    const { state, asks, opened } = setUp();
+    const { state, asks, opened } = setUp('file', BURST);
     const target = await opened();
     let finish: (r: SiteSendResult) => void = () => {};
     state.page = () => new Promise((done) => (finish = done));
@@ -387,7 +407,7 @@ describe('recheckSite', () => {
     const one = await ended.opened();
     ended.state.now = EXPIRES;
     expect([codeOf(await recheckSite(one)), ended.asks.length]).toEqual(['authorisation-expired', 1]);
-    const { files, state, opened } = setUp();
+    const { files, state, opened } = setUp('file', BURST);
     const target = await opened();
     let finish: (r: SiteSendResult) => void = () => {};
     state.proof = () => new Promise((done) => (finish = done));
@@ -403,7 +423,7 @@ describe('with the real sender, on 127.0.0.1', () => {
   const certificate = throwawayCertificate(HOST);
   /** The checked address's traffic goes to the local server; every address asked for is kept. */
   async function local(handler: Parameters<typeof startLocalHttps>[1]) {
-    const s = setUp();
+    const s = setUp('file', BURST);
     const server = await startLocalHttps(certificate, handler);
     const addresses: string[] = [];
     const parts: GateParts = {

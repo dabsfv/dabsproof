@@ -54,7 +54,7 @@ async function serveTcp(onSocket: (socket: Socket) => void): Promise<number> {
   return (server.address() as AddressInfo).port;
 }
 
-const newBudget = () => new RunBudget([PATH, '/other']);
+const newBudget = () => new RunBudget([PATH, '/other'], { requests: 100, burstAllowed: true });
 /** One request through a budget, as the gate will make it. */
 async function get(port: number, ask: Partial<SiteAsk> = {}, via: Partial<SendVia> = {}, budget = newBudget()) {
   const sent = await budget.send(PATH, (permit) =>

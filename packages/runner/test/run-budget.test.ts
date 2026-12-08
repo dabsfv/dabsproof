@@ -2,12 +2,14 @@
 // its calls, and it obeys the rule a real one must, which is no request without a usable permit.
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { RunBudget, type SendPermit, usePermit } from '../src/run-budget.js';
+import { RunBudget, type RunLimits, type SendPermit, usePermit } from '../src/run-budget.js';
 
 const PAID = '/api/paid';
 const BETA = '/api/beta';
 const PROOF = '/.well-known/proof.txt';
 const ROUTES = [PAID, BETA, PROOF];
+/** The most an authorisation can allow. */
+const MOST: RunLimits = { requests: 100, burstAllowed: true };
 
 /** A fake sender: log holds the route of each request that would have left. */
 function fakeSender() {
@@ -21,8 +23,8 @@ function fakeSender() {
 }
 
 /** One counter and one fake sender; go(route, n) tries n requests at the same moment and gives their results. */
-function setUp(routes: readonly string[] = ROUTES) {
-  const budget = new RunBudget(routes);
+function setUp(routes: readonly string[] = ROUTES, limits: RunLimits = MOST) {
+  const budget = new RunBudget(routes, limits);
   const { log, request } = fakeSender();
   const go = async (route: string, n = 1) => {
     const all = Array.from({ length: n }, () => budget.send(route, (permit) => request(permit, route)));
@@ -141,7 +143,57 @@ describe('a refusal sends nothing and takes no slot', () => {
     list.push(BETA);
     expect(await go(BETA)).toEqual(['route-not-listed']);
     for (const bad of [undefined, null, PAID, [], ['api/paid'], ['/a?x=1'], ['/a#b'], ['/a b'], ['/a\\b'], [PAID, 1]]) {
-      expect(() => new RunBudget(bad as string[])).toThrow(/^run-budget-routes-invalid$/);
+      expect(() => new RunBudget(bad as string[], MOST)).toThrow(/^run-budget-routes-invalid$/);
+    }
+  });
+});
+
+describe('the authorisation’s own limits', () => {
+  it('the total is for the whole run: the last one is sent, and one more is refused on every route', async () => {
+    for (const requests of [1, 2, 3, 25]) {
+      const { budget, log, go, oneByOne } = setUp(ROUTES, { ...MOST, requests });
+      expect(await go(PROOF)).toEqual(['sent']);
+      expect(await oneByOne(PAID, Math.min(requests - 1, 20))).toEqual(times(Math.min(requests - 1, 20), 'sent'));
+      expect(await oneByOne(BETA, Math.max(requests - 21, 0))).toEqual(times(Math.max(requests - 21, 0), 'sent'));
+      for (const route of ROUTES) expect(await go(route)).toEqual(['run-request-limit']);
+      expect([log.length, budget.sent()]).toEqual([requests, requests]);
+    }
+  });
+
+  it('100 are sent and the 101st is refused, with routes still below 20', async () => {
+    const routes = ['/a', '/b', '/c', '/d', '/e', PROOF];
+    const { budget, go, oneByOne } = setUp(routes);
+    for (const route of routes.slice(0, 5)) await oneByOne(route, 19);
+    expect(await oneByOne(PROOF, 6)).toEqual([...times(5, 'sent'), 'run-request-limit']);
+    expect([await go('/a'), budget.sent('/a'), budget.sent()]).toEqual([['run-request-limit'], 19, 100]);
+  });
+
+  it('a burst that would pass the total is cut off at it, and a request that fails still counts', async () => {
+    const { budget, log, go } = setUp(ROUTES, { ...MOST, requests: 5 });
+    const fail = budget.send(PAID, async () => {
+      throw new Error('made-up failure');
+    });
+    await expect(fail).rejects.toThrow('made-up failure');
+    expect(await go(PAID, 10)).toEqual([...times(4, 'sent'), ...times(6, 'run-request-limit')]);
+    expect([log.length, budget.sent()]).toEqual([4, 5]);
+  });
+
+  it('without burst permission there is one request at a time, over all routes', async () => {
+    const { budget, log, go, oneByOne } = setUp(ROUTES, { ...MOST, burstAllowed: false });
+    expect(await go(PAID, 2)).toEqual(['sent', 'burst-limit']);
+    expect(await Promise.all([go(PAID), go(BETA), go(PROOF)])).toEqual([['sent'], ['burst-limit'], ['burst-limit']]);
+    // A refusal counts nothing, and the next one goes once the first has ended.
+    expect(await oneByOne(BETA, 3)).toEqual(times(3, 'sent'));
+    expect([log.length, budget.sent()]).toEqual([5, 5]);
+  });
+
+  it('both limits must be given and make sense, or there is no budget', () => {
+    const bad: unknown[] = [undefined, null, {}, { requests: 100 }, { burstAllowed: true }];
+    for (const requests of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '100', null])
+      bad.push({ ...MOST, requests });
+    for (const burstAllowed of [undefined, null, 1, 'true']) bad.push({ ...MOST, burstAllowed });
+    for (const limits of bad) {
+      expect(() => new RunBudget(ROUTES, limits as RunLimits)).toThrow(/^run-budget-limits-invalid$/);
     }
   });
 });

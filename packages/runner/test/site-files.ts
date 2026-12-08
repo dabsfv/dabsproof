@@ -13,7 +13,10 @@ export const STARTS = seconds('2026-12-08T09:00:00Z');
 export const NOW = seconds('2026-12-09T09:00:00Z');
 export const EXPIRES = seconds('2026-12-11T09:00:00Z');
 
-export function signedFiles(method: 'file' | 'dns') {
+/** Added to a made-up file, so that it allows bursts. */
+export const BURST = { burstAllowed: true, facilitatorPermission: true };
+
+export function signedFiles(method: 'file' | 'dns', change: Readonly<Record<string, unknown>> = {}) {
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
   const key = Buffer.from(publicKey.export({ format: 'jwk' }).x ?? '', 'base64url');
   const value = {
@@ -36,6 +39,7 @@ export function signedFiles(method: 'file' | 'dns') {
     },
     statementVersion: 1,
     statement: STATEMENT,
+    ...change,
   };
   const file = new TextEncoder().encode(`${JSON.stringify(value, null, 2)}\n`);
   const signature = new TextEncoder().encode(`${sign(null, file, privateKey).toString('base64')}\n`);
