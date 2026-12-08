@@ -32,7 +32,7 @@ export const REFUSED_SETTINGS = [
   'NODE_OPTIONS',
   'SSL_CERT_FILE',
   'SSL_CERT_DIR',
-  'NODE_OPENSSL_CONF',
+  'OPENSSL_CONF',
 ] as const;
 
 export const TARGET_SENTENCES = Object.freeze({

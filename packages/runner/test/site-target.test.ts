@@ -550,7 +550,7 @@ describe('the lookup', () => {
       'NODE_OPTIONS',
       'SSL_CERT_FILE',
       'SSL_CERT_DIR',
-      'NODE_OPENSSL_CONF',
+      'OPENSSL_CONF',
     ]);
     const on = [
       ...REFUSED_SETTINGS.flatMap((name) => ['0', '1', ''].map((value) => ({ [name]: value }))),
