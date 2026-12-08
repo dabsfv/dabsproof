@@ -2097,7 +2097,7 @@ describe('isolation', () => {
     expect(outside.filter((f) => readFileSync(join(root, f), 'utf8').includes('live-cli-main'))).toEqual([]);
   });
 
-  it('outside sites: only the listed files can open a connection, and nothing uses the outside sender yet', () => {
+  it('outside sites: only the listed files can open a connection, and nothing uses the outside sender or the real parts yet', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
@@ -2110,15 +2110,20 @@ describe('isolation', () => {
         .sort();
     const NETWORK =
       /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)['"`](?:node:)?(?:http|https|http2|net|tls|dns|dgram)(?:\/promises)?['"`]/;
-    expect(naming(NETWORK)).toEqual(['chain-process.ts', 'site-send.ts', 'standin.ts']);
+    expect(naming(NETWORK)).toEqual(['chain-process.ts', 'site-parts.ts', 'site-send.ts', 'standin.ts']);
     expect(naming(/\bfetch\s*\(/)).toEqual(['send.ts']);
     expect(naming(/site-send|sendSiteGet/)).toEqual(['site-send.ts']);
+    expect(naming(/site-parts|realParts|newStepOn/)).toEqual(['site-parts.ts']);
     const importsOf = (name: string) =>
       [...text(name).matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '').sort();
     expect(importsOf('site-send.ts')).toEqual(['./run-budget.js', 'node:https', 'node:tls']);
-    for (const name of ['site-send.ts']) {
+    expect(importsOf('site-parts.ts')).toEqual(['node:dns/promises', 'node:os']);
+    for (const name of ['site-send.ts', 'site-parts.ts']) {
       expect(/\bimport\s*\(|\brequire\s*\(|console|process\.std/.test(text(name)), name).toBe(false);
     }
+    // From the process, the settings and the startup flags only. The DNS servers are never changed.
+    expect(text('site-parts.ts').match(/process\.\w+/g)).toEqual(['process.env', 'process.execArgv']);
+    expect(text('site-parts.ts').includes('setServers')).toBe(false);
     const send = text('site-send.ts');
     expect(send.match(/rejectUnauthorized: \w+/g)).toEqual(['rejectUnauthorized: true']);
     expect(/checkServerIdentity|insecureHTTPParser|setHeader|process\./.test(send)).toBe(false);

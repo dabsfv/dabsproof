@@ -436,6 +436,7 @@ function fakes(four: Fake, six: Fake, change: Partial<LookupDeps> = {}) {
     },
     ownAddresses: OWN,
     settings: {},
+    startupFlags: [],
     ...change,
   };
   return { deps, log, timer };
@@ -551,6 +552,8 @@ describe('the lookup', () => {
       'SSL_CERT_FILE',
       'SSL_CERT_DIR',
       'OPENSSL_CONF',
+      'NODE_USE_SYSTEM_CA',
+      'NODE_DEBUG',
     ]);
     const on = [
       ...REFUSED_SETTINGS.flatMap((name) => ['0', '1', ''].map((value) => ({ [name]: value }))),
@@ -563,6 +566,22 @@ describe('the lookup', () => {
     }
     const { deps } = fakes([GOOD4], [], { settings: { PATH: '/usr/bin', NODE_ENV: 'test' } });
     expect(codeOf(await lookUpSite(AUTHORISATION, deps))).toBe('ok');
+  });
+
+  it('any startup flag, or a list of flags that cannot be read, stops it before anything is looked up', async () => {
+    for (const startupFlags of [
+      ['--use-env-proxy'],
+      ['--use-system-ca'],
+      ['--made-up'],
+      [''],
+      '',
+      {},
+      null,
+      undefined,
+    ]) {
+      const { deps, log } = fakes([GOOD4], [], { startupFlags });
+      expect([codeOf(await lookUpSite(AUTHORISATION, deps)), log]).toEqual(['node-setting', []]);
+    }
   });
 
   it('unreadable own addresses stop it before anything is looked up', async () => {

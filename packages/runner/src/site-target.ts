@@ -23,7 +23,8 @@ export const LOOKUP_TIMEOUT_MS = 5000;
 export const MAX_ADDRESSES = 16;
 /**
  * Settings that can weaken the certificate check, change which certificates are trusted, or send traffic
- * elsewhere. NODE_OPTIONS is here because it can do any of these through flags. Any of them refuses the run.
+ * elsewhere. NODE_OPTIONS is here because it can do any of these through flags, and NODE_DEBUG because it can
+ * print what is sent. Any of them refuses the run, and so does any flag given to Node when it was started.
  */
 export const REFUSED_SETTINGS = [
   'NODE_TLS_REJECT_UNAUTHORIZED',
@@ -33,6 +34,8 @@ export const REFUSED_SETTINGS = [
   'SSL_CERT_FILE',
   'SSL_CERT_DIR',
   'OPENSSL_CONF',
+  'NODE_USE_SYSTEM_CA',
+  'NODE_DEBUG',
 ] as const;
 
 export const TARGET_SENTENCES = Object.freeze({
@@ -40,7 +43,7 @@ export const TARGET_SENTENCES = Object.freeze({
   'target-port': 'Only the standard https port is allowed.',
   'target-host-mismatch': 'That host is not the one in the authorisation.',
   'url-not-listed': SITE_SENTENCES['url-not-listed'],
-  'node-setting': 'A Node setting that can weaken or redirect connections is on. Turn it off and try again.',
+  'node-setting': 'A Node setting or startup flag that this tool does not allow is on. Turn it off and try again.',
   'own-addresses-unknown': "This computer's own addresses could not be read, so nothing was sent.",
   'lookup-timeout': 'Looking up the host took too long, so nothing was sent.',
   'lookup-failed': 'The host could not be looked up, so nothing was sent.',
@@ -248,6 +251,8 @@ export interface LookupDeps {
   readonly ownAddresses: unknown;
   /** Node's settings as a plain object of names and values. */
   readonly settings: unknown;
+  /** The flags Node was started with, as a list. Anything but an empty list is refused. */
+  readonly startupFlags: unknown;
 }
 
 /** The address a later step may connect to. Plain data: no sender accepts it as a target. */
@@ -283,7 +288,8 @@ export async function lookUpSite(
   authorisation: SiteAuthorisation,
   deps: LookupDeps,
 ): Promise<{ readonly ok: true; readonly address: SiteAddress } | SiteTargetRefusal> {
-  if (settingIsOn(deps.settings)) return no('node-setting');
+  const noFlags = Array.isArray(deps.startupFlags) && deps.startupFlags.length === 0;
+  if (settingIsOn(deps.settings) || !noFlags) return no('node-setting');
   if (ownBytes(deps.ownAddresses) === null) return no('own-addresses-unknown');
   const { host } = authorisation;
 
