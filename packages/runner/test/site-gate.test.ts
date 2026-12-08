@@ -14,8 +14,11 @@ import {
   getFromSite,
   openSiteWith,
   recheckSite,
+  requestsSent,
+  roomFor,
   type SiteTarget,
   stopForChangedTerms,
+  timeOf,
 } from '../src/site-gate.js';
 import { type SiteAsk, type SiteSendResult, sendSiteGetVia } from '../src/site-send.js';
 import { loopbackOnly, startLocalHttps, throwawayCertificate } from './local-https.js';
@@ -279,6 +282,85 @@ describe('authorisationOf', () => {
     expect(authorisationOf(target)).toMatchObject({ ok: false, code: 'authorisation-expired' });
     state.now = NOW;
     expect(authorisationOf(target)).toMatchObject({ ok: false, code: 'site-stopped' });
+  });
+});
+
+describe('timeOf and roomFor', () => {
+  it('send nothing and count nothing, however often they are asked', async () => {
+    const { asks, log, opened } = setUp('file', BURST);
+    const target = await opened();
+    const before = [asks.length, requestsSent(target), log.filter((entry) => entry !== 'time')];
+    for (let i = 0; i < 100; i++) {
+      expect(timeOf(target)).toEqual({ ok: true, now: NOW, expires: EXPIRES });
+      expect(roomFor(target, PAID, 10, 20)).toBe(true);
+      expect(roomFor(target, PAID, 10, 21)).toBe(false);
+    }
+    expect([asks.length, requestsSent(target), log.filter((entry) => entry !== 'time')]).toEqual(before);
+    expect(Object.isFrozen(timeOf(target))).toBe(true);
+    // The route still has all 20 of its requests.
+    for (let i = 0; i < 20; i++) expect((await getFromSite(target, PAID)).ok).toBe(true);
+  });
+  it('a target that is not real has no time and no room', async () => {
+    const target = await setUp().opened();
+    for (const fake of [{}, { ...target }, Object.create(target), new Proxy(target, {}), null, PAID] as SiteTarget[]) {
+      expect([codeOf(timeOf(fake)), roomFor(fake, PAID, 1, 1)]).toEqual(['target-not-open', false]);
+    }
+  });
+  it('a run that has stopped, or whose authorisation has ended, has no time and no room', async () => {
+    const stopped = await setUp().opened();
+    stopForChangedTerms(stopped);
+    expect([codeOf(timeOf(stopped)), roomFor(stopped, PAID, 1, 1)]).toEqual(['site-stopped', false]);
+    for (const now of [EXPIRES, EXPIRES + 1, STARTS - 1, Number.NaN]) {
+      for (const ask of ['time', 'room']) {
+        const { state, opened } = setUp();
+        const target = await opened();
+        state.now = now;
+        if (ask === 'time') expect(codeOf(timeOf(target))).toBe('authorisation-expired');
+        else expect(roomFor(target, PAID, 1, 1)).toBe(false);
+        // It stays stopped if the clock goes back.
+        state.now = NOW;
+        expect([codeOf(timeOf(target)), roomFor(target, PAID, 1, 1)]).toEqual(['site-stopped', false]);
+      }
+    }
+  });
+  it('the last second counts, and a clock that passes the end between two looks gives no time', async () => {
+    const last = setUp();
+    const target = await last.opened();
+    last.state.now = EXPIRES - 1;
+    expect(timeOf(target)).toEqual({ ok: true, now: EXPIRES - 1, expires: EXPIRES });
+
+    const { parts, files } = setUp();
+    const looks: number[] = [];
+    const opened = await openSiteWith(files.file, files.signature, { ...parts, now: () => looks.shift() ?? NOW });
+    if (!opened.ok) throw new Error(opened.code);
+    looks.push(EXPIRES - 1, EXPIRES);
+    expect(codeOf(timeOf(opened.target))).toBe('authorisation-expired');
+    expect(codeOf(await getFromSite(opened.target, PAID))).toBe('site-stopped');
+  });
+  it('there is room for listed routes only, never the proof, and the proof’s own request counts towards the total', async () => {
+    const target = await setUp('file', { limits: { requests: 3 } }).opened();
+    expect([roomFor(target, PAID, 1, 2), roomFor(target, PAID, 1, 3)]).toEqual([true, false]);
+    for (const url of [
+      `https://${HOST}${PROOF_PATH}`,
+      `${PAID}?x=1`,
+      `${PAID}/`,
+      '/api/paid',
+      'https://other.example.com/',
+    ]) {
+      expect(roomFor(target, url, 1, 1), url).toBe(false);
+    }
+  });
+  it('there is no room for two at once without burst permission, or while a request is open', async () => {
+    const { state, opened } = setUp();
+    const target = await opened();
+    expect([roomFor(target, PAID, 1, 2), roomFor(target, PAID, 2, 2)]).toEqual([true, false]);
+    let finish = (_reply: SiteSendResult) => {};
+    state.page = () => new Promise((done) => (finish = done));
+    const open = getFromSite(target, BETA);
+    expect(roomFor(target, PAID, 1, 1)).toBe(false);
+    finish(reply(402));
+    await open;
+    expect(roomFor(target, PAID, 1, 1)).toBe(true);
   });
 });
 

@@ -223,6 +223,65 @@ describe('the authorisation’s own limits', () => {
   });
 });
 
+describe('room', () => {
+  const ONE_AT_A_TIME: RunLimits = { ...MOST, burstAllowed: false };
+
+  it('counts nothing and holds no place, however often it is asked', async () => {
+    const { budget, log, go } = setUp();
+    for (let i = 0; i < 200; i++) expect(budget.room(PAID, 10, 20)).toBe(true);
+    expect([budget.sent(), budget.sent(PAID), log]).toEqual([0, 0, []]);
+    expect([await go(PAID, 10), await go(PAID, 10)]).toEqual([times(10, 'sent'), times(10, 'sent')]);
+  });
+
+  it('keeps to 20 for a route, and to the total for the run', async () => {
+    const { budget, oneByOne } = setUp(ROUTES, { ...MOST, requests: 25 });
+    expect([budget.room(PAID, 1, 20), budget.room(PAID, 1, 21)]).toEqual([true, false]);
+    await oneByOne(PAID, 15);
+    expect([budget.room(PAID, 1, 5), budget.room(PAID, 1, 6)]).toEqual([true, false]);
+    expect([budget.room(BETA, 1, 10), budget.room(BETA, 1, 11)]).toEqual([true, false]);
+  });
+
+  it('keeps to 10 at once, or to 1 without burst permission', () => {
+    const [burst, single] = [setUp().budget, setUp(ROUTES, ONE_AT_A_TIME).budget];
+    expect([burst.room(PAID, 10, 10), burst.room(PAID, 11, 11)]).toEqual([true, false]);
+    expect([single.room(PAID, 1, 2), single.room(PAID, 2, 2)]).toEqual([true, false]);
+  });
+
+  it('is false while any request is in flight, to any route, and true again after it, even if it failed', async () => {
+    const { budget } = setUp();
+    for (const fails of [false, true]) {
+      let finish = () => {};
+      const open = budget.send(BETA, () => new Promise<void>((done, fail) => (finish = fails ? fail : done)));
+      expect([budget.room(PAID, 1, 1), budget.room(BETA, 1, 1)]).toEqual([false, false]);
+      finish();
+      await open.catch(() => {});
+      expect([budget.room(PAID, 1, 1), budget.room(BETA, 1, 1)]).toEqual([true, true]);
+    }
+  });
+
+  it('is false for a route that is not listed, or numbers that make no sense', () => {
+    const { budget } = setUp();
+    for (const route of ['/other', `${PAID}/`, `${PAID}?x=1`, '', undefined]) {
+      expect(budget.room(route as string, 1, 1)).toBe(false);
+    }
+    const bad: [unknown, unknown][] = [
+      [0, 0],
+      [0, 1],
+      [2, 1],
+      [-1, 1],
+      [1, -1],
+      [1.5, 2],
+      [1, 1.5],
+      ['1', 1],
+      [1, '1'],
+    ];
+    bad.push([Number.NaN, 1], [1, Number.NaN], [1, Number.POSITIVE_INFINITY], [undefined, 1], [1, undefined], [1n, 1n]);
+    for (const [atOnce, total] of bad) {
+      expect(budget.room(PAID, atOnce as number, total as number), `${atOnce} ${total}`).toBe(false);
+    }
+  });
+});
+
 describe('no request without a count', () => {
   it('the sender refuses without a permit, with a made-up one, and with one for another route', async () => {
     const { budget, log, request } = setUp();

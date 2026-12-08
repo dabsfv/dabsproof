@@ -86,6 +86,17 @@ export class RunBudget {
     }
   }
 
+  /**
+   * Read-only: true if nothing is in flight now and this many more requests to this route would all fit, with
+   * atOnce of them at the same moment. It counts nothing and holds no place.
+   */
+  room(route: string, atOnce: number, total: number): boolean {
+    if (!this.#routes.has(route) || this.#inFlight !== 0) return false;
+    if (!Number.isSafeInteger(atOnce) || !Number.isSafeInteger(total) || atOnce < 1 || total < atOnce) return false;
+    if (atOnce > this.#maxInFlight || this.#counter.sent() + total > this.#maxRequests) return false;
+    return this.#counter.sent(route) + total <= HARD_LIMITS.requestsPerRoute;
+  }
+
   /** Read-only: the requests counted so far for this route, or over all routes when none is given. */
   sent(route?: string): number {
     return this.#counter.sent(route);

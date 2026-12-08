@@ -229,6 +229,31 @@ export function authorisationOf(target: SiteTarget): SiteAuthorisation | GateRef
   return 'ok' in run ? run : run.authorisation;
 }
 
+export type SiteTime = { readonly ok: true; readonly now: number; readonly expires: number } | GateRefusal;
+/**
+ * The gate's own time and the end of the authorisation, in whole seconds, so that a payment never uses a
+ * caller's clock. The time given is always before the end. It sends nothing and counts nothing.
+ */
+export function timeOf(target: SiteTarget): SiteTime {
+  const run = openRun(target);
+  if ('ok' in run) return run;
+  const { starts, expires } = run.authorisation;
+  const now = run.parts.now();
+  if (!(now >= starts && now < expires)) return stop(run, no('authorisation-expired'));
+  return Object.freeze({ ok: true, now, expires });
+}
+
+/**
+ * True if the run is open, nothing is in flight, and this many more requests to this listed route would all
+ * fit, with atOnce of them at the same moment. It sends nothing, counts nothing and holds no place.
+ */
+export function roomFor(target: SiteTarget, url: string, atOnce: number, total: number): boolean {
+  const run = openRun(target);
+  if ('ok' in run) return false;
+  const route = run.authorisation.routes.find((r) => r.url === url);
+  return route !== undefined && run.budget.room(route.path, atOnce, total);
+}
+
 /** Read-only: the requests counted so far, to one path or in all. */
 export const requestsSent = (target: SiteTarget, path?: string): number => runs.get(target)?.budget.sent(path) ?? 0;
 
