@@ -21,7 +21,7 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RequestBudget } from '../src/budget.js';
 import { openJournal } from '../src/journal.js';
-import { type PayInput, payOnce, SETTLEMENT_PATHS } from '../src/pay.js';
+import { type PayInput, payOnce, payThenReplay, SETTLEMENT_PATHS } from '../src/pay.js';
 import { TRANSFER_DOMAIN, transferDigest } from '../src/typed-data.js';
 import { walletFolderParts } from '../src/wallet-path.js';
 
@@ -56,6 +56,16 @@ vi.mock('@dabsproof/core', async (importOriginal) => {
     return real.recordRequest(...args);
   }) as typeof real.recordRequest;
   return { ...real, recordRequest };
+});
+// sendLocal, passed through unless a test asks for paid requests to be refused before they leave.
+const sendFault = vi.hoisted(() => ({ refusePaid: false }));
+vi.mock('../src/send.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/send.js')>();
+  const sendLocal: typeof real.sendLocal = async (...args) =>
+    sendFault.refusePaid && 'PAYMENT-SIGNATURE' in (args[4] ?? {})
+      ? { ok: false, code: 'path-invalid' }
+      : real.sendLocal(...args);
+  return { ...real, sendLocal };
 });
 
 const PREFIX = 'pay-test-';
@@ -259,6 +269,7 @@ beforeEach(() => {
   seen.failWriteAt = 0;
   coreFault.calls = 0;
   coreFault.throwOnCall = 0;
+  sendFault.refusePaid = false;
 });
 
 describe('pay: one paid request', () => {
@@ -615,12 +626,32 @@ describe('pay: after the intent line', () => {
     });
   });
 
+  it('a signer refusal counts nothing as spent, as nothing was signed', async () => {
+    await withSetup(async ({ input }) => {
+      expect((await payOnce({ ...input, payer: `0x${'7'.repeat(40)}` })).spent).toBe('0');
+    });
+  });
+
+  it('a signed payment that never leaves (send-failed) still counts as spent, sent once or as copies', async () => {
+    for (const pay of [payOnce, (input: PayInput) => payThenReplay(input, { first: 2, later: 1 })]) {
+      await withSetup(async ({ seller, input, lines }) => {
+        sendFault.refusePaid = true;
+        const r = await pay(input);
+        sendFault.refusePaid = false;
+        expect(r).toMatchObject({ ok: true, outcome: 'send-failed', reason: 'path-invalid', spent: '1000' });
+        expect(evs(lines())).toEqual(['intent', 'signed', 'send-begin', 'outcome:send-failed']);
+        expect([seller.unpaid, seller.paid]).toEqual([1, 0]);
+      });
+    }
+  });
+
   it('a journal write failure at intent, signed, send-begin or outcome stops there; only the outcome case sent; the next open says what is left', async () => {
     const cases = [
-      { at: 1, stage: 'intent', sent: 0, next: 'ok' },
-      { at: 2, stage: 'signed', sent: 0, next: 'intent' },
-      { at: 3, stage: 'send-begin', sent: 0, next: 'signed' },
-      { at: 4, stage: 'outcome', sent: 1, next: 'send-begin' },
+      // Nothing is signed before the intent line is written. From signing on, the value counts as spent.
+      { at: 1, stage: 'intent', sent: 0, next: 'ok', spent: '0' },
+      { at: 2, stage: 'signed', sent: 0, next: 'intent', spent: '1000' },
+      { at: 3, stage: 'send-begin', sent: 0, next: 'signed', spent: '1000' },
+      { at: 4, stage: 'outcome', sent: 1, next: 'send-begin', spent: '1000' },
     ];
     for (const c of cases) {
       await withSetup(async ({ seller, input, journalDir }) => {
@@ -636,7 +667,7 @@ describe('pay: after the intent line', () => {
             stage: c.stage,
             reason: 'journal-write-failed',
             journaled: false,
-            spent: '0',
+            spent: c.spent,
           });
         }
         expect(seller.paid, c.stage).toBe(c.sent);

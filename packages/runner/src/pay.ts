@@ -11,11 +11,12 @@
 // those is could-not-verify, with receipt-no-transaction, receipt-network-mismatch or
 // receipt-amount-mismatch. Payment-refused means a 402 after the paid request left; the payment may
 // still settle later, so its value counts as spent. Anything else after the paid request left is
-// could-not-verify, and its value counts as spent too. Raw replies go through core's recordRequest
-// and are then dropped. No result holds the signature, the nonce, the header text, a raw body or raw
-// headers. Every result carries the settlement path the caller declared (one of SETTLEMENT_PATHS);
-// it is the caller's word, not something seen here, and any other value is refused before anything
-// is sent.
+// could-not-verify, and its value counts as spent too. So does a payment that was signed and never
+// sent: the value counts from the moment of signing, whatever happens next. Raw replies go through
+// core's recordRequest and are then dropped. No result holds the signature, the nonce, the header
+// text, a raw body or raw headers. Every result carries the settlement path the caller declared (one
+// of SETTLEMENT_PATHS); it is the caller's word, not something seen here, and any other value is
+// refused before anything is sent.
 //
 // payThenReplay, for replay checks: the same steps and the same four journal lines, but the budget
 // step takes one shared slot for each first-wave copy (1 to 10), all or none, and the send step
@@ -104,7 +105,7 @@ export type PayResult =
       status: number | null;
       reason: string | null;
       terms: PayTerms;
-      /** The value for paid, payment-refused and could-not-verify; '0' only for send-failed. */
+      /** The value, whatever the outcome: it counts from the moment of signing. */
       spent: string;
       unpaidRecord: RequestRecord;
       paidRecord: RequestRecord | null;
@@ -119,7 +120,7 @@ export type PayResult =
       reason: string;
       policyReason?: string;
       unpaidRecord: RequestRecord | null;
-      /** '0', unless the code failed after send-begin: then the value, as could-not-verify. */
+      /** '0' if it stopped before anything was signed; otherwise the value. */
       spent: string;
       journaled: boolean;
       /** The declared settlement path; null only if the input, or the path itself, was refused at input. */
@@ -346,6 +347,7 @@ async function attempt<T>(
   };
   let stage: PayStage = 'unpaid';
   let unpaidRecord: RequestRecord | null = null;
+  /** What counts as spent: '0' until a payment is signed. */
   let value = '0';
   const fail = (reason: string, journaled: boolean, policyReason?: string): Failure =>
     deepFreeze({
@@ -354,7 +356,7 @@ async function attempt<T>(
       reason,
       ...(policyReason === undefined ? {} : { policyReason }),
       unpaidRecord,
-      spent: stage === 'send' ? value : '0',
+      spent: value,
       journaled,
       settlementPath,
     });
@@ -429,6 +431,7 @@ async function attempt<T>(
         stage = 'sign';
         const signedPlan = signPlan({ home, plan, fingerprint });
         if (!signedPlan.ok) return refused(signedPlan.reason);
+        value = terms.value;
         stage = 'signed';
         const signedLine = line({ ev: 'signed', fp });
         if (!signedLine.ok) return fail(signedLine.reason, false);
@@ -446,7 +449,6 @@ async function attempt<T>(
         if (!begin.ok) return fail(begin.reason, false);
 
         stage = 'send';
-        value = terms.value;
         // The header text lives in this object and the send phase only; it is never returned or kept.
         const paidHeaders = { ...headers, [built.header.name]: headerValue };
         const sent = await send({ target, route, path, url, ctx, terms, paidHeaders, budget, slots: shared });
@@ -464,7 +466,7 @@ async function attempt<T>(
           route,
           fp,
           terms,
-          spent: outcome === 'send-failed' ? '0' : terms.value,
+          spent: value,
           unpaidRecord,
           journaled: closing.ok,
           settlementPath,
@@ -540,7 +542,7 @@ export type ReplayResult =
       reason: string | null;
       status: number | null;
       terms: PayTerms;
-      /** The value once if any copy left the machine; '0' only for send-failed. */
+      /** The value once, whatever the outcome: it counts from the moment of signing. */
       spent: string;
       journaled: boolean;
       settlementPath: SettlementPath;
