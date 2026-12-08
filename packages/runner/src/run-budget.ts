@@ -1,7 +1,7 @@
 // One request counter for a whole run against an outside site: at most 20 requests per route, and at most
 // 10 in flight at once over all routes, shared by every check, burst, preflight and proof request. It is not
-// used by the loopback live script, whose checks each have a RequestBudget of their own, and nothing in the
-// runner uses it yet. It sends nothing itself: no network, file, clock or environment.
+// used by the loopback live script, whose checks each have a RequestBudget of their own. So far only the
+// outside sender uses it, for its permits. It sends nothing itself: no network, file, clock or environment.
 //
 // The only way to a request is send(): it counts first, then calls the caller's function once, with a
 // permit. A refusal never calls that function and counts nothing. The sender must hand the permit to

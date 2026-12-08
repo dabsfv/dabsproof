@@ -2096,4 +2096,32 @@ describe('isolation', () => {
     expect(outside.length > 0).toBe(true);
     expect(outside.filter((f) => readFileSync(join(root, f), 'utf8').includes('live-cli-main'))).toEqual([]);
   });
+
+  it('outside sites: only the listed files can open a connection, and nothing uses the outside sender yet', () => {
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const srcFiles = readdirSync(own, { recursive: true })
+      .map((f) => join(own, String(f)))
+      .filter((f) => statSync(f).isFile());
+    const text = (name: string) => readFileSync(join(own, name), 'utf8');
+    const naming = (pattern: RegExp) =>
+      srcFiles
+        .filter((f) => pattern.test(readFileSync(f, 'utf8')))
+        .map((f) => basename(f))
+        .sort();
+    const NETWORK =
+      /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)['"`](?:node:)?(?:http|https|http2|net|tls|dns|dgram)(?:\/promises)?['"`]/;
+    expect(naming(NETWORK)).toEqual(['chain-process.ts', 'site-send.ts', 'standin.ts']);
+    expect(naming(/\bfetch\s*\(/)).toEqual(['send.ts']);
+    expect(naming(/site-send|sendSiteGet/)).toEqual(['site-send.ts']);
+    const importsOf = (name: string) =>
+      [...text(name).matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '').sort();
+    expect(importsOf('site-send.ts')).toEqual(['./run-budget.js', 'node:https', 'node:tls']);
+    for (const name of ['site-send.ts']) {
+      expect(/\bimport\s*\(|\brequire\s*\(|console|process\.std/.test(text(name)), name).toBe(false);
+    }
+    const send = text('site-send.ts');
+    expect(send.match(/rejectUnauthorized: \w+/g)).toEqual(['rejectUnauthorized: true']);
+    expect(/checkServerIdentity|insecureHTTPParser|setHeader|process\./.test(send)).toBe(false);
+    expect(/cookie|\bauthorization\b|x-forwarded|proxy-|payment-/i.test(send)).toBe(false);
+  });
 });

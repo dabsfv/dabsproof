@@ -195,11 +195,11 @@ describe('no request without a count', () => {
     expect(source.indexOf('this.#counter.begin(route)')).toBeLessThan(source.indexOf('request(permit)'));
   });
 
-  it('nothing else in the runner uses it yet, so the loopback live script is unchanged', () => {
+  it('only the outside sender uses it, so the loopback live script is unchanged', () => {
     const dir = new URL('../src/', import.meta.url);
     const files = readdirSync(dir).filter((f) => f.endsWith('.ts') && f !== 'run-budget.ts');
     expect(files.length > 0).toBe(true);
     const using = files.filter((f) => /run-budget|RunBudget|usePermit/.test(readFileSync(new URL(f, dir), 'utf8')));
-    expect(using).toEqual([]);
+    expect(using).toEqual(['site-send.ts']);
   });
 });
