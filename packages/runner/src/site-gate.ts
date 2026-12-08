@@ -42,6 +42,7 @@ export const GATE_SENTENCES = Object.freeze({
   'site-reply-too-large': "The site's reply was too large, so the run stopped.",
   'site-cancelled': 'A request was cancelled, so the run stopped.',
   'no-permit': 'A request had not been counted, so it was not sent and the run stopped.',
+  'no-payment': 'A payment did not belong to the request it was given for, so it was not sent and the run stopped.',
 });
 export type GateCode = keyof typeof GATE_SENTENCES;
 
@@ -100,11 +101,13 @@ async function send(
   path: string,
   purpose: SiteAsk['purpose'],
   signal: AbortSignal,
+  payment?: SiteAsk['payment'],
 ): Promise<SiteSendResult | { readonly ok: false; readonly code: 'run-request-limit' }> {
   const { host } = run.authorisation;
   const ask = { host, address: run.address, path, purpose, userAgent: USER_AGENT, signal };
+  const paid = payment === undefined ? {} : { payment };
   try {
-    const sent = await run.budget.send(path, (permit) => run.parts.send({ ...ask, permit }));
+    const sent = await run.budget.send(path, (permit) => run.parts.send({ ...ask, ...paid, permit }));
     return sent.ok ? sent.value : { ok: false, code: 'run-request-limit' };
   } catch {
     return { ok: false, code: 'site-connection' };
@@ -289,5 +292,25 @@ export async function getFromSite(
   if (route === undefined) return no('url-not-listed');
   const reply = await send(run, route.path, 'page', new AbortController().signal);
   if (!reply.ok) return reply.code === 'run-request-limit' ? no(reply.code) : stop(run, no(reply.code));
+  return isStopStatus(reply.status) ? stop(run, no(stopCode(reply.status))) : reply;
+}
+
+export type SiteReply = Extract<SiteSendResult, { ok: true }> | GateRefusal;
+/**
+ * The same GET, carrying a sealed payment. It is never sent without one. Any refusal stops the run, an address
+ * that is not listed and a full request count included. For the payment step only. Never throws.
+ */
+export async function sendPayment(
+  target: SiteTarget,
+  url: string,
+  payment: NonNullable<SiteAsk['payment']>,
+): Promise<SiteReply> {
+  const run = openRun(target);
+  if ('ok' in run) return run;
+  const route = run.authorisation.routes.find((r) => r.url === url);
+  if (route === undefined) return stop(run, no('url-not-listed'));
+  if (payment === undefined) return stop(run, no('no-payment'));
+  const reply = await send(run, route.path, 'page', new AbortController().signal, payment);
+  if (!reply.ok) return stop(run, no(reply.code));
   return isStopStatus(reply.status) ? stop(run, no(stopCode(reply.status))) : reply;
 }

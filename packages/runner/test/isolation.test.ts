@@ -2143,6 +2143,8 @@ describe('isolation', () => {
     // Opening a site starts a run with fresh limits, so one place does it, once.
     expect(naming(/\bopenSite\(/)).toEqual(['site-run.ts']);
     expect(text('site-run.ts').match(/\bopenSite\(/g)?.length).toBe(1);
+    // Nothing can send an outside payment yet.
+    expect(naming(/sendPayment/)).toEqual(['site-gate.ts']);
     expect(naming(/preflightSite|checkTermsAgain/)).toEqual(['site-preflight.ts', 'site-run.ts']);
     expect(naming(/createBundleFile/)).toEqual(['site-bundle.ts', 'site-run.ts']);
     expect(naming(/site-run|runSitePreflight/)).toEqual(['site-cli.ts', 'site-run.ts']);
@@ -2153,7 +2155,7 @@ describe('isolation', () => {
     expect(naming(/openSiteWith/)).toEqual(['site-gate.ts']);
     const importsOf = (name: string) =>
       [...text(name).matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '').sort();
-    expect(importsOf('site-send.ts')).toEqual(['./run-budget.js', 'node:https', 'node:tls']);
+    expect(importsOf('site-send.ts')).toEqual(['./run-budget.js', './site-payment.js', 'node:https', 'node:tls']);
     expect(importsOf('site-parts.ts')).toEqual(['node:dns/promises', 'node:os']);
     expect(importsOf('site-gate.ts')).toEqual([
       './run-budget.js',
@@ -2250,6 +2252,8 @@ describe('isolation', () => {
       'site-cli.ts',
       'site-gate.ts',
       'site-parts.ts',
+      // The holder for a sealed payment, which imports nothing. Nothing in a preflight can fill it.
+      'site-payment.ts',
       'site-plan.ts',
       'site-preflight.ts',
       'site-proof.ts',
@@ -2327,6 +2331,7 @@ describe('isolation', () => {
       'site-authorisation.ts',
       'site-gate.ts',
       'site-parts.ts',
+      'site-payment.ts',
       'site-policy.ts',
       'site-proof.ts',
       'site-send.ts',

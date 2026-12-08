@@ -8,6 +8,7 @@ import { rootCertificates } from 'node:tls';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunBudget, type SendPermit } from '../src/run-budget.js';
+import { type SitePayment, sealPayment } from '../src/site-payment.js';
 import { isStopStatus, MAX_PAGE_BYTES, type SendVia, type SiteAsk, sendSiteGetVia } from '../src/site-send.js';
 import { type LocalHttps, loopbackOnly, startLocalHttps, type Throwaway, throwawayCertificate } from './local-https.js';
 
@@ -271,6 +272,93 @@ describe('permits and cancelling', () => {
     const server = await serve(ok);
     expect(await get(server.port, { userAgent: 'a\r\nX-Extra: 1' })).toEqual(failed('site-connection'));
     expect(server.connections()).toBe(0);
+  });
+});
+
+describe('a sealed payment', () => {
+  // Made-up text as base64: nothing here is signed.
+  const VALUE = btoa('{"made-up":"payment"}');
+  const seal = (copies = 1, host = HOST, path = PATH): SitePayment => {
+    const payment = sealPayment(VALUE, host, path, copies);
+    if (payment === null) throw new Error('not sealed');
+    return payment;
+  };
+  const UNPAID = ['Accept-Encoding: identity', 'Accept: */*', 'Connection: close', `Host: ${HOST}`];
+  const PAID = [...UNPAID, `User-Agent: ${AGENT}`, `PAYMENT-SIGNATURE: ${VALUE}`].sort();
+
+  it('adds its one header and no other, and the next request has none', async () => {
+    const server = await serve(ok);
+    expect(await get(server.port, { payment: seal() })).toMatchObject({ ok: true, status: 200 });
+    await get(server.port);
+    expect(server.seen.map((s) => s.headers)).toEqual([PAID, [...UNPAID, `User-Agent: ${AGENT}`].sort()]);
+  });
+  it('goes out as many times as it was sealed for, then no connection is opened', async () => {
+    const server = await serve(ok);
+    const payment = seal(2);
+    const replies = [];
+    for (let i = 0; i < 3; i++) replies.push(await get(server.port, { payment }));
+    expect(replies.map((r) => r.ok)).toEqual([true, true, false]);
+    expect([replies[2], server.connections()]).toEqual([failed('no-payment'), 2]);
+  });
+  it.each<[string, () => unknown]>([
+    ['sealed for another host', () => seal(1, 'other.example.com')],
+    ['sealed for another path', () => seal(1, HOST, '/other')],
+    ['that is a copy', () => ({ ...seal() })],
+    ['that is hand-made', () => ({ kind: 'site-payment' })],
+    ['that is an object of headers', () => ({ Cookie: 'a=1', 'PAYMENT-SIGNATURE': VALUE })],
+    ['that is text', () => VALUE],
+    ['that is null', () => null],
+  ])('a payment %s: no connection is opened, and it is not sent without one', async (_name, make) => {
+    const server = await serve(ok);
+    expect(await get(server.port, { payment: make() as SitePayment })).toEqual(failed('no-payment'));
+    expect([server.connections(), asked]).toEqual([0, []]);
+  });
+  it('never goes with a proof request', async () => {
+    const server = await serve(ok);
+    expect(await get(server.port, { purpose: 'proof', payment: seal() })).toEqual(failed('no-payment'));
+    expect(server.connections()).toBe(0);
+  });
+  it('is not opened without a permit', async () => {
+    const server = await serve(ok);
+    const payment = seal();
+    const permit = Object.freeze({ kind: 'send-permit' }) as SendPermit;
+    expect(await get(server.port, { payment, permit })).toEqual(failed('no-permit'));
+    // Its one copy is still there.
+    expect(await get(server.port, { payment })).toMatchObject({ ok: true });
+  });
+  it('a caller cannot add a header by any other field', async () => {
+    const server = await serve(ok);
+    const extra = { headers: { Cookie: 'a=1' }, paid: { 'X-Extra': '1' }, Cookie: 'a=1', auth: 'a:b', method: 'POST' };
+    await get(server.port, { ...extra, payment: seal() } as Partial<SiteAsk>);
+    await get(server.port, extra as Partial<SiteAsk>);
+    expect(server.seen.map((s) => [s.method, s.headers])).toEqual([
+      ['GET', PAID],
+      ['GET', [...UNPAID, `User-Agent: ${AGENT}`].sort()],
+    ]);
+  });
+  it('does not leave if the certificate or the connected address is wrong', async () => {
+    const server = await serve(ok, throwawayCertificate('other.example.com'));
+    expect(await get(server.port, { payment: seal() })).toEqual(failed('site-certificate'));
+    const certificate = throwawayCertificate('127.0.0.1');
+    const elsewhere = await serve(ok, certificate);
+    const ask = { host: '127.0.0.1', address: '127.0.0.9', payment: seal(1, '127.0.0.1') };
+    expect(await get(elsewhere.port, ask, { ca: [certificate.cert] })).toEqual(failed('site-connection'));
+    expect([server.seen, elsewhere.seen]).toEqual([[], []]);
+  });
+  it('does not follow a redirect', async () => {
+    const server = await serve((_req, res) => void res.writeHead(307, { Location: '/elsewhere' }).end());
+    expect(await get(server.port, { payment: seal(2) })).toMatchObject({ ok: true, status: 307 });
+    expect(server.seen.map((s) => s.url)).toEqual([PATH]);
+  });
+  it('is never in a failure, and the sender prints nothing', async () => {
+    const out: unknown[] = [];
+    for (const stream of [process.stdout, process.stderr]) {
+      vi.spyOn(stream, 'write').mockImplementation((text) => out.push(text) > 0);
+    }
+    const server = await serve((req) => void req.socket.destroy());
+    const results = [await get(server.port, { payment: seal() }), await get(1, { payment: seal() })];
+    expect(results).toEqual([failed('site-connection'), failed('site-connection')]);
+    expect(out).toEqual([]);
   });
 });
 

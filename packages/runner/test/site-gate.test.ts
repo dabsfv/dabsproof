@@ -17,9 +17,11 @@ import {
   requestsSent,
   roomFor,
   type SiteTarget,
+  sendPayment,
   stopForChangedTerms,
   timeOf,
 } from '../src/site-gate.js';
+import { type SitePayment, sealPayment } from '../src/site-payment.js';
 import { type SiteAsk, type SiteSendResult, sendSiteGetVia } from '../src/site-send.js';
 import { loopbackOnly, startLocalHttps, throwawayCertificate } from './local-https.js';
 import { BETA, BURST, EXPIRES, HOST, NOW, PAID, PROOF_PATH, STARTS, signedFiles } from './site-files.js';
@@ -416,6 +418,95 @@ describe('requests', () => {
   });
 });
 
+describe('sendPayment', () => {
+  // Made-up text as base64: nothing here is signed.
+  const seal = (copies = 1, path = '/api/paid'): SitePayment => {
+    const payment = sealPayment(btoa('{"made-up":"payment"}'), HOST, path, copies);
+    if (payment === null) throw new Error('not sealed');
+    return payment;
+  };
+
+  it('hands the sealed payment to the sender for a counted request to that route, at the checked address', async () => {
+    const { asks, opened } = setUp();
+    const target = await opened();
+    const payment = seal();
+    expect(await sendPayment(target, PAID, payment)).toMatchObject({ ok: true, status: 402 });
+    const ask = asks[1];
+    expect([ask?.payment === payment, ask?.path, ask?.address, ask?.purpose]).toEqual([
+      true,
+      '/api/paid',
+      ADDRESS,
+      'page',
+    ]);
+    expect(requestsSent(target, '/api/paid')).toBe(1);
+  });
+  it('getFromSite and the proof never carry one, even if a caller passes one', async () => {
+    const { asks, opened } = setUp();
+    const target = await opened();
+    await (getFromSite as (...args: unknown[]) => Promise<unknown>)(target, PAID, seal());
+    await (recheckSite as (...args: unknown[]) => Promise<unknown>)(target, seal());
+    expect(asks.map((ask) => [ask.purpose, 'payment' in ask])).toEqual([
+      ['proof', false],
+      ['page', false],
+      ['proof', false],
+    ]);
+  });
+  it.each<[string, string, string, () => unknown]>([
+    ['an address that is not listed', 'url-not-listed', `${PAID}?x=1`, () => seal()],
+    ['the proof address', 'url-not-listed', `https://${HOST}${PROOF_PATH}`, () => seal()],
+    ['no payment at all', 'no-payment', PAID, () => undefined],
+  ])('%s: nothing is sent, and the run stops', async (_name, code, url, make) => {
+    const { asks, opened } = setUp();
+    const target = await opened();
+    expect(codeOf(await sendPayment(target, url, make() as SitePayment))).toBe(code);
+    expect([codeOf(await getFromSite(target, PAID)), asks.length]).toEqual(['site-stopped', 1]);
+  });
+  it('a full request count stops the run', async () => {
+    const { asks, opened } = setUp('file', { limits: { requests: 1 } });
+    const target = await opened();
+    expect(codeOf(await sendPayment(target, PAID, seal()))).toBe('run-request-limit');
+    expect([codeOf(await getFromSite(target, PAID)), asks.length]).toEqual(['site-stopped', 1]);
+  });
+  it('two at once without burst permission: one goes, and the run stops', async () => {
+    const { asks, opened } = setUp();
+    const target = await opened();
+    const payment = seal(2);
+    const both = await Promise.all([sendPayment(target, PAID, payment), sendPayment(target, PAID, payment)]);
+    expect(both.map(codeOf)).toEqual(['ok', 'run-request-limit']);
+    expect([codeOf(await getFromSite(target, PAID)), asks.length]).toEqual(['site-stopped', 2]);
+  });
+  it('ten at once all start before any reply, so one that stops the run does not cut off the others', async () => {
+    const { asks, state, opened } = setUp('file', BURST);
+    const target = await opened();
+    const payment = seal(10);
+    let n = 0;
+    state.page = async () => reply(++n === 1 ? 429 : 402);
+    const all = Array.from({ length: 10 }, () => sendPayment(target, PAID, payment));
+    expect(asks.length).toBe(11);
+    expect((await Promise.all(all)).map(codeOf)).toEqual(['site-busy', ...Array.from({ length: 9 }, () => 'ok')]);
+    expect(codeOf(await sendPayment(target, PAID, seal()))).toBe('site-stopped');
+    expect(asks.length).toBe(11);
+  });
+  it('a target that is not real, a stopped run and an ended authorisation send nothing', async () => {
+    const { asks, state, opened } = setUp();
+    const target = await opened();
+    for (const fake of [{}, { ...target }, null] as SiteTarget[]) {
+      expect(codeOf(await sendPayment(fake, PAID, seal()))).toBe('target-not-open');
+    }
+    state.now = EXPIRES;
+    expect(codeOf(await sendPayment(target, PAID, seal()))).toBe('authorisation-expired');
+    state.now = NOW;
+    expect([codeOf(await sendPayment(target, PAID, seal())), asks.length]).toEqual(['site-stopped', 1]);
+  });
+  it.each([301, 401, 429, 500])('a %i stops the run', async (status) => {
+    const { state, opened } = setUp();
+    const target = await opened();
+    state.page = async () => reply(status);
+    expect((await sendPayment(target, PAID, seal())).ok).toBe(false);
+    expect(codeOf(await getFromSite(target, PAID))).toBe('site-stopped');
+  });
+});
+
 describe('stop rules', () => {
   const failed = (code: Exclude<SiteSendResult, { ok: true }>['code']): SiteSendResult => ({ ok: false, code });
   it.each<[string, SiteSendResult]>([
@@ -566,6 +657,19 @@ describe('with the real sender, on 127.0.0.1', () => {
         expect(seen.headers).toEqual(expect.arrayContaining([`Host: ${HOST}`, `User-Agent: ${brand.slug}-check/1`]));
       }
       expect(s.addresses).toEqual([ADDRESS, ADDRESS, ADDRESS, ADDRESS]);
+    } finally {
+      await s.server.close();
+    }
+  });
+  it('a payment sealed for another route is never sent, and the run stops', async () => {
+    const s = await local((_req, res) => void res.end(s.files.line));
+    try {
+      const r = await s.open();
+      if (!r.ok) throw new Error(r.code);
+      const payment = sealPayment(btoa('made-up'), HOST, '/api/beta', 10);
+      expect(codeOf(await sendPayment(r.target, PAID, payment as SitePayment))).toBe('no-payment');
+      expect(codeOf(await sendPayment(r.target, BETA, payment as SitePayment))).toBe('site-stopped');
+      expect(s.server.seen.map((x) => x.url)).toEqual([PROOF_PATH]);
     } finally {
       await s.server.close();
     }

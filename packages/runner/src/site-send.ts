@@ -8,11 +8,14 @@
 //
 // Redirects are never followed, nothing is tried twice, and every request has a connection of its own. Only
 // Node's built-in certificate list is trusted, and a certificate failure is never overridden. Replies are
-// never unpacked. The caller cannot add a header. Without a usable permit from the run's counter, nothing is
-// opened. A failure is a fixed code, and never shows the host, the address or Node's own message.
+// never unpacked. The caller cannot add a header. The most it can do is hand over a sealed payment, which opens
+// only for its own host and path, and adds its one fixed header. Without a usable permit from the run's
+// counter, nothing is opened. A failure is a fixed code, and never shows the host, the address, the payment or
+// Node's own message.
 import { Agent, request } from 'node:https';
 import { rootCertificates, type TLSSocket } from 'node:tls';
 import { type SendPermit, usePermit } from './run-budget.js';
+import { openPayment, type SitePayment } from './site-payment.js';
 
 export const MAX_PAGE_BYTES = 1_048_576;
 export const MAX_PROOF_REPLY_BYTES = 256;
@@ -29,6 +32,8 @@ export interface SiteAsk {
   readonly permit: SendPermit;
   /** Stops this request only. */
   readonly signal: AbortSignal;
+  /** Left out: an unpaid request. Anything else must be a sealed payment for this host and path. */
+  readonly payment?: SitePayment;
 }
 
 /** What tests may change. A real request always uses LIVE. */
@@ -43,6 +48,8 @@ const LIVE: SendVia = Object.freeze({ port: 443, ca: rootCertificates, totalMs: 
 
 export type SiteSendCode =
   | 'no-permit'
+  /** The payment given is not a sealed one for this request, so nothing was opened. */
+  | 'no-payment'
   | 'site-cancelled'
   /** It connected, but the certificate or the encryption failed, so no request was sent. */
   | 'site-certificate'
@@ -73,10 +80,12 @@ export const sendSiteGet = (ask: SiteAsk): Promise<SiteSendResult> => sendSiteGe
 
 /** For tests only: the same, with another port, trusted certificate and times. */
 export function sendSiteGetVia(ask: SiteAsk, via: SendVia): Promise<SiteSendResult> {
-  const { host, address, path, purpose, userAgent, permit, signal } = ask;
+  const { host, address, path, purpose, userAgent, permit, signal, payment } = ask;
   const { port, ca, totalMs, idleMs } = via;
   if (signal.aborted) return Promise.resolve({ ok: false, code: 'site-cancelled' });
   if (!usePermit(permit, path)) return Promise.resolve({ ok: false, code: 'no-permit' });
+  const paid = payment === undefined ? {} : purpose === 'page' ? openPayment(payment, host, path) : null;
+  if (paid === null) return Promise.resolve({ ok: false, code: 'no-payment' });
 
   return new Promise((resolve) => {
     const agent = new Agent({ keepAlive: false, maxCachedSessions: 0, autoSelectFamily: false });
@@ -123,6 +132,7 @@ export function sendSiteGetVia(ask: SiteAsk, via: SendVia): Promise<SiteSendResu
           'Accept-Encoding': 'identity',
           // On a page request this could hide the caching problem that X402-04 looks for.
           ...(purpose === 'proof' ? { 'Cache-Control': 'no-cache' } : {}),
+          ...paid,
         },
       });
       stopRequest = () => void req.destroy();
