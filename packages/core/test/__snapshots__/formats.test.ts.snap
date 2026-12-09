@@ -662,6 +662,8 @@ exports[`JSON format > JSON Schema 1`] = `
                             "facilitator-unavailable",
                             "result-unreadable",
                             "left-out",
+                            "outside-no-query",
+                            "working-payment-failed",
                           ],
                           "type": "string",
                         },

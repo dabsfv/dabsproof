@@ -57,6 +57,9 @@ export const LIVE_NOTE_CODES = [
   'result-unreadable',
   // Core's own: for a check the caller left out of a run, so nothing was sent for it.
   'left-out',
+  // For runs against an outside site.
+  'outside-no-query',
+  'working-payment-failed',
 ] as const;
 export type LiveNoteCode = (typeof LIVE_NOTE_CODES)[number];
 
@@ -97,6 +100,8 @@ export const LIVE_NOTE_TEXT: Readonly<Record<LiveNoteCode, string>> = Object.fre
   'facilitator-unavailable': `The seller said its payment service gave no usable answer, so a refusal could not be told apart from an outage. ${NOT_A_FINDING}`,
   'result-unreadable': `A result from a check could not be read, so nothing is known about it. ${NOT_A_FINDING}`,
   'left-out': `This check was left out of this run, so this report says nothing about it. ${NOT_A_FINDING}`,
+  'outside-no-query': `This part cannot run on an outside site, so this report says nothing about it. ${NOT_A_FINDING}`,
+  'working-payment-failed': `An ordinary payment made afterwards was not accepted and settled, so a refusal could not be told apart from an outage. ${NOT_A_FINDING}`,
 });
 
 const Count = z.number().int().min(0);

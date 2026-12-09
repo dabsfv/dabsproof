@@ -68,6 +68,7 @@ export const LIVE_REPORT_TEXT = Object.freeze({
   countUnclear: 'unclear',
   testCopy: 'This check was run against a test copy of a seller, pointed at our test facilitator.',
   unreadableHeading: 'Results that could not be read',
+  leftOutLabel: 'Left out (could not verify)',
   noneRun: 'No live checks produced a result, so this report cannot say anything about your service.',
   requestsCountedLabel: "Payment requests counted against the checks' budgets:",
   requestsCountedUpperBound: 'This is an upper bound on the requests that were sent.',

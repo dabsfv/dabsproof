@@ -156,9 +156,28 @@ describe('the note code left-out', () => {
     );
   });
 
-  it('is one of core’s 33 note codes', () => {
-    expect(LIVE_NOTE_CODES.length).toBe(33);
+  it('is one of core’s 35 note codes', () => {
+    expect(LIVE_NOTE_CODES.length).toBe(35);
     expect(LIVE_NOTE_CODES.includes('left-out')).toBe(true);
+  });
+});
+
+describe('the note codes for outside sites', () => {
+  it.each([
+    [
+      'outside-no-query',
+      'This part cannot run on an outside site, so this report says nothing about it. This is not a finding about your service.',
+    ],
+    [
+      'working-payment-failed',
+      'An ordinary payment made afterwards was not accepted and settled, so a refusal could not be told apart from an outage. This is not a finding about your service.',
+    ],
+  ] as const)('%s has exactly its fixed sentence, and is accepted with could-not-verify only', (note, sentence) => {
+    expect(LIVE_NOTE_TEXT[note]).toBe(sentence);
+    expect(ok(result({ outcome: 'could-not-verify', note }))).toBe(true);
+    for (const outcome of ['found-a-problem', 'found-no-problem', 'not-applicable']) {
+      expect(ok(result({ outcome, note })), outcome).toBe(false);
+    }
   });
 });
 
@@ -219,6 +238,7 @@ describe('the fixed sentences', () => {
       countUnclear: 'unclear',
       testCopy: 'This check was run against a test copy of a seller, pointed at our test facilitator.',
       unreadableHeading: 'Results that could not be read',
+      leftOutLabel: 'Left out (could not verify)',
       noneRun: 'No live checks produced a result, so this report cannot say anything about your service.',
       requestsCountedLabel: "Payment requests counted against the checks' budgets:",
       requestsCountedUpperBound: 'This is an upper bound on the requests that were sent.',

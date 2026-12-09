@@ -1,13 +1,13 @@
 // The live report builder: which text each live result shows, the settlement and count lines, the fix
 // section, the overall outcome and exit code, and what happens to input that cannot be read. Results
 // are written here by hand in the live result shape; nothing is run or sent.
-import { checks, getCheck, OUTCOMES } from '@dabsproof/registry';
+import { checks, getCheck, OUTCOME_LABEL, OUTCOMES } from '@dabsproof/registry';
 import { describe, expect, it } from 'vitest';
 import { buildLiveReportDocument } from '../src/report/document.js';
 import { renderMarkdown } from '../src/report/markdown.js';
 import { renderTerminal } from '../src/report/terminal.js';
 import { LIVE_REPORT_TEXT as L, SETTLEMENT_PATH_TEXT, REPORT_TEXT as T } from '../src/report/text.js';
-import { LIVE_NOTE_TEXT, LIVE_SETTLEMENT_LABELS, type LiveCheckResult } from '../src/results/live.js';
+import { LIVE_NOTE_CODES, LIVE_NOTE_TEXT, LIVE_SETTLEMENT_LABELS, type LiveCheckResult } from '../src/results/live.js';
 
 const counts = (copies: number, sent: number, delivered: number, refused: number, unclear: number) => ({
   copies,
@@ -53,6 +53,51 @@ const LIVE_SUBS: [string, string][] = [
   ['X402-06', 'X402-06.standin-always-valid'],
   ['X402-06', 'X402-06.facilitator-error'],
 ];
+
+describe('the heading of a part that was not tried', () => {
+  const unverified = (note: LiveCheckResult['note']) =>
+    live({
+      checkId: 'X402-03',
+      checkVersion: 6,
+      subCheckId: 'X402-03.query-variants',
+      outcome: 'could-not-verify',
+      counts: counts(0, 0, 0, 0, 0),
+      note,
+    });
+  const headings = (results: readonly LiveCheckResult[]) =>
+    build(results).blocks.flatMap((b) => (b.type === 'h3' ? [b.text.map((t) => t.t).join('')] : []));
+
+  it('is "Left out" for left-out and outside-no-query, and for no other note', () => {
+    for (const note of LIVE_NOTE_CODES.filter((c) => c !== 'result-unreadable')) {
+      const notTried = note === 'left-out' || note === 'outside-no-query';
+      expect(headings([unverified(note)]), note).toEqual([
+        `X402-03.query-variants: ${notTried ? 'Left out (could not verify)' : OUTCOME_LABEL['could-not-verify']}`,
+      ]);
+    }
+  });
+
+  it('is the outcome’s own label for every result without a note', () => {
+    for (const outcome of OUTCOMES) {
+      expect(headings([live({ outcome })])[0]?.startsWith(`X402-02.balance-race: ${OUTCOME_LABEL[outcome]}`)).toBe(
+        true,
+      );
+    }
+  });
+
+  it.each(['left-out', 'outside-no-query'] as const)(
+    '%s: the outcome, the JSON label, the counts and the exit code are those of any other could-not-verify',
+    (note) => {
+      for (const others of [[], [live()], [live({ outcome: 'found-a-problem', counts: counts(2, 2, 2, 0, 0) })]]) {
+        const { json } = build([...others, unverified(note)]);
+        const usual = build([...others, unverified('not-run')]).json;
+        expect([json.overall, json.exitCode, json.counts]).toEqual([usual.overall, usual.exitCode, usual.counts]);
+        const shown = json.checks.at(-1)?.results[0];
+        expect([shown?.outcome, shown?.label]).toEqual(['could-not-verify', OUTCOME_LABEL['could-not-verify']]);
+      }
+      expect(build([unverified(note)]).json.exitCode).toBe(2);
+    },
+  );
+});
 
 describe('the outcome text', () => {
   it('uses the live text when the sub-check has one (X402-02.balance-race)', () => {

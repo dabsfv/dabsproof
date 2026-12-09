@@ -566,11 +566,16 @@ const settlementLine = (r: LiveCheckResult): string =>
 const countsLine = (c: LiveCheckResult['counts']): string =>
   `${L.countsLabel} ${c.copies} ${L.countMade}, ${c.sent} ${L.countSent}, ${c.delivered} ${L.countDelivered}, ${c.refused} ${L.countRefused}, ${c.unclear} ${L.countUnclear}.`;
 
+/** Notes for a part that was never tried. Only its heading differs: its outcome is still could-not-verify. */
+const NOT_TRIED: readonly (string | null)[] = ['left-out', 'outside-no-query'];
+const liveLabel = (r: LiveCheckResult): string =>
+  NOT_TRIED.includes(r.note) ? L.leftOutLabel : OUTCOME_LABEL[r.outcome];
+
 function liveResultBlocks(entry: CheckEntry, r: LiveCheckResult): { blocks: Block[]; json: LiveJsonResult } {
   const sub = entry.subChecks.find((s) => s.id === r.subCheckId);
   const title = sub?.title ?? r.subCheckId;
   const severity = r.outcome === 'found-a-problem' ? entry.severity : null;
-  const heading: Line = [text(`${r.subCheckId}: ${OUTCOME_LABEL[r.outcome]}`)];
+  const heading: Line = [text(`${r.subCheckId}: ${liveLabel(r)}`)];
   if (severity) heading.push(text(` (${T.severityLabel} ${severity})`));
   const sentence = liveResultText(entry, r);
   const note = r.note === null ? null : LIVE_NOTE_TEXT[r.note];
