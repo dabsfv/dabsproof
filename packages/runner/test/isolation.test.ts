@@ -2140,6 +2140,7 @@ describe('isolation', () => {
       'site-policy.ts',
       'site-preflight.ts',
       'site-run.ts',
+      'site-x402-01-run.ts',
       'site-x402-03-run.ts',
       'site-x402-04-run.ts',
     ]);
@@ -2311,6 +2312,7 @@ describe('isolation', () => {
       'site-gate.ts',
       'site-pay.ts',
       'site-policy.ts',
+      'site-x402-01-run.ts',
       'site-x402-03-run.ts',
       'site-x402-04-run.ts',
     ]);
@@ -2380,6 +2382,7 @@ describe('isolation', () => {
       .filter((f) => statSync(join(root, f)).isFile());
     expect(files.filter((f) => NAMES.test(readFileSync(join(root, f), 'utf8'))).sort()).toEqual([
       'packages/runner/src/site-pay.ts',
+      'packages/runner/src/site-x402-01-run.ts',
       'packages/runner/src/site-x402-03-run.ts',
       'packages/runner/src/site-x402-04-run.ts',
     ]);
@@ -2519,5 +2522,60 @@ describe('isolation', () => {
     expect(source.indexOf('lowestPricesOf(target)')).toBeLessThan(source.indexOf('paySite('));
     // Four payments at most: the helper is called for (a), (b), (c) and (d), each once.
     expect(source.split('await pay(').length - 1).toBe(4);
+  });
+
+  it('the outside X402-01 run module: nothing reaches it, it is not built or exported, it reads no header and keeps no body, and a burst needs both permissions first', () => {
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const source = readFileSync(join(own, 'site-x402-01-run.ts'), 'utf8');
+    const NAMES = /site-x402-01-run|runSiteReplayCheck/;
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    // Tracked files and new files not yet committed, tests left out.
+    const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/test/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    expect(files.filter((f) => NAMES.test(readFileSync(join(root, f), 'utf8')))).toEqual([
+      'packages/runner/src/site-x402-01-run.ts',
+    ]);
+    expect(readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8')).not.toMatch(/site-x402-01|site-pay/);
+    expect(readFileSync(join(own, 'index.ts'), 'utf8')).not.toMatch(/site-/);
+    const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
+    expect(specifiers.sort()).toEqual([
+      './journal.js',
+      './live-x402-01.js',
+      './site-gate.js',
+      './site-pay.js',
+      '@dabsproof/core',
+    ]);
+    for (const typeOnly of [
+      "import type { LiveCheckResult, RunContext } from '@dabsproof/core';",
+      "import type { JournalHandle } from './journal.js';",
+    ]) {
+      expect(source.includes(typeOnly), typeOnly).toBe(true);
+    }
+    expect(/\bimport\s*\(|\brequire\s*\(|\bfetch\b|process\.|console|Date\b|Math\.random/.test(source)).toBe(false);
+    // No header is read and no body is kept: the copy results already hold what the judges need.
+    expect(/\bheaders\b|cache-control|\.body\b/i.test(source)).toBe(false);
+    const banned = [
+      'getFromSite',
+      'sendPayment',
+      'sealPayment',
+      'preflightSite',
+      'openSite',
+      'stopSite',
+      'recheckSite',
+    ];
+    for (const name of banned) expect(source.includes(name), name).toBe(false);
+    // Every payment goes through one helper, called twice: the replayed or burst payment, then the ordinary one.
+    expect(source.split('paySite(').length - 1).toBe(1);
+    expect(source.split('await pay(').length - 1).toBe(2);
+    // The check is asked for, and a burst's two permissions are checked, before any payment.
+    const burstCheck = 'burst && !(authorisation.burstAllowed && authorisation.facilitatorPermission)';
+    expect(source.split(burstCheck).length - 1).toBe(1);
+    expect(source.indexOf('checkListed(target, CHECK)')).toBeLessThan(source.indexOf('paySite('));
+    expect(source.indexOf(burstCheck)).toBeLessThan(source.indexOf('paySite('));
   });
 });
