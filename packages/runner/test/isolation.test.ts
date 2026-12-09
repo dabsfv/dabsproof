@@ -2140,6 +2140,7 @@ describe('isolation', () => {
       'site-policy.ts',
       'site-preflight.ts',
       'site-run.ts',
+      'site-x402-04-run.ts',
     ]);
     // Opening a site starts a run with fresh limits, so one place does it, once.
     expect(naming(/\bopenSite\(/)).toEqual(['site-run.ts']);
@@ -2305,7 +2306,7 @@ describe('isolation', () => {
         .sort();
     expect(naming(/site-policy|reserveSpend|useReservation|reservedSpend/)).toEqual(['site-pay.ts', 'site-policy.ts']);
     expect(naming(/spend-budget|SpendBudget/)).toEqual(['site-policy.ts', 'spend-budget.ts']);
-    expect(naming(/authorisationOf/)).toEqual(['site-gate.ts', 'site-pay.ts', 'site-policy.ts']);
+    expect(naming(/authorisationOf/)).toEqual(['site-gate.ts', 'site-pay.ts', 'site-policy.ts', 'site-x402-04-run.ts']);
     expect(readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8')).not.toMatch(/site-policy|spend-budget/);
     // From the gate, nothing that opens a site or sends.
     const policy = text('site-policy.ts');
@@ -2370,8 +2371,9 @@ describe('isolation', () => {
       .split('\0')
       .filter((f) => f !== '' && !f.startsWith('packages/runner/test/') && existsSync(join(root, f)))
       .filter((f) => statSync(join(root, f)).isFile());
-    expect(files.filter((f) => NAMES.test(readFileSync(join(root, f), 'utf8')))).toEqual([
+    expect(files.filter((f) => NAMES.test(readFileSync(join(root, f), 'utf8'))).sort()).toEqual([
       'packages/runner/src/site-pay.ts',
+      'packages/runner/src/site-x402-04-run.ts',
     ]);
     // The build has a fixed list of entries, with no pattern that could take in another file.
     const entries = readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8').match(/'src\/[^']*'/g) ?? [];
@@ -2410,5 +2412,47 @@ describe('isolation', () => {
       expect(source.split(once).length - 1, once).toBe(1);
     }
     expect(run.includes('recheckSite')).toBe(false);
+  });
+
+  it('the outside X402-04 run module: nothing reaches it, it is not built or exported, and it reads no header and keeps no body', () => {
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const source = readFileSync(join(own, 'site-x402-04-run.ts'), 'utf8');
+    const NAMES = /site-x402-04-run|runSiteCacheCheck/;
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    // Tracked files and new files not yet committed, tests left out.
+    const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/test/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    expect(files.filter((f) => NAMES.test(readFileSync(join(root, f), 'utf8')))).toEqual([
+      'packages/runner/src/site-x402-04-run.ts',
+    ]);
+    expect(readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8')).not.toMatch(/site-x402-04|site-pay/);
+    expect(readFileSync(join(own, 'index.ts'), 'utf8')).not.toMatch(/site-/);
+    const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
+    expect(specifiers.sort()).toEqual([
+      './journal.js',
+      './live-x402-04.js',
+      './site-gate.js',
+      './site-pay.js',
+      '@dabsproof/core',
+    ]);
+    expect(source.includes("import type { JournalHandle } from './journal.js';")).toBe(true);
+    expect(/\bimport\s*\(|\brequire\s*\(|\bfetch\b|process\.|console|Date\b|Math\.random/.test(source)).toBe(false);
+    // The unpaid reply's body goes only to core's digest, and no header is read.
+    expect(source.match(/reply\.body/g)).toEqual(['reply.body']);
+    expect(source).toContain('bodyDigest(reply.body)');
+    // The judge's own sub-check ID, X402-04.paid-headers, is a name, not a header read.
+    expect(/\bheaders\b|cache-control/i.test(source.replaceAll('X402-04.paid-headers', ''))).toBe(false);
+    for (const name of ['sendPayment', 'sealPayment', 'preflightSite', 'openSite', 'stopSite', 'recheckSite']) {
+      expect(source.includes(name), name).toBe(false);
+    }
+    // One payment and one request without payment, each written once, and the check asked for first.
+    expect(source.split('paySite(').length - 1).toBe(1);
+    expect(source.split('getFromSite(').length - 1).toBe(1);
+    expect(source.indexOf('checkListed(target, CHECK)')).toBeLessThan(source.indexOf('paySite('));
   });
 });
