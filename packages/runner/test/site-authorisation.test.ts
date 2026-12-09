@@ -768,6 +768,7 @@ describe('the source and the page', () => {
       'site-plan.ts',
       'site-preflight.ts',
       'site-proof.ts',
+      'site-results.ts',
       'site-run.ts',
       'site-signature.ts',
       'site-target.ts',

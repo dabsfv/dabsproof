@@ -567,7 +567,7 @@ const countsLine = (c: LiveCheckResult['counts']): string =>
   `${L.countsLabel} ${c.copies} ${L.countMade}, ${c.sent} ${L.countSent}, ${c.delivered} ${L.countDelivered}, ${c.refused} ${L.countRefused}, ${c.unclear} ${L.countUnclear}.`;
 
 /** Notes for a part that was never tried. Only its heading differs: its outcome is still could-not-verify. */
-const NOT_TRIED: readonly (string | null)[] = ['left-out', 'outside-no-query'];
+const NOT_TRIED: readonly (string | null)[] = ['left-out', 'outside-no-query', 'other-part-ran'];
 const liveLabel = (r: LiveCheckResult): string =>
   NOT_TRIED.includes(r.note) ? L.leftOutLabel : OUTCOME_LABEL[r.outcome];
 

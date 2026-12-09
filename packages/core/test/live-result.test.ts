@@ -156,8 +156,8 @@ describe('the note code left-out', () => {
     );
   });
 
-  it('is one of core’s 35 note codes', () => {
-    expect(LIVE_NOTE_CODES.length).toBe(35);
+  it('is one of core’s 36 note codes', () => {
+    expect(LIVE_NOTE_CODES.length).toBe(36);
     expect(LIVE_NOTE_CODES.includes('left-out')).toBe(true);
   });
 });
@@ -171,6 +171,10 @@ describe('the note codes for outside sites', () => {
     [
       'working-payment-failed',
       'An ordinary payment made afterwards was not accepted and settled, so a refusal could not be told apart from an outage. This is not a finding about your service.',
+    ],
+    [
+      'other-part-ran',
+      'The other part of this check ran instead of this one, so this report says nothing about it. This is not a finding about your service.',
     ],
   ] as const)('%s has exactly its fixed sentence, and is accepted with could-not-verify only', (note, sentence) => {
     expect(LIVE_NOTE_TEXT[note]).toBe(sentence);

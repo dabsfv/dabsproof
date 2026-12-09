@@ -67,9 +67,9 @@ describe('the heading of a part that was not tried', () => {
   const headings = (results: readonly LiveCheckResult[]) =>
     build(results).blocks.flatMap((b) => (b.type === 'h3' ? [b.text.map((t) => t.t).join('')] : []));
 
-  it('is "Left out" for left-out and outside-no-query, and for no other note', () => {
+  it('is "Left out" for left-out, outside-no-query and other-part-ran, and for no other note', () => {
     for (const note of LIVE_NOTE_CODES.filter((c) => c !== 'result-unreadable')) {
-      const notTried = note === 'left-out' || note === 'outside-no-query';
+      const notTried = note === 'left-out' || note === 'outside-no-query' || note === 'other-part-ran';
       expect(headings([unverified(note)]), note).toEqual([
         `X402-03.query-variants: ${notTried ? 'Left out (could not verify)' : OUTCOME_LABEL['could-not-verify']}`,
       ]);
@@ -84,7 +84,7 @@ describe('the heading of a part that was not tried', () => {
     }
   });
 
-  it.each(['left-out', 'outside-no-query'] as const)(
+  it.each(['left-out', 'outside-no-query', 'other-part-ran'] as const)(
     '%s: the outcome, the JSON label, the counts and the exit code are those of any other could-not-verify',
     (note) => {
       for (const others of [[], [live()], [live({ outcome: 'found-a-problem', counts: counts(2, 2, 2, 0, 0) })]]) {

@@ -1736,7 +1736,7 @@ describe('isolation', () => {
     }
   });
 
-  it('live-report.ts: imports core only, is pure, reads no reply content or payment, names no live module or chain code, and only the entry builder names it', () => {
+  it('live-report.ts: imports core only, is pure, reads no reply content or payment, names no live module or chain code, and only the entry builder and the outside results collector name it', () => {
     const source = readFileSync(new URL('../src/live-report.ts', import.meta.url), 'utf8');
     const lines = source.match(/^import [^;]*? from ['"][^'"]+['"];$/gm) ?? [];
     expect(lines).toEqual([
@@ -1783,14 +1783,15 @@ describe('isolation', () => {
     ]) {
       expect(source.includes(banned), `live-report.ts: ${banned}`).toBe(false);
     }
-    // Among the other runner source files only the entry builder names it, and nothing outside the runner
-    // names its functions.
+    // Among the other runner source files only the entry builder and the outside results collector name it, and
+    // nothing outside the runner names its functions.
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
       .filter((f) => statSync(f).isFile() && basename(f) !== 'live-report.ts');
     expect(srcFiles.filter((f) => readFileSync(f, 'utf8').includes('live-report')).map((f) => basename(f))).toEqual([
       'live-entries.ts',
+      'site-results.ts',
     ]);
     const root = fileURLToPath(new URL('../../../', import.meta.url));
     const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
@@ -2382,10 +2383,15 @@ describe('isolation', () => {
       .filter((f) => statSync(join(root, f)).isFile());
     expect(files.filter((f) => NAMES.test(readFileSync(join(root, f), 'utf8'))).sort()).toEqual([
       'packages/runner/src/site-pay.ts',
+      'packages/runner/src/site-results.ts',
       'packages/runner/src/site-x402-01-run.ts',
       'packages/runner/src/site-x402-03-run.ts',
       'packages/runner/src/site-x402-04-run.ts',
     ]);
+    // The results collector takes the settlement label from the payment step, and nothing else.
+    expect(
+      readFileSync(join(root, 'packages/runner/src/site-results.ts'), 'utf8').match(/^import .*site-pay.*$/gm),
+    ).toEqual(["import { SITE_SETTLEMENT } from './site-pay.js';"]);
     // The build has a fixed list of entries, with no pattern that could take in another file.
     const entries = readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8').match(/'src\/[^']*'/g) ?? [];
     expect(entries.length > 0 && entries.every((e) => /^'src\/[a-z-]+\.ts'$/.test(e))).toBe(true);
@@ -2578,4 +2584,41 @@ describe('isolation', () => {
     expect(source.indexOf('checkListed(target, CHECK)')).toBeLessThan(source.indexOf('paySite('));
     expect(source.indexOf(burstCheck)).toBeLessThan(source.indexOf('paySite('));
   });
+
+  it('the outside results collector: nothing reaches it, it is not built or exported, and it names no run module and nothing that sends', () => {
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const source = readFileSync(join(own, 'site-results.ts'), 'utf8');
+    const NAMES = /site-results|collectSiteResults/;
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    // Tracked files and new files not yet committed, tests left out.
+    const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/test/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    expect(files.filter((f) => NAMES.test(readFileSync(join(root, f), 'utf8')))).toEqual([
+      'packages/runner/src/site-results.ts',
+    ]);
+    expect(readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8')).not.toMatch(/site-results/);
+    expect(readFileSync(join(own, 'index.ts'), 'utf8')).not.toMatch(/site-/);
+    const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
+    expect(specifiers.sort()).toEqual([
+      './live-report.js',
+      './site-authorisation.js',
+      './site-pay.js',
+      '@dabsproof/core',
+      '@dabsproof/registry',
+    ]);
+    expect(siteResultsSendsOrRuns(source)).toBe(false);
+  });
 });
+
+/** True if the results collector's source could send, print or reach a run module. */
+function siteResultsSendsOrRuns(source: string): boolean {
+  if (/\bimport\s*\(|\brequire\s*\(|['"`]node:|\bfetch\b|console|process\.|Date\b/.test(source)) return true;
+  return ['site-x402-0', 'runSite', 'paySite(', 'getFromSite', 'sendPayment', 'openSite'].some((name) =>
+    source.includes(name),
+  );
+}

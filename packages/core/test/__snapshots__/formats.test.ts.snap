@@ -664,6 +664,7 @@ exports[`JSON format > JSON Schema 1`] = `
                             "left-out",
                             "outside-no-query",
                             "working-payment-failed",
+                            "other-part-ran",
                           ],
                           "type": "string",
                         },

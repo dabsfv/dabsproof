@@ -90,6 +90,10 @@ export const fromQueryRun = (run: unknown, declared: unknown): LiveReportPart =>
 export const fromCrossRouteRun = (run: unknown, declared: unknown): LiveReportPart =>
   convertRun(run, declared, ['result'], ['X402-03.cross-route']);
 
+/** X402-03 on an outside site: the cross-route result, and the query-variants part that cannot run there. */
+export const fromSiteRouteRun = (run: unknown, declared: unknown): LiveReportPart =>
+  convertRun(run, declared, ['crossRoute', 'queryVariants'], ['X402-03.cross-route', 'X402-03.query-variants']);
+
 /** X402-04: the cache run carries two results, the paid reply's and the one sent after it without payment. */
 export const fromCacheRun = (run: unknown, declared: unknown): LiveReportPart =>
   convertRun(run, declared, ['paidHeaders', 'unpaidAfterPaid'], ['X402-04.paid-headers', 'X402-04.unpaid-after-paid']);

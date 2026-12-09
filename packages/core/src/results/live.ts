@@ -60,6 +60,7 @@ export const LIVE_NOTE_CODES = [
   // For runs against an outside site.
   'outside-no-query',
   'working-payment-failed',
+  'other-part-ran',
 ] as const;
 export type LiveNoteCode = (typeof LIVE_NOTE_CODES)[number];
 
@@ -102,6 +103,7 @@ export const LIVE_NOTE_TEXT: Readonly<Record<LiveNoteCode, string>> = Object.fre
   'left-out': `This check was left out of this run, so this report says nothing about it. ${NOT_A_FINDING}`,
   'outside-no-query': `This part cannot run on an outside site, so this report says nothing about it. ${NOT_A_FINDING}`,
   'working-payment-failed': `An ordinary payment made afterwards was not accepted and settled, so a refusal could not be told apart from an outage. ${NOT_A_FINDING}`,
+  'other-part-ran': `The other part of this check ran instead of this one, so this report says nothing about it. ${NOT_A_FINDING}`,
 });
 
 const Count = z.number().int().min(0);

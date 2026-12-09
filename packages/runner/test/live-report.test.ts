@@ -399,11 +399,11 @@ describe('note codes: the runner and core stay in step', () => {
     expect([inCore, madeUpFails]).toEqual([true, true]);
   });
 
-  it("core's codes are exactly the runner's 32, the two for outside sites and its own result-unreadable, each with a sentence", () => {
+  it("core's codes are exactly the runner's 32, the three for outside sites and its own result-unreadable, each with a sentence", () => {
     expect(new Set(RUNNER_CODES).size).toBe(32);
-    // Core adds one code of its own, which no runner module gives: result-unreadable. The two for outside sites
-    // are not given by any runner module yet.
-    const OUTSIDE_CODES = ['outside-no-query', 'working-payment-failed'];
+    // Core adds one code of its own, which no runner module gives: result-unreadable. The three for outside sites
+    // are given by the outside run modules and the outside results collector, not by the loopback judges.
+    const OUTSIDE_CODES = ['outside-no-query', 'working-payment-failed', 'other-part-ran'];
     expect([...LIVE_NOTE_CODES].sort()).toEqual([...RUNNER_CODES, ...OUTSIDE_CODES, 'result-unreadable'].sort());
     for (const c of LIVE_NOTE_CODES) expect(typeof LIVE_NOTE_TEXT[c], c).toBe('string');
   });
