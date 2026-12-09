@@ -2137,6 +2137,7 @@ describe('isolation', () => {
     expect(naming(/site-parts|realParts/)).toEqual(['site-gate.ts', 'site-parts.ts']);
     expect(naming(/site-gate|openSite/)).toEqual([
       'site-gate.ts',
+      'site-paid-run.ts',
       'site-pay.ts',
       'site-policy.ts',
       'site-preflight.ts',
@@ -2145,12 +2146,18 @@ describe('isolation', () => {
       'site-x402-03-run.ts',
       'site-x402-04-run.ts',
     ]);
-    // Opening a site starts a run with fresh limits, so one place does it, once.
-    expect(naming(/\bopenSite\(/)).toEqual(['site-run.ts']);
+    // Opening a site starts a run with fresh limits, so two places do it, once each: the unpaid run and the paid run.
+    expect(naming(/\bopenSite\(/)).toEqual(['site-paid-run.ts', 'site-run.ts']);
     expect(text('site-run.ts').match(/\bopenSite\(/g)?.length).toBe(1);
+    expect(text('site-paid-run.ts').match(/\bopenSite\(/g)?.length).toBe(1);
     // Only the payment step can send an outside payment, and nothing uses it yet: see its own test below.
     expect(naming(/sendPayment/)).toEqual(['site-gate.ts', 'site-pay.ts']);
-    expect(naming(/preflightSite|checkTermsAgain/)).toEqual(['site-pay.ts', 'site-preflight.ts', 'site-run.ts']);
+    expect(naming(/preflightSite|checkTermsAgain/)).toEqual([
+      'site-paid-run.ts',
+      'site-pay.ts',
+      'site-preflight.ts',
+      'site-run.ts',
+    ]);
     expect(naming(/createBundleFile/)).toEqual(['site-bundle.ts', 'site-run.ts']);
     expect(naming(/site-run|runSitePreflight/)).toEqual(['site-cli.ts', 'site-run.ts']);
     expect(naming(/site-cli|siteCli/)).toEqual(['site-cli-main.ts', 'site-cli.ts']);
@@ -2311,6 +2318,7 @@ describe('isolation', () => {
     expect(naming(/spend-budget|SpendBudget/)).toEqual(['site-policy.ts', 'spend-budget.ts']);
     expect(naming(/authorisationOf/)).toEqual([
       'site-gate.ts',
+      'site-paid-run.ts',
       'site-pay.ts',
       'site-policy.ts',
       'site-x402-01-run.ts',
@@ -2431,7 +2439,7 @@ describe('isolation', () => {
     expect(run.includes('recheckSite')).toBe(false);
   });
 
-  it('the outside X402-04 run module: nothing reaches it, it is not built or exported, and it reads no header and keeps no body', () => {
+  it('the outside X402-04 run module: only the paid run reaches it, it is not built or exported, and it reads no header and keeps no body', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const source = readFileSync(join(own, 'site-x402-04-run.ts'), 'utf8');
     const NAMES = /site-x402-04-run|runSiteCacheCheck/;
@@ -2445,6 +2453,7 @@ describe('isolation', () => {
       .filter((f) => f !== '' && !f.startsWith('packages/runner/test/') && existsSync(join(root, f)))
       .filter((f) => statSync(join(root, f)).isFile());
     expect(files.filter((f) => NAMES.test(readFileSync(join(root, f), 'utf8')))).toEqual([
+      'packages/runner/src/site-paid-run.ts',
       'packages/runner/src/site-x402-04-run.ts',
     ]);
     expect(readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8')).not.toMatch(/site-x402-04|site-pay/);
@@ -2473,7 +2482,7 @@ describe('isolation', () => {
     expect(source.indexOf('checkListed(target, CHECK)')).toBeLessThan(source.indexOf('paySite('));
   });
 
-  it('the outside X402-03 run module: nothing reaches it, it is not built or exported, and it reads no header and keeps no body', () => {
+  it('the outside X402-03 run module: only the paid run reaches it, it is not built or exported, and it reads no header and keeps no body', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const source = readFileSync(join(own, 'site-x402-03-run.ts'), 'utf8');
     const NAMES = /site-x402-03-run|runSiteRouteCheck/;
@@ -2487,6 +2496,7 @@ describe('isolation', () => {
       .filter((f) => f !== '' && !f.startsWith('packages/runner/test/') && existsSync(join(root, f)))
       .filter((f) => statSync(join(root, f)).isFile());
     expect(files.filter((f) => NAMES.test(readFileSync(join(root, f), 'utf8')))).toEqual([
+      'packages/runner/src/site-paid-run.ts',
       'packages/runner/src/site-x402-03-run.ts',
     ]);
     expect(readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8')).not.toMatch(/site-x402-03|site-pay/);
@@ -2530,7 +2540,7 @@ describe('isolation', () => {
     expect(source.split('await pay(').length - 1).toBe(4);
   });
 
-  it('the outside X402-01 run module: nothing reaches it, it is not built or exported, it reads no header and keeps no body, and a burst needs both permissions first', () => {
+  it('the outside X402-01 run module: only the paid run reaches it, it is not built or exported, it reads no header and keeps no body, and a burst needs both permissions first', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const source = readFileSync(join(own, 'site-x402-01-run.ts'), 'utf8');
     const NAMES = /site-x402-01-run|runSiteReplayCheck/;
@@ -2544,6 +2554,7 @@ describe('isolation', () => {
       .filter((f) => f !== '' && !f.startsWith('packages/runner/test/') && existsSync(join(root, f)))
       .filter((f) => statSync(join(root, f)).isFile());
     expect(files.filter((f) => NAMES.test(readFileSync(join(root, f), 'utf8')))).toEqual([
+      'packages/runner/src/site-paid-run.ts',
       'packages/runner/src/site-x402-01-run.ts',
     ]);
     expect(readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8')).not.toMatch(/site-x402-01|site-pay/);
@@ -2613,7 +2624,59 @@ describe('isolation', () => {
     ]);
     expect(siteResultsSendsOrRuns(source)).toBe(false);
   });
+
+  it('the outside paid run: nothing reaches it, it is not built or exported, it opens the site and runs each check once, and only after the typed number is checked', () => {
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const source = readFileSync(join(own, 'site-paid-run.ts'), 'utf8');
+    const NAMES = /site-paid-run|runSitePaidChecks/;
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    // Tracked files and new files not yet committed, tests left out.
+    const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/test/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    expect(files.filter((f) => NAMES.test(readFileSync(join(root, f), 'utf8')))).toEqual([
+      'packages/runner/src/site-paid-run.ts',
+    ]);
+    expect(readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8')).not.toMatch(/site-paid-run/);
+    expect(readFileSync(join(own, 'index.ts'), 'utf8')).not.toMatch(/site-/);
+    const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
+    expect(specifiers.sort()).toEqual([
+      './journal.js',
+      './site-authorisation.js',
+      './site-gate.js',
+      './site-plan.js',
+      './site-preflight.js',
+      './site-x402-01-run.js',
+      './site-x402-03-run.js',
+      './site-x402-04-run.js',
+      '@dabsproof/core',
+      '@dabsproof/registry',
+    ]);
+    expect(source).toContain("import type { JournalHandle } from './journal.js';");
+    expect(source).toContain("import type { RunContext } from '@dabsproof/core';");
+    expect(paidRunBreaksRules(source)).toBe(false);
+  });
 });
+
+/**
+ * True if the paid run's source could send or print other than through the gate and the run modules, opens the
+ * site or runs a check more than once, or checks the typed number only after opening the site.
+ */
+function paidRunBreaksRules(source: string): boolean {
+  if (/\bimport\s*\(|\brequire\s*\(|['"`]node:|\bfetch\b|console|process\.|Date\b|Math\.random/.test(source)) {
+    return true;
+  }
+  const named = ['paySite(', 'sendPayment', 'getFromSite', 'openSiteWith', 'recheckSite', 'sealPayment'];
+  if (named.some((name) => source.includes(name))) return true;
+  const once = ['openSite(', 'preflightSite(', 'runSiteReplayCheck(', 'runSiteRouteCheck(', 'runSiteCacheCheck('];
+  if (once.some((call) => source.split(call).length !== 2)) return true;
+  const typed = source.indexOf('typed !== total');
+  return typed < 0 || typed > source.indexOf('openSite(');
+}
 
 /** True if the results collector's source could send, print or reach a run module. */
 function siteResultsSendsOrRuns(source: string): boolean {

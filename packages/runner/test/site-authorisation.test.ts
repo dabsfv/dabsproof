@@ -765,6 +765,7 @@ describe('the source and the page', () => {
     expect(using).toEqual([
       'site-bundle.ts',
       'site-gate.ts',
+      'site-paid-run.ts',
       'site-plan.ts',
       'site-preflight.ts',
       'site-proof.ts',
