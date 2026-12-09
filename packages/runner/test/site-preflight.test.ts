@@ -212,7 +212,7 @@ describe('the plan check, before and after', () => {
       ['plan-burst', { checks: ['X402-01'], burst: true }, {}],
       [
         'plan-route',
-        { checks: ['X402-01', 'X402-03'], burst: true },
+        { checks: ['X402-01', 'X402-03', 'X402-04'], burst: true },
         { ...all, burstAllowed: true, facilitatorPermission: true },
       ],
       ['plan-total', { checks: ['X402-04'], burst: false }, { ...all, limits: { requests: 6 } }],

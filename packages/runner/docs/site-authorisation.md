@@ -103,16 +103,22 @@ The table is for two listed routes, a file proof and a price of 0.01 test USDC. 
 | Preflight only                            | 1           | 1            | 1          | 3               | 0         | Yes   |
 | X402-04                                   | 4           | 1            | 2          | 7               | 0.01      | Yes   |
 | X402-01                                   | 6           | 1            | 3          | 10              | 0.02      | Yes   |
-| X402-01 with a burst                      | 17          | 1            | 4          | 22              | 0.03      | Yes   |
+| X402-01 with a burst                      | 14          | 1            | 3          | 18              | 0.02      | Yes   |
 | X402-03                                   | 6           | 4            | 5          | 15              | 0.04      | Yes   |
 | X402-01 and X402-04                       | 9           | 1            | 4          | 14              | 0.03      | Yes   |
-| X402-01 with a burst, and X402-04         | 20          | 1            | 5          | 26              | 0.04      | Yes   |
+| X402-01 with a burst, and X402-04         | 17          | 1            | 4          | 22              | 0.03      | Yes   |
 | X402-01 and X402-03                       | 11          | 4            | 7          | 22              | 0.06      | Yes   |
+| X402-01 with a burst, and X402-03         | 19          | 4            | 7          | 30              | 0.06      | Yes   |
 | X402-03 and X402-04                       | 9           | 4            | 6          | 19              | 0.05      | Yes   |
 | X402-01, X402-03 and X402-04              | 14          | 4            | 8          | 26              | 0.07      | Yes   |
-| X402-01 with a burst, and X402-03         | 22          | 4            | 8          | 34              | 0.07      | No    |
-| X402-01 with a burst, X402-03 and X402-04 | 25          | 4            | 9          | 38              | 0.08      | No    |
+| X402-01 with a burst, X402-03 and X402-04 | 22          | 4            | 8          | 34              | 0.07      | No    |
 
+- X402-01 makes 2 payments: a late replay, or with a burst, ten copies at the same moment instead. It never does both. A burst needs both `burstAllowed` and `facilitatorPermission`.
+- X402-03 makes 4 payments: two to the first route, one made for the first route and sent to the second, and one ordinary payment to the second route. Its query-variants part cannot run on an outside site. If the two routes' lowest prices differ, X402-03 is not applicable.
+- X402-03 does not yet treat different pay-to addresses as not applicable.
+- X402-04 makes 1 payment, then asks again without one.
+- Only these three checks can run on an outside site. Any other is refused before anything is sent.
+- Every result from an outside site is labelled seller-facilitator.
 - X402-01 ends with one ordinary payment, to see that the site still takes them. X402-03 ends with one on its second route. Without these, an outage could look like a refusal.
 - Each extra listed route adds one request. A DNS proof needs no requests to the site.
 

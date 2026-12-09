@@ -2,7 +2,16 @@
 // Each test makes a throwaway buyer key in a temporary folder that it deletes. The gate's clock, lookup and
 // settings are fakes. A guard refuses any connection to anywhere else. No real key, wallet or facilitator.
 import { randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +25,14 @@ import { RequestBudget } from '../src/budget.js';
 import { type JournalHandle, openJournal } from '../src/journal.js';
 import { payOnce } from '../src/pay.js';
 import { getFromSite, openSiteWith, requestsSent, type SiteTarget, stopSite } from '../src/site-gate.js';
-import { PAY_TEXT, paySite, type SitePayInput, type SitePayResult, type SiteSends } from '../src/site-pay.js';
+import {
+  PAY_TEXT,
+  paySite,
+  SITE_SETTLEMENT,
+  type SitePayInput,
+  type SitePayResult,
+  type SiteSends,
+} from '../src/site-pay.js';
 import { reservedSpend } from '../src/site-policy.js';
 import { preflightSite } from '../src/site-preflight.js';
 import { sendSiteGetVia } from '../src/site-send.js';
@@ -215,6 +231,7 @@ describe('one payment', () => {
           code: null,
           bodySha256: expect.stringMatching(/^[0-9a-f]{64}$/),
           bodyLength: 7,
+          settlementPath: 'seller-facilitator',
         },
       ],
     });
@@ -402,7 +419,14 @@ describe('the payment must expire before the authorisation ends', () => {
     };
     expect(await paySite(s.input)).toMatchObject({
       ok: true,
-      copies: [{ outcome: 'could-not-verify', code: 'authorisation-expired', status: null }],
+      copies: [
+        {
+          outcome: 'could-not-verify',
+          code: 'authorisation-expired',
+          status: null,
+          settlementPath: 'seller-facilitator',
+        },
+      ],
     });
     expect([s.headers.length, await next(s.target)]).toEqual([0, 'site-stopped']);
   });
@@ -691,10 +715,40 @@ describe('no signature, nonce or header anywhere', () => {
       expect(r.value).toMatch(/^[1-9][0-9]{0,4}$/);
       expect(r.value).toBe(s.payload(i).payload.authorization.value);
       expect(Object.keys(r).sort()).toEqual(['copies', 'fp', 'journaled', 'ok', 'value']);
-      expect(Object.keys(r.copies[0] ?? {}).sort()).toEqual(['bodyLength', 'bodySha256', 'code', 'outcome', 'status']);
+      expect(Object.keys(r.copies[0] ?? {}).sort()).toEqual([
+        'bodyLength',
+        'bodySha256',
+        'code',
+        'outcome',
+        'settlementPath',
+        'status',
+      ]);
     }
     const refused = await paySite({ ...s.input, att: 9 });
     expect(Object.keys(refused).sort()).toEqual(['code', 'ok', 'sentence', 'signed']);
+  });
+
+  it('every copy is labelled seller-facilitator, from one constant written in one place', async () => {
+    expect(SITE_SETTLEMENT).toBe('seller-facilitator');
+    const s = await setUp();
+    const replies = [{ status: 200, headers: receipt() }, { status: 402 }, { status: 500 }];
+    const seen: [string, string][] = [];
+    for (const [i, reply] of replies.entries()) {
+      s.state.paid = () => reply;
+      const r = await paySite({ ...s.input, att: i });
+      if (!r.ok) throw new Error(r.code);
+      for (const copy of r.copies) seen.push([copy.outcome, copy.settlementPath]);
+    }
+    expect(seen).toEqual([
+      ['paid', SITE_SETTLEMENT],
+      ['payment-refused', SITE_SETTLEMENT],
+      ['could-not-verify', SITE_SETTLEMENT],
+    ]);
+    const folder = new URL('../src/', import.meta.url);
+    const written = readdirSync(folder)
+      .filter((f) => /^site-.*\.ts$/.test(f))
+      .flatMap((f) => readFileSync(new URL(f, folder), 'utf8').match(/seller-facilitator/g) ?? []);
+    expect(written.length).toBe(1);
   });
 });
 

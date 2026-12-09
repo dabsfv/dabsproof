@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePermit } from '../src/run-budget.js';
 import {
   authorisationOf,
+  checkListed,
   GATE_SENTENCES,
   type GateParts,
   getFromSite,
@@ -284,6 +285,50 @@ describe('authorisationOf', () => {
     expect(authorisationOf(target)).toMatchObject({ ok: false, code: 'authorisation-expired' });
     state.now = NOW;
     expect(authorisationOf(target)).toMatchObject({ ok: false, code: 'site-stopped' });
+  });
+});
+
+describe('checkListed', () => {
+  it('lets a listed check through, sends nothing, and leaves the run open', async () => {
+    const { log, opened } = setUp('file', { checks: ['X402-01', 'X402-04'] });
+    const target = await opened();
+    const before = log.filter((entry) => entry !== 'time');
+    expect([codeOf(checkListed(target, 'X402-01')), codeOf(checkListed(target, 'X402-04'))]).toEqual(['ok', 'ok']);
+    expect([log.filter((entry) => entry !== 'time'), requestsSent(target)]).toEqual([before, 1]);
+    expect(codeOf(await getFromSite(target, PAID))).toBe('ok');
+  });
+  it.each([
+    ['a check that cannot run on an outside site', 'X402-02'],
+    ['the wrong letter case', 'x402-04'],
+    ['an outside check this file does not list', 'X402-03'],
+    ['nothing', ''],
+    ['something that is not text', 4 as unknown as string],
+  ])('%s stops the run, and nothing is sent', async (_name, check) => {
+    const { log, opened } = setUp('file', { checks: ['X402-01', 'X402-04'] });
+    const target = await opened();
+    const before = log.filter((entry) => entry !== 'time');
+    expect(checkListed(target, check)).toEqual({
+      ok: false,
+      step: 'request',
+      code: 'check-not-listed',
+      sentence: GATE_SENTENCES['check-not-listed'],
+    });
+    expect([log.filter((entry) => entry !== 'time'), requestsSent(target)]).toEqual([before, 1]);
+    expect([codeOf(await getFromSite(target, PAID)), codeOf(checkListed(target, 'X402-01'))]).toEqual([
+      'site-stopped',
+      'site-stopped',
+    ]);
+  });
+  it('a target that is not real is refused, and an ended authorisation stops the run', async () => {
+    const { state, opened } = setUp();
+    const target = await opened();
+    for (const fake of [{}, { ...target }, null] as SiteTarget[]) {
+      expect(codeOf(checkListed(fake, 'X402-01'))).toBe('target-not-open');
+    }
+    state.now = EXPIRES;
+    expect(codeOf(checkListed(target, 'X402-01'))).toBe('authorisation-expired');
+    state.now = NOW;
+    expect(codeOf(checkListed(target, 'X402-01'))).toBe('site-stopped');
   });
 });
 

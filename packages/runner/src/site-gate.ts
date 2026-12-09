@@ -13,7 +13,7 @@
 // nothing new starts. A refusal is a fixed code and sentence, and never shows a host, an address or a reply.
 import { brand } from '@dabsproof/brand';
 import { RunBudget } from './run-budget.js';
-import { readSiteAuthorisation, SITE_SENTENCES, type SiteAuthorisation } from './site-authorisation.js';
+import { readSiteAuthorisation, SITE_CHECKS, SITE_SENTENCES, type SiteAuthorisation } from './site-authorisation.js';
 import { realParts } from './site-parts.js';
 import { checkSiteProof, MAX_PROOF_BYTES, type ProofReply } from './site-proof.js';
 import { isStopStatus, type SiteAsk, type SiteSendResult, sendSiteGet } from './site-send.js';
@@ -43,6 +43,7 @@ export const GATE_SENTENCES = Object.freeze({
   'site-cancelled': 'A request was cancelled, so the run stopped.',
   'no-permit': 'A request had not been counted, so it was not sent and the run stopped.',
   'no-payment': 'A payment did not belong to the request it was given for, so it was not sent and the run stopped.',
+  'check-not-listed': 'That check is not in the authorisation, so nothing was sent and the run stopped.',
 });
 export type GateCode = keyof typeof GATE_SENTENCES;
 
@@ -255,6 +256,19 @@ export function roomFor(target: SiteTarget, url: string, atOnce: number, total: 
   if ('ok' in run) return false;
   const route = run.authorisation.routes.find((r) => r.url === url);
   return route !== undefined && run.budget.room(route.path, atOnce, total);
+}
+
+/**
+ * To be called before a check starts. A check that is not one of the three outside checks, or is not in this
+ * target's authorisation, stops the run. It sends nothing and counts nothing. Never throws. Nothing calls it yet.
+ */
+export function checkListed(target: SiteTarget, check: string): { readonly ok: true } | GateRefusal {
+  const run = openRun(target);
+  if ('ok' in run) return run;
+  const known: readonly string[] = SITE_CHECKS;
+  const listed: readonly string[] = run.authorisation.checks;
+  if (known.includes(check) && listed.includes(check)) return Object.freeze({ ok: true });
+  return stop(run, no('check-not-listed'));
 }
 
 /** Read-only: the requests counted so far, to one path or in all. */
