@@ -21,13 +21,15 @@
 // no other amount. That is the seller's word, not checked against the chain.
 //
 // The signature, the nonce and the header are never in a result, a journal line or an error, and nothing is
-// printed. Nothing from the site is in a result but a status number and the body's length and SHA-256.
+// printed. Nothing from the site is in a result but a status number, the body's length and SHA-256, and one
+// of our own words for its Cache-Control header. The header itself is never kept.
 //
 // Nothing uses this file yet, and it is not built.
 import { randomBytes } from 'node:crypto';
 import { type LiveSettlementLabel, RunContext, recordRequest } from '@dabsproof/core';
 import { authorise } from './authorise.js';
 import type { JournalHandle } from './journal.js';
+import { cacheDirectives } from './live-x402-04.js';
 import { buildPaymentHeader } from './payment-header.js';
 import { planFingerprint, signPlan } from './signer.js';
 import {
@@ -64,6 +66,10 @@ export type PayCode = keyof typeof PAY_TEXT;
 /** The settlement path of every result from an outside site. This is the only place it is written. */
 export const SITE_SETTLEMENT = 'seller-facilitator' as const satisfies LiveSettlementLabel;
 
+/** Our own words for what a reply told caches. Only the word is kept, never the header. */
+export const CACHE_WORDS = ['no-store', 'private', 'no-cache', 'other', 'none', 'unreadable'] as const;
+export type CacheWord = (typeof CACHE_WORDS)[number];
+
 export interface SitePayInput {
   readonly target: SiteTarget;
   /** A route in the authorisation, exactly as it is written there. */
@@ -97,6 +103,8 @@ export interface SiteCopyResult {
   readonly code: string | null;
   readonly bodySha256: string | null;
   readonly bodyLength: number | null;
+  /** What the reply told caches, as one of CACHE_WORDS. Never the header itself. */
+  readonly cache: CacheWord;
   /** Always SITE_SETTLEMENT. */
   readonly settlementPath: typeof SITE_SETTLEMENT;
 }
@@ -328,7 +336,13 @@ interface Signed {
 
 /** The reply to a paid request, by the loopback payment step's rule. A test compares the two. */
 function judge(reply: SiteReply, signed: Signed): SiteCopyResult {
-  const unknown = { status: null, bodySha256: null, bodyLength: null, settlementPath: SITE_SETTLEMENT };
+  const unknown = {
+    status: null,
+    bodySha256: null,
+    bodyLength: null,
+    cache: 'unreadable' as const,
+    settlementPath: SITE_SETTLEMENT,
+  };
   if (!reply.ok) return Object.freeze({ outcome: 'could-not-verify', code: reply.code, ...unknown });
   const { status, headers, body } = reply;
   let record: ReturnType<typeof recordRequest> | null = null;
@@ -341,11 +355,28 @@ function judge(reply: SiteReply, signed: Signed): SiteCopyResult {
     status,
     bodySha256: record?.body?.sha256 ?? null,
     bodyLength: record?.body?.length ?? null,
+    cache: cacheWordOf(record),
     settlementPath: SITE_SETTLEMENT,
   };
   if (status === 402) return Object.freeze({ outcome: 'payment-refused', code: null, ...facts });
   const code = record === null ? 'record-failed' : receiptProblem(status, record.settlement, signed);
   return Object.freeze({ outcome: code === null ? 'paid' : 'could-not-verify', code, ...facts });
+}
+
+/**
+ * The cache word for a reply core has kept, or unreadable for none. It reads only core's Cache-Control entry, as
+ * the X402-04 judge does, with the judge's own parser. Unreadable if core did not keep the value: too long, not
+ * text, or holding a registered secret. Duplicate headers arrive joined with ", ". no-store wins over private.
+ */
+export function cacheWordOf(record: Pick<ReturnType<typeof recordRequest>, 'responseHeaders'> | null): CacheWord {
+  if (record === null) return 'unreadable';
+  const entry = record.responseHeaders.find((h) => h.name === 'cache-control');
+  if (entry === undefined) return 'none';
+  if (entry.value === undefined) return 'unreadable';
+  const directives = cacheDirectives(entry.value);
+  if (directives.includes('no-store')) return 'no-store';
+  if (directives.includes('private')) return 'private';
+  return directives.includes('no-cache') ? 'no-cache' : 'other';
 }
 
 function receiptProblem(

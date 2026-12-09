@@ -2380,6 +2380,7 @@ describe('isolation', () => {
     expect(specifiers.sort()).toEqual([
       './authorise.js',
       './journal.js',
+      './live-x402-04.js',
       './payment-header.js',
       './signer.js',
       './site-gate.js',

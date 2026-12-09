@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
-import { createRunContext, lintWording, type RunContext } from '@dabsproof/core';
+import { createRunContext, lintWording, type RunContext, recordRequest } from '@dabsproof/core';
 import { publicKeyToAddress } from '@dabsproof/evm';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
@@ -26,6 +26,8 @@ import { type JournalHandle, openJournal } from '../src/journal.js';
 import { payOnce } from '../src/pay.js';
 import { getFromSite, openSiteWith, requestsSent, type SiteTarget, stopSite } from '../src/site-gate.js';
 import {
+  CACHE_WORDS,
+  cacheWordOf,
   PAY_TEXT,
   paySite,
   SITE_SETTLEMENT,
@@ -71,7 +73,8 @@ const receipt = (change: Readonly<Record<string, unknown>> = {}) => ({
 
 interface PaidReply {
   readonly status: number;
-  readonly headers?: Readonly<Record<string, string>>;
+  /** A list sends the header once for each item. */
+  readonly headers?: Readonly<Record<string, string | string[]>>;
   readonly body?: string;
 }
 interface Payload {
@@ -231,6 +234,7 @@ describe('one payment', () => {
           code: null,
           bodySha256: expect.stringMatching(/^[0-9a-f]{64}$/),
           bodyLength: 7,
+          cache: 'none',
           settlementPath: 'seller-facilitator',
         },
       ],
@@ -424,6 +428,7 @@ describe('the payment must expire before the authorisation ends', () => {
           outcome: 'could-not-verify',
           code: 'authorisation-expired',
           status: null,
+          cache: 'unreadable',
           settlementPath: 'seller-facilitator',
         },
       ],
@@ -718,6 +723,7 @@ describe('no signature, nonce or header anywhere', () => {
       expect(Object.keys(r.copies[0] ?? {}).sort()).toEqual([
         'bodyLength',
         'bodySha256',
+        'cache',
         'code',
         'outcome',
         'settlementPath',
@@ -749,6 +755,78 @@ describe('no signature, nonce or header anywhere', () => {
       .filter((f) => /^site-.*\.ts$/.test(f))
       .flatMap((f) => readFileSync(new URL(f, folder), 'utf8').match(/seller-facilitator/g) ?? []);
     expect(written.length).toBe(1);
+  });
+});
+
+describe('the cache word', () => {
+  /** The word for a reply with these headers, as core keeps it. */
+  const wordFor = (headers: Readonly<Record<string, string>>, secret?: string) => {
+    const ctx = createRunContext();
+    if (secret !== undefined) ctx.registerSecret(secret);
+    const record = recordRequest(ctx, { method: 'GET', url: PAID, status: 200, responseHeaders: headers });
+    return cacheWordOf(record);
+  };
+  const CASES: [string, Readonly<Record<string, string>>, string][] = [
+    ['no header', {}, 'none'],
+    ['no-store', { 'Cache-Control': 'no-store' }, 'no-store'],
+    ['private', { 'Cache-Control': 'private' }, 'private'],
+    ['no-store, then private', { 'Cache-Control': 'no-store, private' }, 'no-store'],
+    ['private, then no-store', { 'Cache-Control': 'private, no-store' }, 'no-store'],
+    ['no-cache alone', { 'Cache-Control': 'no-cache' }, 'no-cache'],
+    ['no-cache with another directive', { 'Cache-Control': 'no-cache, max-age=0' }, 'no-cache'],
+    ['private with no-cache', { 'Cache-Control': 'no-cache, private' }, 'private'],
+    ['max-age only', { 'Cache-Control': 'max-age=60' }, 'other'],
+    ['public', { 'Cache-Control': 'public' }, 'other'],
+    ['an empty value', { 'Cache-Control': '' }, 'other'],
+    ['NO-STORE', { 'Cache-Control': 'NO-STORE' }, 'no-store'],
+    ['Private', { 'Cache-Control': 'Private' }, 'private'],
+    ['No-Cache', { 'Cache-Control': 'No-Cache' }, 'no-cache'],
+    ['an upper-case header name', { 'CACHE-CONTROL': 'no-store' }, 'no-store'],
+    ['only other headers', { Expires: '0', Pragma: 'no-cache' }, 'none'],
+    ['a value too long to keep', { 'Cache-Control': `no-store, ${'x'.repeat(247)}` }, 'unreadable'],
+  ];
+  it.each(CASES)('%s', (_name, headers, word) => {
+    expect(wordFor(headers)).toBe(word);
+  });
+  it('a value core will not keep, or no reply, is unreadable, and every word is reached', () => {
+    // One character inside core's limit is still read.
+    expect(wordFor({ 'Cache-Control': `no-store, ${'x'.repeat(246)}` })).toBe('no-store');
+    expect(wordFor({ 'Cache-Control': 'private, zq-held-secret' }, 'private, zq-held-secret')).toBe('unreadable');
+    expect(cacheWordOf(null)).toBe('unreadable');
+    const reached = new Set([...CASES.map((c) => c[2]), cacheWordOf(null)]);
+    expect([...reached].sort()).toEqual([...CACHE_WORDS].sort());
+    expect(CACHE_WORDS).toEqual(['no-store', 'private', 'no-cache', 'other', 'none', 'unreadable']);
+  });
+
+  it.each([
+    ['private, then no-store', ['private', 'no-store'], 'no-store'],
+    ['no-store, then private', ['no-store', 'private'], 'no-store'],
+    ['max-age, then no-cache', ['max-age=60', 'no-cache'], 'no-cache'],
+    ['upper case', 'NO-STORE', 'no-store'],
+  ])('from the seller, %s: duplicate headers arrive joined with ", "', async (_name, value, word) => {
+    const s = await setUp();
+    s.state.paid = () => ({ status: 200, headers: { ...receipt(), 'Cache-Control': value }, body: 'content' });
+    const r = await paySite(s.input);
+    expect(r.ok && r.copies.map((c) => [c.outcome, c.cache])).toEqual([['paid', word]]);
+  });
+
+  it('the result and the journal hold the word, never the header', async () => {
+    const s = await setUp();
+    const marker = 'ZqCacheMarker';
+    s.state.paid = () => ({
+      status: 200,
+      headers: { ...receipt(), 'Cache-Control': `Private, ${marker}=1`, Vary: `${marker}-vary` },
+      body: 'content',
+    });
+    const r = await paySite(s.input);
+    if (!r.ok) throw new Error(r.code);
+    expect(r.copies.map((c) => c.cache)).toEqual(['private']);
+    const shown = [JSON.stringify(r), inspect(r, { depth: null }), s.journalText()].join('\n').toLowerCase();
+    expect([shown.includes(marker.toLowerCase()), shown.includes('private,'), shown.includes('vary')]).toEqual([
+      false,
+      false,
+      false,
+    ]);
   });
 });
 
