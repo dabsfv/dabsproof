@@ -5,10 +5,11 @@ import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_WINDOW_SECONDS } from '../src/authorise.js';
 import { usePermit } from '../src/run-budget.js';
-import { type GateParts, getFromSite, openSiteWith } from '../src/site-gate.js';
+import { type GateParts, getFromSite, openSiteWith, type SiteTarget } from '../src/site-gate.js';
 import type { PlanChoice } from '../src/site-plan.js';
 import {
   checkTermsAgain,
+  lowestPricesOf,
   MAX_PAYMENT_SECONDS,
   PREFLIGHT_SENTENCES,
   preflightSite,
@@ -289,6 +290,27 @@ describe('changed terms', () => {
     const reply = { status: 402, headers: { 'payment-required': header([OPTION]) } };
     expect(codeOf(checkTermsAgain(target, PAID, reply))).toBe('terms-changed');
     expect(codeOf(await getFromSite(target, PAID))).toBe('site-stopped');
+  });
+});
+
+describe('the lowest prices', () => {
+  it('a finished preflight remembers each route’s lowest option, in order, and sends nothing more', async () => {
+    const { site, target, paths } = await open(offer(OPTION, { ...OPTION, amount: '9000' }), offer());
+    expect(lowestPricesOf(target)).toBeNull();
+    expect(codeOf(await preflightSite(site, NONE))).toBe('ok');
+    const lowest = lowestPricesOf(target);
+    expect([lowest, Object.isFrozen(lowest), paths.length]).toEqual([[9000n, 10000n], true, 2]);
+    expect([lowestPricesOf(target), paths.length]).toEqual([[9000n, 10000n], 2]);
+  });
+  it('there are none before a preflight, after one that failed or was refused, or for a hand-made target', async () => {
+    const failed = await open(offer(), page(200));
+    expect(codeOf(await preflightSite(failed.site, NONE))).toBe('preflight-open');
+    const refused = await open();
+    expect(codeOf(await preflightSite(refused.site, { checks: ['X402-02'], burst: false }))).toBe('plan-check');
+    const untouched = await open();
+    for (const target of [failed.target, refused.target, untouched.target, {} as SiteTarget]) {
+      expect(lowestPricesOf(target)).toBeNull();
+    }
   });
 });
 

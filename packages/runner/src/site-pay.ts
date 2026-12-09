@@ -24,7 +24,7 @@
 // printed. Nothing from the site is in a result but a status number, the body's length and SHA-256, and one
 // of our own words for its Cache-Control header. The header itself is never kept.
 //
-// Only the outside X402-04 run module uses this file, nothing calls that yet, and neither is built.
+// Only the outside X402-03 and X402-04 run modules use this file, nothing calls those yet, and none is built.
 import { randomBytes } from 'node:crypto';
 import { type LiveSettlementLabel, RunContext, recordRequest } from '@dabsproof/core';
 import { authorise } from './authorise.js';

@@ -1308,7 +1308,7 @@ describe('isolation', () => {
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
   });
 
-  it('live-x402-03-cross.ts is pure: its two imports, no time, randomness, output or payment code, and only its run module and the entry builder name it', () => {
+  it('live-x402-03-cross.ts is pure: its two imports, no time, randomness, output or payment code, and only its two run modules and the entry builder name it', () => {
     const source = readFileSync(new URL('../src/live-x402-03-cross.ts', import.meta.url), 'utf8');
     const lines = source.match(/^import [^;]*? from ['"][^'"]+['"];$/gm) ?? [];
     expect(lines).toEqual([
@@ -1332,8 +1332,8 @@ describe('isolation', () => {
     ]) {
       expect(source.includes(banned), `live-x402-03-cross.ts: ${banned}`).toBe(false);
     }
-    // Only its run module, and the entry builder (whose import of the run module holds this name), name it
-    // among the other runner source files. Sorted, as the folder's own order is not fixed.
+    // Only its run module, the outside X402-03 run module, and the entry builder (whose import of the run module
+    // holds this name), name it among the other runner source files. Sorted, as the folder's own order is not fixed.
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const others = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
@@ -1343,7 +1343,7 @@ describe('isolation', () => {
         .filter((f) => readFileSync(f, 'utf8').includes('live-x402-03-cross'))
         .map((f) => basename(f))
         .sort(),
-    ).toEqual(['live-entries.ts', 'live-x402-03-cross-run.ts']);
+    ).toEqual(['live-entries.ts', 'live-x402-03-cross-run.ts', 'site-x402-03-run.ts']);
   });
 
   it('live-x402-03-cross-run.ts: its imports, no reply content, header or payment header of its own, and only the entry builder names it', () => {
@@ -2140,6 +2140,7 @@ describe('isolation', () => {
       'site-policy.ts',
       'site-preflight.ts',
       'site-run.ts',
+      'site-x402-03-run.ts',
       'site-x402-04-run.ts',
     ]);
     // Opening a site starts a run with fresh limits, so one place does it, once.
@@ -2306,7 +2307,13 @@ describe('isolation', () => {
         .sort();
     expect(naming(/site-policy|reserveSpend|useReservation|reservedSpend/)).toEqual(['site-pay.ts', 'site-policy.ts']);
     expect(naming(/spend-budget|SpendBudget/)).toEqual(['site-policy.ts', 'spend-budget.ts']);
-    expect(naming(/authorisationOf/)).toEqual(['site-gate.ts', 'site-pay.ts', 'site-policy.ts', 'site-x402-04-run.ts']);
+    expect(naming(/authorisationOf/)).toEqual([
+      'site-gate.ts',
+      'site-pay.ts',
+      'site-policy.ts',
+      'site-x402-03-run.ts',
+      'site-x402-04-run.ts',
+    ]);
     expect(readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8')).not.toMatch(/site-policy|spend-budget/);
     // From the gate, nothing that opens a site or sends.
     const policy = text('site-policy.ts');
@@ -2373,6 +2380,7 @@ describe('isolation', () => {
       .filter((f) => statSync(join(root, f)).isFile());
     expect(files.filter((f) => NAMES.test(readFileSync(join(root, f), 'utf8'))).sort()).toEqual([
       'packages/runner/src/site-pay.ts',
+      'packages/runner/src/site-x402-03-run.ts',
       'packages/runner/src/site-x402-04-run.ts',
     ]);
     // The build has a fixed list of entries, with no pattern that could take in another file.
@@ -2454,5 +2462,62 @@ describe('isolation', () => {
     expect(source.split('paySite(').length - 1).toBe(1);
     expect(source.split('getFromSite(').length - 1).toBe(1);
     expect(source.indexOf('checkListed(target, CHECK)')).toBeLessThan(source.indexOf('paySite('));
+  });
+
+  it('the outside X402-03 run module: nothing reaches it, it is not built or exported, and it reads no header and keeps no body', () => {
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const source = readFileSync(join(own, 'site-x402-03-run.ts'), 'utf8');
+    const NAMES = /site-x402-03-run|runSiteRouteCheck/;
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    // Tracked files and new files not yet committed, tests left out.
+    const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/test/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    expect(files.filter((f) => NAMES.test(readFileSync(join(root, f), 'utf8')))).toEqual([
+      'packages/runner/src/site-x402-03-run.ts',
+    ]);
+    expect(readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8')).not.toMatch(/site-x402-03|site-pay/);
+    expect(readFileSync(join(own, 'index.ts'), 'utf8')).not.toMatch(/site-/);
+    const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
+    expect(specifiers.sort()).toEqual([
+      './journal.js',
+      './live-x402-03-cross.js',
+      './live-x402-03.js',
+      './site-gate.js',
+      './site-pay.js',
+      './site-plan.js',
+      './site-preflight.js',
+      '@dabsproof/core',
+    ]);
+    for (const typeOnly of [
+      "import type { LiveCheckResult, RunContext } from '@dabsproof/core';",
+      "import type { JournalHandle } from './journal.js';",
+      "import type { PaidCopySummary } from './live-x402-03.js';",
+    ]) {
+      expect(source.includes(typeOnly), typeOnly).toBe(true);
+    }
+    expect(/\bimport\s*\(|\brequire\s*\(|\bfetch\b|process\.|console|Date\b|Math\.random/.test(source)).toBe(false);
+    // No header is read and no body is kept: the copy results already hold the digests.
+    expect(/\bheaders\b|cache-control|\.body\b/i.test(source)).toBe(false);
+    const banned = [
+      'getFromSite',
+      'sendPayment',
+      'sealPayment',
+      'preflightSite',
+      'openSite',
+      'stopSite',
+      'recheckSite',
+    ];
+    for (const name of banned) expect(source.includes(name), name).toBe(false);
+    // Every payment goes through one helper, and the check and the prices are asked for first.
+    expect(source.split('paySite(').length - 1).toBe(1);
+    expect(source.indexOf('checkListed(target, CHECK)')).toBeLessThan(source.indexOf('paySite('));
+    expect(source.indexOf('lowestPricesOf(target)')).toBeLessThan(source.indexOf('paySite('));
+    // Four payments at most: the helper is called for (a), (b), (c) and (d), each once.
+    expect(source.split('await pay(').length - 1).toBe(4);
   });
 });

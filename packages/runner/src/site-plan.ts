@@ -114,7 +114,7 @@ export function checkSpending(
  * X402-03 sends a payment made for the first route to the second. If the two routes' lowest prices differ, a
  * refusal there would say nothing, so X402-03 is not applicable. lowest: the lowest price each listed route
  * asks, in base units, in the authorisation's order. Its payments stay in the plan, so the spending is still
- * counted at its highest. Nothing calls this yet.
+ * counted at its highest. Only the outside X402-03 run module calls this, and nothing calls that yet.
  */
 export function notApplicable(choice: PlanChoice, lowest: readonly bigint[]): readonly SiteCheck[] {
   const differ = lowest[0] === undefined || lowest[0] !== lowest[1];

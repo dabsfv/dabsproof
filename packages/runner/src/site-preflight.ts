@@ -101,6 +101,8 @@ interface Remembered {
   readonly authorisation: SiteAuthorisation;
   /** Each route's fingerprint, by URL. */
   readonly offers: ReadonlyMap<string, string>;
+  /** Each route's lowest price, in base units, in the authorisation's order: the one the payment step signs. */
+  readonly lowest: readonly bigint[];
 }
 const started = new WeakSet<object>();
 const remembered = new WeakMap<object, Remembered>();
@@ -129,6 +131,7 @@ export async function preflightSite(site: OpenedSite, choice: PlanChoice): Promi
 
   const offers = new Map<string, string>();
   const prices: bigint[] = [];
+  const lowest: bigint[] = [];
   for (const route of authorisation.routes) {
     const { path } = route;
     const reply = await getFromSite(target, route.url);
@@ -161,11 +164,12 @@ export async function preflightSite(site: OpenedSite, choice: PlanChoice): Promi
     let dearest = 0n;
     for (const { amount } of offer.terms) if (BigInt(amount) > dearest) dearest = BigInt(amount);
     prices.push(dearest);
+    lowest.push(offer.terms.reduce((low, t) => (BigInt(t.amount) < low ? BigInt(t.amount) : low), dearest));
   }
 
   const spending = checkSpending(authorisation, planned.plan, prices);
   if (!spending.ok) return refuse(spending);
-  remembered.set(target, { authorisation, offers });
+  remembered.set(target, { authorisation, offers, lowest: Object.freeze(lowest) });
   return Object.freeze({ ok: true, plan: planned.plan, routes: Object.freeze(routes) });
 }
 
@@ -186,3 +190,9 @@ export function checkTermsAgain(
   }
   return stopForChangedTerms(target);
 }
+
+/**
+ * Each listed route's lowest price, in base units, in the authorisation's order, as the finished preflight saw
+ * it; null if there was none. It sends nothing. Only the outside X402-03 run module asks.
+ */
+export const lowestPricesOf = (target: SiteTarget): readonly bigint[] | null => remembered.get(target)?.lowest ?? null;
