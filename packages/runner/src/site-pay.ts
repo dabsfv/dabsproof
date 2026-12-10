@@ -25,7 +25,7 @@
 // of our own words for its Cache-Control header. The header itself is never kept.
 //
 // Only the outside X402-01, X402-03 and X402-04 run modules use this file, only the paid run calls those,
-// nothing calls that yet, and none is built.
+// and only the paid command reaches them.
 import { randomBytes } from 'node:crypto';
 import { type LiveSettlementLabel, RunContext, recordRequest } from '@dabsproof/core';
 import { authorise } from './authorise.js';

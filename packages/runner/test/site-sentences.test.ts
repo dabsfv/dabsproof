@@ -16,8 +16,8 @@ async function outsideSentences(): Promise<Map<string, string[]>> {
     ['site-sign', textsIn(SIGN_TEXT)],
   ]);
   const names = readdirSync(new URL('../src/', import.meta.url)).filter(
-    // The command's entry runs when it is loaded. It has no sentence of its own.
-    (f) => /^site-.*\.ts$/.test(f) && f !== 'site-cli-main.ts',
+    // The commands' entries run when they are loaded. Neither has a sentence of its own.
+    (f) => /^site-.*\.ts$/.test(f) && f !== 'site-cli-main.ts' && f !== 'site-check-cli-main.ts',
   );
   for (const name of names) {
     const file: Record<string, unknown> = await import(`../src/${name.replace('.ts', '')}.ts`);
@@ -33,6 +33,7 @@ describe('every outside sentence', () => {
       'BUNDLE_SENTENCES',
       'CLI_SENTENCES',
       'GATE_SENTENCES',
+      'PAID_CLI_SENTENCES',
       'PLAN_SENTENCES',
       'POLICY_SENTENCES',
       'PREFLIGHT_SENTENCES',

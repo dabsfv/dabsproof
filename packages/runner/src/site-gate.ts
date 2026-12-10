@@ -261,7 +261,7 @@ export function roomFor(target: SiteTarget, url: string, atOnce: number, total: 
 /**
  * To be called before a check starts. A check that is not one of the three outside checks, or is not in this
  * target's authorisation, stops the run. It sends nothing and counts nothing. Never throws. Only the outside
- * X402-01, X402-03 and X402-04 run modules call it, and nothing calls those yet.
+ * X402-01, X402-03 and X402-04 run modules call it, and only the paid command reaches those.
  */
 export function checkListed(target: SiteTarget, check: string): { readonly ok: true } | GateRefusal {
   const run = openRun(target);

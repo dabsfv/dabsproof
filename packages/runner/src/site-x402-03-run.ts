@@ -30,7 +30,7 @@
 // is could-not-verify with a code, never found-no-problem; found-a-problem comes only from the judge. Every
 // row carries SITE_SETTLEMENT.
 //
-// Only the paid run calls this, nothing calls that yet, and it is not built.
+// Only the paid run calls this, and only the paid command reaches it.
 import type { LiveCheckResult, RunContext } from '@dabsproof/core';
 import type { JournalHandle } from './journal.js';
 import type { PaidCopySummary } from './live-x402-03.js';

@@ -14,7 +14,7 @@
 // goes only to core's digest. A refusal, a payment that was not paid, an outage or anything unclear is
 // could-not-verify with a code, never found-no-problem. Every row carries SITE_SETTLEMENT.
 //
-// Only the paid run calls this, nothing calls that yet, and it is not built.
+// Only the paid run calls this, and only the paid command reaches it.
 import { bodyDigest, type RunContext } from '@dabsproof/core';
 import type { JournalHandle } from './journal.js';
 import {

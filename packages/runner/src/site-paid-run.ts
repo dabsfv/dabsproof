@@ -17,19 +17,20 @@
 // request limit, which the gate refuses without stopping the run. A check that ends could-not-verify for any
 // other reason does not stop the others. However the run ends, the site is then stopped, so nothing more is sent.
 //
-// It gives back the runs for the results collector, the number of signatures made, and the first code that
-// ended the run early, or null. Nothing else: no header, body, key or target. It prints nothing and reads no
+// It gives back the runs for the results collector, the number of signatures made, the first code that ended
+// the run early or null, and for the bundle the preflight's facts for each route, the proof's code and the
+// requests the gate counted. Nothing else: no header, body, key or target. It prints nothing and reads no
 // clock: the caller's time is used only to read the authorisation before anything is sent, and the gate reads
 // the time again itself.
 //
-// Nothing calls this yet, and it is not built.
+// Only the paid command calls this.
 import type { RunContext } from '@dabsproof/core';
 import { getCheck } from '@dabsproof/registry';
 import type { JournalHandle } from './journal.js';
 import { readSiteAuthorisation, type SiteCheck } from './site-authorisation.js';
-import { authorisationOf, openSite, type SiteTarget, stopSite } from './site-gate.js';
+import { authorisationOf, openSite, requestsSent, type SiteTarget, stopSite } from './site-gate.js';
 import { type PlanChoice, planRequests } from './site-plan.js';
-import { preflightSite } from './site-preflight.js';
+import { preflightSite, type RouteFacts } from './site-preflight.js';
 import { runSiteReplayCheck, type SiteReplayRun } from './site-x402-01-run.js';
 import { runSiteRouteCheck, type SiteRouteRun } from './site-x402-03-run.js';
 import { runSiteCacheCheck, type SiteCacheRun } from './site-x402-04-run.js';
@@ -61,6 +62,15 @@ export interface SitePaidRun {
   readonly made: number;
   /** The first code that ended the run early; null if every chosen check ran. */
   readonly code: string | null;
+  /** The preflight's facts for each route it asked, as the unpaid bundle records them; empty if it did not run. */
+  readonly routes: readonly RouteFacts[];
+  /** The ownership proof's code when the site was opened; null if it was not asked. */
+  readonly proof: string | null;
+  /** The requests the gate counted: in all, and to each listed route and the proof file. */
+  readonly requests: {
+    readonly total: number;
+    readonly perRoute: readonly { readonly path: string; readonly count: number }[];
+  };
 }
 
 type Runs = { -readonly [K in keyof SitePaidRun['runs']]: SitePaidRun['runs'][K] };
@@ -76,9 +86,23 @@ export async function runSitePaidChecks(input: SitePaidInput): Promise<SitePaidR
   const runs: Runs = {};
   let made = 0;
   let target: SiteTarget | null = null;
+  let routes: readonly RouteFacts[] = [];
+  let proof: string | null = null;
+  let paths: readonly string[] = [];
+  let proofPath: string | null = null;
+  /** Requests sent for the proof when the gate refused to open the site. */
+  let proofOnly = 0;
+  const counted = (path?: string): number => {
+    if (target !== null) return requestsSent(target, path);
+    return path === undefined || path === proofPath ? proofOnly : 0;
+  };
   const end = (code: string | null): SitePaidRun => {
     if (target !== null) stopSite(target);
-    return Object.freeze({ runs: Object.freeze({ ...runs }), made, code });
+    const requests = Object.freeze({
+      total: counted(),
+      perRoute: Object.freeze(paths.map((path) => Object.freeze({ path, count: counted(path) }))),
+    });
+    return Object.freeze({ runs: Object.freeze({ ...runs }), made, code, routes, proof, requests });
   };
   try {
     // Each field is read once, so that it cannot change after it is checked.
@@ -93,6 +117,9 @@ export async function runSitePaidChecks(input: SitePaidInput): Promise<SitePaidR
     const chosen = Object.freeze({ checks: Object.freeze([...checks]), burst });
     const read = readSiteAuthorisation(file, now);
     if (!read.ok) return end(read.code);
+    const { routes: listed, proof: method } = read.authorisation;
+    proofPath = method.url === null ? null : new URL(method.url).pathname;
+    paths = Object.freeze([...listed.map((r) => r.path), ...(proofPath === null ? [] : [proofPath])]);
     const planned = planRequests(read.authorisation, chosen);
     if (!planned.ok) return end(planned.code);
     const total = planned.plan.payments[0] + planned.plan.payments[1];
@@ -102,9 +129,16 @@ export async function runSitePaidChecks(input: SitePaidInput): Promise<SitePaidR
 
     // Nothing has been sent before this point.
     const opened = await openSite(file, signature);
-    if (!opened.ok) return end(opened.code);
+    if (!opened.ok) {
+      // Only the proof can have been asked for yet.
+      proof = opened.step === 'proof' ? opened.code : null;
+      proofOnly = opened.requests ?? 0;
+      return end(opened.code);
+    }
+    proof = 'proof-matched';
     target = opened.target;
     const preflight = await preflightSite(opened, chosen);
+    routes = preflight.routes;
     if (!preflight.ok) return end(preflight.code);
     // The gate read the same bytes, so its plan is the same. Checked again, as it hands out the numbers.
     const { perCheck } = preflight.plan;

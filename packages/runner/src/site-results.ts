@@ -16,7 +16,7 @@
 // run's cannot be read, or a run made more than the plan allows for its check, they are not known (null): they
 // are never guessed.
 //
-// Nothing calls this yet, and it is not built.
+// Only the paid command calls this.
 import { type LiveCheckResult, LiveCheckResultSchema } from '@dabsproof/core';
 import { getCheck } from '@dabsproof/registry';
 import { fromCacheRun, fromReplayRun, fromSiteRouteRun, type LiveReportPart } from './live-report.js';

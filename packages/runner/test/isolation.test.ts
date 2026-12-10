@@ -853,11 +853,12 @@ describe('isolation', () => {
       .map((f) => join(own, String(f)))
       .filter((f) => statSync(f).isFile());
     const text = (f: string) => readFileSync(f, 'utf8');
-    // (a) Only signer.ts, wallet.ts and wallet-cli.ts may name a key file.
+    // (a) Only signer.ts, wallet.ts and wallet-cli.ts may name a key file, and the paid command, which only looks
+    // at it by metadata: see its own pin.
     const KEY_FILE = /\.key\b|buyer\.key|relayer\.key/;
     const naming = srcFiles.filter((f) => KEY_FILE.test(text(f))).map((f) => basename(f));
     expect(
-      naming.every((n) => ['signer.ts', 'wallet.ts', 'wallet-cli.ts'].includes(n)),
+      naming.every((n) => ['signer.ts', 'site-check-cli.ts', 'wallet.ts', 'wallet-cli.ts'].includes(n)),
       naming.join(','),
     ).toBe(true);
     expect(naming.includes('signer.ts')).toBe(true);
@@ -2136,6 +2137,7 @@ describe('isolation', () => {
     expect(naming(/site-send|sendSiteGet/)).toEqual(['site-gate.ts', 'site-send.ts']);
     expect(naming(/site-parts|realParts/)).toEqual(['site-gate.ts', 'site-parts.ts']);
     expect(naming(/site-gate|openSite/)).toEqual([
+      'site-check-cli.ts',
       'site-gate.ts',
       'site-paid-run.ts',
       'site-pay.ts',
@@ -2158,9 +2160,9 @@ describe('isolation', () => {
       'site-preflight.ts',
       'site-run.ts',
     ]);
-    expect(naming(/createBundleFile/)).toEqual(['site-bundle.ts', 'site-run.ts']);
+    expect(naming(/createBundleFile/)).toEqual(['site-bundle.ts', 'site-check-cli.ts', 'site-run.ts']);
     expect(naming(/site-run|runSitePreflight/)).toEqual(['site-cli.ts', 'site-run.ts']);
-    expect(naming(/site-cli|siteCli/)).toEqual(['site-cli-main.ts', 'site-cli.ts']);
+    expect(naming(/site-cli|siteCli/)).toEqual(['site-check-cli.ts', 'site-cli-main.ts', 'site-cli.ts']);
     // The functions that take replaceable parts are for tests only.
     expect(naming(/sendSiteGetVia|SendVia/)).toEqual(['site-send.ts']);
     expect(naming(/newStepOn/)).toEqual(['site-parts.ts']);
@@ -2376,7 +2378,7 @@ describe('isolation', () => {
     ]);
   });
 
-  it('the outside payment step: no source file, script, command or build entry reaches it, and it has no clock, setting, file or output of its own', () => {
+  it('the outside payment step: only the paid command reaches it, and it has no clock, setting, file or output of its own', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const source = readFileSync(join(own, 'site-pay.ts'), 'utf8');
     const NAMES = /site-pay(?!ment)|paySite/;
@@ -2390,6 +2392,7 @@ describe('isolation', () => {
       .filter((f) => f !== '' && !f.startsWith('packages/runner/test/') && existsSync(join(root, f)))
       .filter((f) => statSync(join(root, f)).isFile());
     expect(files.filter((f) => NAMES.test(readFileSync(join(root, f), 'utf8'))).sort()).toEqual([
+      'packages/runner/src/site-check-cli.ts',
       'packages/runner/src/site-pay.ts',
       'packages/runner/src/site-results.ts',
       'packages/runner/src/site-x402-01-run.ts',
@@ -2400,6 +2403,8 @@ describe('isolation', () => {
     expect(
       readFileSync(join(root, 'packages/runner/src/site-results.ts'), 'utf8').match(/^import .*site-pay.*$/gm),
     ).toEqual(["import { SITE_SETTLEMENT } from './site-pay.js';"]);
+    // Built only into the paid command: no other build entry reaches it.
+    expect(entriesReaching('site-pay.ts')).toEqual(['site-check-cli-main.ts']);
     // The build has a fixed list of entries, with no pattern that could take in another file.
     const entries = readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8').match(/'src\/[^']*'/g) ?? [];
     expect(entries.length > 0 && entries.every((e) => /^'src\/[a-z-]+\.ts'$/.test(e))).toBe(true);
@@ -2439,7 +2444,7 @@ describe('isolation', () => {
     expect(run.includes('recheckSite')).toBe(false);
   });
 
-  it('the outside X402-04 run module: only the paid run reaches it, it is not built or exported, and it reads no header and keeps no body', () => {
+  it('the outside X402-04 run module: only the paid run reaches it, it is built only into the paid command and not exported, and it reads no header and keeps no body', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const source = readFileSync(join(own, 'site-x402-04-run.ts'), 'utf8');
     const NAMES = /site-x402-04-run|runSiteCacheCheck/;
@@ -2456,7 +2461,9 @@ describe('isolation', () => {
       'packages/runner/src/site-paid-run.ts',
       'packages/runner/src/site-x402-04-run.ts',
     ]);
+    // Built only into the paid command: no other build entry reaches it, or the payment step.
     expect(readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8')).not.toMatch(/site-x402-04|site-pay/);
+    expect(entriesReaching('site-x402-04-run.ts')).toEqual(['site-check-cli-main.ts']);
     expect(readFileSync(join(own, 'index.ts'), 'utf8')).not.toMatch(/site-/);
     const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
     expect(specifiers.sort()).toEqual([
@@ -2482,7 +2489,7 @@ describe('isolation', () => {
     expect(source.indexOf('checkListed(target, CHECK)')).toBeLessThan(source.indexOf('paySite('));
   });
 
-  it('the outside X402-03 run module: only the paid run reaches it, it is not built or exported, and it reads no header and keeps no body', () => {
+  it('the outside X402-03 run module: only the paid run reaches it, it is built only into the paid command and not exported, and it reads no header and keeps no body', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const source = readFileSync(join(own, 'site-x402-03-run.ts'), 'utf8');
     const NAMES = /site-x402-03-run|runSiteRouteCheck/;
@@ -2499,7 +2506,9 @@ describe('isolation', () => {
       'packages/runner/src/site-paid-run.ts',
       'packages/runner/src/site-x402-03-run.ts',
     ]);
+    // Built only into the paid command: no other build entry reaches it, or the payment step.
     expect(readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8')).not.toMatch(/site-x402-03|site-pay/);
+    expect(entriesReaching('site-x402-03-run.ts')).toEqual(['site-check-cli-main.ts']);
     expect(readFileSync(join(own, 'index.ts'), 'utf8')).not.toMatch(/site-/);
     const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
     expect(specifiers.sort()).toEqual([
@@ -2540,7 +2549,7 @@ describe('isolation', () => {
     expect(source.split('await pay(').length - 1).toBe(4);
   });
 
-  it('the outside X402-01 run module: only the paid run reaches it, it is not built or exported, it reads no header and keeps no body, and a burst needs both permissions first', () => {
+  it('the outside X402-01 run module: only the paid run reaches it, it is built only into the paid command and not exported, it reads no header and keeps no body, and a burst needs both permissions first', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const source = readFileSync(join(own, 'site-x402-01-run.ts'), 'utf8');
     const NAMES = /site-x402-01-run|runSiteReplayCheck/;
@@ -2557,7 +2566,9 @@ describe('isolation', () => {
       'packages/runner/src/site-paid-run.ts',
       'packages/runner/src/site-x402-01-run.ts',
     ]);
+    // Built only into the paid command: no other build entry reaches it, or the payment step.
     expect(readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8')).not.toMatch(/site-x402-01|site-pay/);
+    expect(entriesReaching('site-x402-01-run.ts')).toEqual(['site-check-cli-main.ts']);
     expect(readFileSync(join(own, 'index.ts'), 'utf8')).not.toMatch(/site-/);
     const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
     expect(specifiers.sort()).toEqual([
@@ -2596,7 +2607,7 @@ describe('isolation', () => {
     expect(source.indexOf(burstCheck)).toBeLessThan(source.indexOf('paySite('));
   });
 
-  it('the outside results collector: nothing reaches it, it is not built or exported, and it names no run module and nothing that sends', () => {
+  it('the outside results collector: only the paid command reaches it, it is not exported, and it names no run module and nothing that sends', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const source = readFileSync(join(own, 'site-results.ts'), 'utf8');
     const NAMES = /site-results|collectSiteResults/;
@@ -2610,9 +2621,12 @@ describe('isolation', () => {
       .filter((f) => f !== '' && !f.startsWith('packages/runner/test/') && existsSync(join(root, f)))
       .filter((f) => statSync(join(root, f)).isFile());
     expect(files.filter((f) => NAMES.test(readFileSync(join(root, f), 'utf8')))).toEqual([
+      'packages/runner/src/site-check-cli.ts',
       'packages/runner/src/site-results.ts',
     ]);
+    // Built only into the paid command: no other build entry reaches it.
     expect(readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8')).not.toMatch(/site-results/);
+    expect(entriesReaching('site-results.ts')).toEqual(['site-check-cli-main.ts']);
     expect(readFileSync(join(own, 'index.ts'), 'utf8')).not.toMatch(/site-/);
     const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
     expect(specifiers.sort()).toEqual([
@@ -2625,7 +2639,7 @@ describe('isolation', () => {
     expect(siteResultsSendsOrRuns(source)).toBe(false);
   });
 
-  it('the outside paid run: nothing reaches it, it is not built or exported, it opens the site and runs each check once, and only after the typed number is checked', () => {
+  it('the outside paid run: only the paid command reaches it, it is not exported, it opens the site and runs each check once, and only after the typed number is checked', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const source = readFileSync(join(own, 'site-paid-run.ts'), 'utf8');
     const NAMES = /site-paid-run|runSitePaidChecks/;
@@ -2639,9 +2653,12 @@ describe('isolation', () => {
       .filter((f) => f !== '' && !f.startsWith('packages/runner/test/') && existsSync(join(root, f)))
       .filter((f) => statSync(join(root, f)).isFile());
     expect(files.filter((f) => NAMES.test(readFileSync(join(root, f), 'utf8')))).toEqual([
+      'packages/runner/src/site-check-cli.ts',
       'packages/runner/src/site-paid-run.ts',
     ]);
+    // Built only into the paid command: no other build entry reaches it.
     expect(readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8')).not.toMatch(/site-paid-run/);
+    expect(entriesReaching('site-paid-run.ts')).toEqual(['site-check-cli-main.ts']);
     expect(readFileSync(join(own, 'index.ts'), 'utf8')).not.toMatch(/site-/);
     const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
     expect(specifiers.sort()).toEqual([
@@ -2660,6 +2677,108 @@ describe('isolation', () => {
     expect(source).toContain("import type { RunContext } from '@dabsproof/core';");
     expect(paidRunBreaksRules(source)).toBe(false);
   });
+
+  it('the paid command: only its own build entry loads it, nothing else imports it, it reads no key, setting or environment, only its entry prints, and nothing can answer for the person', () => {
+    const cli = readSource('site-check-cli.ts');
+    const main = readSource('site-check-cli-main.ts');
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    // Tracked files and new files not yet committed, tests left out.
+    const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/test/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    const naming = (pattern: RegExp) => files.filter((f) => pattern.test(readFileSync(join(root, f), 'utf8')));
+    expect(naming(/site-check-cli-main|runPaidCli/)).toEqual([
+      'packages/runner/src/site-check-cli-main.ts',
+      'packages/runner/src/site-check-cli.ts',
+      'packages/runner/tsup.config.ts',
+    ]);
+    expect(naming(/site-paid-bundle|buildPaidBundle/)).toEqual([
+      'packages/runner/src/site-check-cli.ts',
+      'packages/runner/src/site-paid-bundle.ts',
+    ]);
+    expect(readSource('index.ts')).not.toMatch(/site-/);
+    // Only its own build entry reaches it, or anything that can pay; the unpaid and loopback commands do not.
+    for (const name of ['site-check-cli.ts', 'site-paid-bundle.ts', 'site-paid-run.ts', 'site-pay.ts']) {
+      expect(entriesReaching(name), name).toEqual(['site-check-cli-main.ts']);
+    }
+    for (const entry of ['site-cli-main.ts', 'live-cli-main.ts']) {
+      const graph = graphOf(entry);
+      expect(
+        ['site-check-cli.ts', 'site-paid-run.ts', 'site-pay.ts'].filter((f) => graph.has(f)),
+        entry,
+      ).toEqual([]);
+    }
+    const importsOf = (text: string) =>
+      [...text.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '').sort();
+    expect(importsOf(main)).toEqual(['./site-check-cli.js', 'node:fs', 'node:readline', 'node:url']);
+    expect(importsOf(cli)).toEqual([
+      './journal.js',
+      './site-authorisation.js',
+      './site-bundle.js',
+      './site-cli.js',
+      './site-gate.js',
+      './site-paid-bundle.js',
+      './site-paid-run.js',
+      './site-pay.js',
+      './site-plan.js',
+      './site-preflight.js',
+      './site-results.js',
+      './wallet-path.js',
+      '@dabsproof/brand',
+      '@dabsproof/core',
+      'node:crypto',
+      'node:fs',
+      'node:path',
+    ]);
+    expect(importsOf(readSource('site-paid-bundle.ts'))).toEqual([
+      './site-bundle.js',
+      './site-plan.js',
+      '@dabsproof/core',
+    ]);
+    // The key is never read here, and nothing comes from the environment: only the entry touches the process,
+    // and only for its arguments, user id, terminal, output and exit code.
+    for (const name of ['site-check-cli.ts', 'site-paid-bundle.ts', 'site-paid-run.ts']) {
+      expect(paidSourceTouchesProcess(readSource(name)), name).toBe(false);
+    }
+    expect([...new Set(main.match(/process\.\w+/g))].sort()).toEqual([
+      'process.argv',
+      'process.exit',
+      'process.exitCode',
+      'process.getuid',
+      'process.on',
+      'process.stderr',
+      'process.stdin',
+      'process.stdout',
+    ]);
+    expect(/console|\bimport\s*\(|\brequire\s*\(/.test(main)).toBe(false);
+    expect(cli.match(/^import \{[^}]*\} from 'node:fs';$/m)?.[0]).toBe(
+      "import { lstatSync, readdirSync } from 'node:fs';",
+    );
+    expect(cli.split("'buyer.key'").length - 1).toBe(1);
+    // Of every file the paid command loads, only its entry prints.
+    const loaded = [...graphOf('site-check-cli-main.ts')];
+    expect(loaded.filter((f) => /process\.std(?:out|err)|console/.test(readSource(f)))).toEqual([
+      'site-check-cli-main.ts',
+    ]);
+    // Only these flags, so none can answer the question or skip it; and only a person at a terminal can answer.
+    expect(paidFlagsOf(cli)).toEqual([
+      '--authorisation',
+      '--bundle',
+      '--burst',
+      '--check',
+      '--home',
+      '--journal',
+      '--payer',
+      '--signature',
+    ]);
+    expect(askChecksBothTerminals(main)).toBe(true);
+    expect(main.split('ask:').length - 1).toBe(1);
+    expect(main).toContain('ask: askAtTerminal,');
+  });
 });
 
 /**
@@ -2676,6 +2795,48 @@ function paidRunBreaksRules(source: string): boolean {
   if (once.some((call) => source.split(call).length !== 2)) return true;
   const typed = source.indexOf('typed !== total');
   return typed < 0 || typed > source.indexOf('openSite(');
+}
+
+const SRC = fileURLToPath(new URL('../src/', import.meta.url));
+const readSource = (name: string): string => readFileSync(join(SRC, name), 'utf8');
+
+/** The runner source files one file leads to through its imports, types included, itself first. */
+function graphOf(entry: string, read: (name: string) => string = readSource): Set<string> {
+  const files = new Set<string>();
+  const visit = (name: string) => {
+    if (files.has(name)) return;
+    files.add(name);
+    for (const [, from = ''] of read(name).matchAll(/^import (?:[^;]*? from )?['"]([^'"]+)['"];$/gm)) {
+      if (from.startsWith('./')) visit(from.slice(2).replace(/\.js$/, '.ts'));
+    }
+  };
+  visit(entry);
+  return files;
+}
+
+/** The build entries, as their source files, whose graph holds this runner source file. */
+function entriesReaching(name: string, read: (name: string) => string = readSource): string[] {
+  const config = readFileSync(new URL('../tsup.config.ts', import.meta.url), 'utf8');
+  const entries = (config.match(/'src\/[^']*'/g) ?? []).map((e) => e.slice(5, -1));
+  return entries.filter((entry) => graphOf(entry, read).has(name)).sort();
+}
+
+/** The flags the paid command's parser knows. */
+function paidFlagsOf(source: string): string[] {
+  return [...new Set((source.match(/'--[a-z-]+'/g) ?? []).map((f) => f.slice(1, -1)))].sort();
+}
+
+/** True only if the question function refuses unless both stdin and stderr are a terminal. */
+function askChecksBothTerminals(main: string): boolean {
+  const ask = main.slice(main.indexOf('function askAtTerminal('), main.indexOf('function repoRoot('));
+  return ask.includes(
+    "if (process.stdin.isTTY !== true || process.stderr.isTTY !== true) return Promise.resolve({ kind: 'no-terminal' });",
+  );
+}
+
+/** True if a paid command source file other than its entry reads the process or prints. */
+function paidSourceTouchesProcess(source: string): boolean {
+  return /process\.|console|\bimport\s*\(|\brequire\s*\(|\bfetch\b/.test(source);
 }
 
 /** True if the results collector's source could send, print or reach a run module. */

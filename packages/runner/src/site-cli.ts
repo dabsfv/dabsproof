@@ -40,7 +40,7 @@ const isFullPath = (p: unknown): p is string =>
   typeof p === 'string' && !p.includes('\0') && isAbsolute(p) && resolve(p) === p;
 
 /** Up to MAX_READ_BYTES of an ordinary file, or null. */
-function readSmall(path: string): Uint8Array | null {
+export function readSmall(path: string): Uint8Array | null {
   let fd: number | undefined;
   try {
     fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);

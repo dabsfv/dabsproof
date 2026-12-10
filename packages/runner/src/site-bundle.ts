@@ -169,7 +169,7 @@ function insideRepo(folder: string): boolean {
 
 export interface BundleFile {
   /** Writes the bundle and closes the file. False if it could not; the file is then left empty. Once only. */
-  readonly write: (bundle: SiteBundle) => boolean;
+  readonly write: (bundle: object) => boolean;
 }
 
 /** Makes the new, empty file, or refuses. Never throws. */
@@ -197,7 +197,7 @@ export function createBundleFile(path: unknown): { readonly ok: true; readonly f
     return no('bundle-not-created');
   }
   let used = false;
-  const write = (bundle: SiteBundle): boolean => {
+  const write = (bundle: object): boolean => {
     // Once closed, the same number could belong to another file.
     if (used) return false;
     used = true;

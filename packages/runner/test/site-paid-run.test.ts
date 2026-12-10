@@ -303,10 +303,21 @@ describe('the three checks', () => {
     ]);
   });
 
-  it('gives back only the runs, the signatures made and a code: no payment header, body or key', async () => {
+  it('gives back only the runs, the signatures made, a code and the public facts for the bundle: no payment header, body or key', async () => {
     const s = await setUp();
     const r = await run(s, { checks: [...ALL], burst: false }, 7);
-    expect(Object.keys(r).sort()).toEqual(['code', 'made', 'runs']);
+    expect(Object.keys(r).sort()).toEqual(['code', 'made', 'proof', 'requests', 'routes', 'runs']);
+    // For the bundle: the proof's code, the preflight's facts and the gate's counts, as the unpaid bundle has them.
+    expect([r.proof, r.routes.map((x) => x.code), r.requests.total]).toEqual([
+      'proof-matched',
+      ['as-authorised', 'as-authorised'],
+      26,
+    ]);
+    expect(r.requests.perRoute).toEqual([
+      { path: FIRST, count: 14 },
+      { path: SECOND, count: 4 },
+      { path: PROOF_PATH, count: 8 },
+    ]);
     expect(Object.keys(r.runs).sort()).toEqual(['cache', 'replay', 'route']);
     const json = JSON.stringify(r);
     expect(s.headers.length).toBe(7);
