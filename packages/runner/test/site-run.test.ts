@@ -473,7 +473,10 @@ describe('with the real sender, on 127.0.0.1', () => {
     ['login-required', 401, 2],
     ['preflight-open', 200, 2],
   ])('%s: real cookies, login headers and bodies stay out', async (code, status, sent) => {
-    const certificate = throwawayCertificate(HOST);
+    // The connection checks the certificate against the computer's real clock, not the faked one, so it is
+    // valid from a day before to a day after the real time.
+    const realDays = (vi.getRealSystemTime() - Date.now()) / 86_400_000;
+    const certificate = throwawayCertificate(HOST, realDays - 1, realDays + 1);
     const { id, tester, signerNames } = SIGNED;
     const signed = signedFiles('file', { id, tester }, signerNames);
     const server = await startLocalHttps(certificate, (req, res) => {
