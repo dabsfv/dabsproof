@@ -6,6 +6,8 @@ This command sends one request without payment to each route in a signed authori
 
 See [the authorisation file](site-authorisation.md) for how to fill in the file, sign it and publish the ownership proof.
 
+For the paid checks, see [the paid command](site-check.md).
+
 ## Before you run it
 
 1. Fill in and sign the authorisation file.

@@ -2,7 +2,7 @@
 
 **DRAFT.** The staging statement below is not approved for anyone but the owner's own staging site, until a solicitor's wording replaces it.
 
-This page is for the owner of this repository. There are two commands: [the unpaid preflight](site-preflight.md), which sends one request without payment to each listed route, and the paid command, which runs the checks you choose from those this file lists.
+This page is for the owner of this repository. There are two commands: [the unpaid preflight](site-preflight.md), which sends one request without payment to each listed route, and [the paid command](site-check.md), which runs the checks you choose from those this file lists.
 
 ## The layout
 

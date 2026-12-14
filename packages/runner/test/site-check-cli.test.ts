@@ -414,6 +414,39 @@ describe('refused before anything is sent', () => {
   });
 });
 
+describe('the page', () => {
+  const page = readFileSync(new URL('../docs/site-check.md', import.meta.url), 'utf8');
+  it('says what the person running it needs to know', () => {
+    for (const text of [
+      'node packages/runner/dist/site-check-cli.js --authorisation AUTHORISATION_FILE --signature SIGNATURE_FILE --bundle BUNDLE_FILE --journal JOURNAL_FOLDER --home HOME_FOLDER --payer PAYER_ADDRESS --check CHECK',
+      '**DRAFT.**',
+      "only for the owner's own staging site, until a solicitor's wording replaces it",
+      'only this one can sign a payment, so only this one can spend',
+      '`--check` is given once for each check you choose',
+      'Bursts stay off for outside sites',
+      'You then type the number of payments in all, exactly as the plan shows. Anything else stops the run, and nothing is sent.',
+      'The journal folder must be new and empty.',
+      'The bundle file is made new, readable only by its owner (mode 600).',
+      'The wallet is looked at by its file details only',
+      'The run does not look at the chain.',
+      'It covers only what was tried, in this run, on these routes.',
+      'If that service fails, including when it is a public facilitator, the result is could not verify, never found a problem.',
+      "X402-03's query-variants part cannot run on an outside site.",
+      'Exit code 0 does not show that the site has no problems.',
+      'The payments for each check are: X402-01, 2; X402-03, 4; X402-04, 1. All three make 7.',
+    ]) {
+      expect(page).toContain(text);
+    }
+  });
+  it('explains every line the plan and the end of a run can print', () => {
+    const plan = ['plan-heading', 'plan-check', 'plan-payee', 'plan-total'] as const;
+    const end = ['ended-early', 'payments-made', 'payments-unknown', 'paid-over', 'not-checked'] as const;
+    for (const key of [...plan, ...end]) {
+      expect(page).toContain(`\`${T[key]}\``);
+    }
+  });
+});
+
 describe('the built command, in its own process', () => {
   const SCRIPT = fileURLToPath(new URL('../dist/site-check-cli.js', import.meta.url));
   // CI does not build the runner before its tests, so this runs only when the built file is newer than its
