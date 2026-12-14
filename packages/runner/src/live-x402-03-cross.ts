@@ -16,7 +16,7 @@
 // "Paid" rests on the seller's receipt, not on the chain. A marked request (unavailable) is one whose 402
 // said the seller's payment service gave no usable answer: it counts as unclear, and as a verdict needs
 // all three requests, any marked one gives could-not-verify (facilitator-unavailable). The judge never
-// gives not-applicable: that is decided before a run. Nothing calls this yet.
+// gives not-applicable: that is decided before a run.
 import { LIVE_SETTLEMENT_PATHS, type LiveCounts, type LiveOutcome, type LiveSettlementPath } from './live-x402-01.js';
 import type { PaidCopySummary } from './live-x402-03.js';
 

@@ -15,7 +15,7 @@
 // moment, so the race may not have happened at all. nothing-settled (not even one payment worked) and
 // settled-not-served (a payment settled but nothing was served, a different fault from this check's) are
 // could-not-verify, never a problem. A digest is a hash of the body, never the body. The label is the
-// caller's. The judge never gives not-applicable: that is decided before a run. Nothing calls this yet.
+// caller's. The judge never gives not-applicable: that is decided before a run.
 import { LIVE_SETTLEMENT_PATHS, type LiveCounts, type LiveOutcome, type LiveSettlementPath } from './live-x402-01.js';
 
 /** The fixed facts of one of the two payments sent together: whether it was sent, its status, and its body's digest and length. */

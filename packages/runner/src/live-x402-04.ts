@@ -11,7 +11,6 @@
 // A marked paid request (unavailable) is one whose 402 said the seller's payment service gave no usable
 // answer: it counts as unclear and never as paid. paid-headers then gives facilitator-unavailable;
 // unpaid-after-paid keeps first-not-paid.
-// Only the cache check's run module uses this file, and nothing calls that yet.
 import { LIVE_SETTLEMENT_PATHS, type LiveCounts, type LiveOutcome, type LiveSettlementPath } from './live-x402-01.js';
 
 /** The paid request: cacheControl null means the header was absent on a reply that came; status null means no reply. */

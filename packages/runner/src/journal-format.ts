@@ -4,7 +4,7 @@
 // here; anything else, a signature, nonce, digest, header, key, salt, from or validAfter included, is
 // refused rather than dropped, so a mistake is loud. No string value may hold a run of 64 or more hex
 // characters (secret-shaped). A journal that does not parse cleanly, a line torn by a crash included,
-// is refused as a whole: it is never skipped over. Nothing in the runner uses this file yet.
+// is refused as a whole: it is never skipped over.
 import { BASE_SEPOLIA } from '@dabsproof/registry';
 
 export const JOURNAL_VERSION = 1;

@@ -6,7 +6,7 @@
 // checked for shape, and the payee and amount must match the accepted entry. The header is a bearer
 // credential: it lives only in a module-private WeakMap, the object prints as [PaymentHeader] only,
 // and take() gives the value once. No result, label or error holds the nonce, the signature or the
-// header text. Nothing in the runner uses this file yet.
+// header text.
 
 export type PaymentHeaderReason = 'header-input-invalid' | 'header-terms-mismatch' | 'header-too-large';
 

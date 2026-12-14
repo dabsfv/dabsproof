@@ -12,8 +12,7 @@
 // budget) is could-not-verify with that reason, never a problem; so is an outage or a stopped run.
 // "Paid" rests on the seller's receipt, not on the chain. From each payment this keeps only paid,
 // status, the digest and its length; it reads no reply content of its own. It also passes on the payment
-// step's unavailable flag, only when true. It never throws. Nothing
-// calls this yet.
+// step's unavailable flag, only when true. It never throws.
 import type { PaidCopySummary } from './live-x402-03.js';
 import {
   type CrossSummary,

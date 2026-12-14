@@ -5,7 +5,7 @@
 // digest and length. The digest is a hash of the body, never the body; the reply's bytes never leave
 // this file. Duplicate Cache-Control headers arrive already joined with ", " by fetch's Headers, and
 // core keeps a value only up to its length limit and only if it holds no registered secret.
-// It never throws. Only the cache check's run module uses this file, and nothing calls that yet.
+// It never throws.
 import { recordRequest } from '@dabsproof/core';
 import { sendLocal } from './send.js';
 import { checkTarget } from './target.js';

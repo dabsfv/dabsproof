@@ -33,7 +33,6 @@
 // A paid request answered with a 402 whose payment terms carry core's FACILITATOR_UNAVAILABLE code, exactly,
 // gets unavailable: true on its result or copy. The field is absent otherwise. It is the seller's word,
 // and it changes no outcome, spent value or journal line here.
-// Nothing in the runner uses this file yet.
 import { FACILITATOR_UNAVAILABLE, type RequestRecord, RunContext, recordRequest } from '@dabsproof/core';
 import { authorise } from './authorise.js';
 import { HARD_LIMITS, RequestBudget } from './budget.js';

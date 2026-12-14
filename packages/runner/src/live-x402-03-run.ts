@@ -10,7 +10,7 @@
 // and not a pass. An outage or a stopped run is could-not-verify, never a problem. "Paid" rests on the
 // seller's receipt, not on the chain. From each payment this keeps only paid, status, the digest and its
 // length; it reads no reply content of its own. It also passes on the payment step's unavailable flag,
-// only when true. It never throws. Nothing calls this yet.
+// only when true. It never throws.
 import {
   judgeQueryVariant,
   type Live03Note,

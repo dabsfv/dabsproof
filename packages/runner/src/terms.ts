@@ -4,7 +4,7 @@
 // Each entry gives the typed fields authorise reads (terms) and a JSON-safe copy of the seller's whole
 // entry (accepted), made by re-parsing, to be echoed back unchanged in a payment. Any bad entry refuses
 // the whole header; entries are never skipped. Every result is frozen, and a refusal is one reason
-// code with no input text. Nothing in the runner uses this file yet.
+// code with no input text.
 
 export type TermsReason =
   | 'terms-header-invalid'

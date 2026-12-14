@@ -9,7 +9,7 @@
 // digest is signed as it is, not hashed again, with a low s and a recovery byte, and the signature is
 // checked to recover to the payer before it is returned. Each result is one reason code; no path,
 // error text or key material is ever in one. The signature and nonce leave only through take(),
-// once. Nothing in the runner uses this file yet.
+// once.
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { publicKeyToAddress } from '@dabsproof/evm';

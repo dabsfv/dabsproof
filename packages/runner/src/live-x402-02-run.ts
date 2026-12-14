@@ -15,7 +15,7 @@
 // From each payment this keeps only whether it was sent, its status, and its reply's digest and
 // length through replyFacts; it reads no reply content and no receipt of its own. The judge in
 // live-x402-02.ts gives the result by its own rules. An outage or a stopped run is could-not-verify,
-// never a problem. It never throws. Nothing calls this yet.
+// never a problem. It never throws.
 import { LIVE_SETTLEMENT_PATHS } from './live-x402-01.js';
 import { judgeBalanceRace, type Live02Result, type RacePayment } from './live-x402-02.js';
 import { type PayInput, type PayResult, payOnce } from './pay.js';
