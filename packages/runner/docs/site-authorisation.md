@@ -2,7 +2,7 @@
 
 **DRAFT.** The staging statement below is not approved for anyone but the owner's own staging site, until a solicitor's wording replaces it.
 
-This page is for the owner of this repository. No paid check can run on an outside site yet. The only command is [the unpaid preflight](site-preflight.md), which sends one request without payment to each listed route.
+This page is for the owner of this repository. There are two commands: [the unpaid preflight](site-preflight.md), which sends one request without payment to each listed route, and the paid command, which runs the checks you choose from those this file lists.
 
 ## The layout
 
@@ -94,7 +94,7 @@ A run that is refused before anything is looked up leaves no file. A run that st
 
 ## What fits in one run
 
-A run is refused if it would need more than 20 requests to one route, or more requests or spending than this file allows. The paid checks are not built yet. This is the plan for them.
+A run is refused if it would need more than 20 requests to one route, or more requests or spending than this file allows. The paid command keeps to this plan, and refuses a run that does not fit.
 
 The table is for two listed routes, a file proof and a price of 0.01 test USDC. The requests include the preflight.
 
@@ -124,7 +124,7 @@ The table is for two listed routes, a file proof and a price of 0.01 test USDC. 
 
 ## How spending is counted
 
-The paid checks are not built yet. This is how their spending will be limited.
+This is how the paid command limits spending.
 
 - A price is added to the run's total before anything is signed. It is never taken off again, even if the payment fails, is refused or is never sent.
 - The limits are the ones in this file, which can lower this tool's own limits but never raise them.
