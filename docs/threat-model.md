@@ -7,7 +7,8 @@ checks try, and which they do not.
 
 - This is not a security guarantee.
 - "Found no problem" covers only what a check tried.
-- The checks have so far been run on our own demo seller only.
+- The checks have so far been run on our own sellers only: the demo seller on this computer, and, for X402-01,
+  X402-03 and X402-04, our own test seller on an outside site.
 
 ## Who the parties are
 
@@ -22,14 +23,15 @@ checks try, and which they do not.
 
 ## What someone could try
 
-"Live-tested" means on our own demo seller only.
+"Live-tested" means on our own sellers only: the demo seller, and for X402-01, X402-03 and X402-04 also our own
+test seller on an outside site.
 
 | What someone could try | Check | Status |
 | --- | --- | --- |
-| Pay once and get the content more than once, with copies sent together or later | [X402-01](checks/x402-01.md) | Live-tested on the demo seller |
+| Pay once and get the content more than once, with copies sent together or later | [X402-01](checks/x402-01.md) | Live-tested on the demo seller; late replay also on our own outside test seller |
 | Get content before the payment settles, with a payment that never does | [X402-02](checks/x402-02.md) | Live-tested on the demo seller; static part not built |
-| Pay for one route, or one query string, and use the payment on another | [X402-03](checks/x402-03.md) | Live-tested on the demo seller; six static parts built, two not built |
-| Get a paid reply from a shared cache without paying | [X402-04](checks/x402-04.md) | Live-tested on the demo seller, with no real cache |
+| Pay for one route, or one query string, and use the payment on another | [X402-03](checks/x402-03.md) | Live-tested on the demo seller; cross-route also on our own outside test seller; six static parts built, two not built |
+| Get a paid reply from a shared cache without paying | [X402-04](checks/x402-04.md) | Live-tested on the demo seller and on our own outside test seller, with no real cache |
 | Send two payment headers in one request, or use a payment taken from a log | [X402-05](checks/x402-05.md) | Not tested |
 | Get content from a seller that trusts whatever its facilitator says, or that treats a facilitator error as paid | [X402-06](checks/x402-06.md) | Live-tested on the demo seller; static part not built |
 | Go over a pay-by-use cap | [X402-07](checks/x402-07.md) | Not tested |
@@ -44,7 +46,9 @@ those four items, so it does not show what else the protocol offers. See
 
 ## What the checks do not try at all
 
-- **Any real seller or hosted service.** The live script reaches only a seller on this computer.
+- **Any seller or hosted service but our own.** The live script reaches only a seller on this computer. The
+  paid command reaches an outside site only with its owner's signed permission and an ownership proof, and has
+  so far been run only on our own test seller.
 - **A real shared cache.** X402-04 looks only at what the seller itself sends.
 - **Attacks on the facilitator itself.**
 - **Key handling.** It is not part of these checks, and X402-08 was retired for this reason.
@@ -81,6 +85,16 @@ Outages need care:
   [the run record](public-run-2026-12-07.md).
 - **November comparison on a local fork, 7 December 2026:** X402-01, X402-03 and X402-04, once, against the demo
   seller. See [the comparison record](repro-nov-2026-12-07.md).
+- **Outside site, 10 and 14 December 2026:** X402-04 alone, and X402-01's late replay, X402-03 and X402-04
+  together, against our own test seller on an outside site, through a public test facilitator. See
+  [the outside-runs record](outside-runs-2026-12.md).
+
+The outside runs found no problem in what they tried: our own test seller refused a late copy of a settled
+payment, refused a payment made for its other route, told caches not to store a paid reply, and refused a later
+request without payment. They show nothing about any other seller or service. The X402-01 burst was not run,
+and X402-03's query-variants part cannot run on an outside site, so both show could not verify. On 10 December,
+three runs could not verify, because the facilitator's settle step refused the first payment. That is not a
+finding.
 
 Two checks are never run on a public facilitator:
 
@@ -98,6 +112,10 @@ and the facilitator, not a check of its own.
 - Its hard limits are 100,000 units (0.1 test USDC) for one signature and 1,000,000 units (1 test USDC) for
   one run. The person running it sets caps at or below these.
 - The live script refuses any target that is not a loopback address, so it reaches only this computer.
+- The paid command for an outside site sends nothing without a signed authorisation that names the site's
+  routes and an ownership proof published on the site. It shows a plan, and sends nothing until a person types
+  the number of payments in all. It keeps to the authorisation's spending caps and at most 20 requests per
+  route. Bursts stay off for outside sites.
 - The demo seller uses the public facilitator only under the owner's own record, not permission from the
   service's operator. The limits are 20 verify calls and 20 settle calls per seller process, one at a time,
   with no retries.
