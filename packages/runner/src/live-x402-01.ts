@@ -12,8 +12,8 @@
 // A marked copy (unavailable) is one whose 402 said the seller's payment service gave no usable answer: it
 // is unclear, not refused, and it turns anything but a problem proven by the other copies into
 // could-not-verify (facilitator-unavailable).
-// Only the replay check's run modules, the loopback one and the outside one, use its judges, and nothing calls
-// those yet.
+// Only the replay check's run modules use its judges: the loopback one, which the live script reaches, and the
+// outside one, which the paid command reaches.
 
 /** The registry's four outcome words, copied (a test keeps them equal to the registry's). */
 export const LIVE_OUTCOMES = ['found-a-problem', 'found-no-problem', 'could-not-verify', 'not-applicable'] as const;

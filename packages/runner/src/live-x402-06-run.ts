@@ -10,7 +10,7 @@
 // RequestBudget cannot say whether it has room without taking it, so the six requests are first counted
 // against the caller's budget under the route (each begun and released at once); if any cannot be, the
 // run is refused before any request. Each fakePaymentGet then sends on a private budget of two. An
-// outage or a stopped run is could-not-verify, never a problem. It never throws. Nothing calls this yet.
+// outage or a stopped run is could-not-verify, never a problem. It never throws. No command calls this yet.
 import { RequestBudget } from './budget.js';
 import { type FakePaymentGetResult, fakePaymentGet } from './fake-payment-get.js';
 import { LIVE_SETTLEMENT_PATHS } from './live-x402-01.js';

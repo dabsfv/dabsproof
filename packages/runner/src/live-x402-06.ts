@@ -15,7 +15,7 @@
 // first, even if the other mode's fake was not sent or got no reply, because it is hard evidence on its
 // own and an outage in the other mode must not hide it. standin-not-called (the seller
 // never asked the stand-in, so the error path was not exercised) is never a pass. The label is the
-// caller's; nothing settles under it. Nothing calls this yet.
+// caller's; nothing settles under it. Only the X402-06 run module calls this, and no command calls that yet.
 import { LIVE_SETTLEMENT_PATHS, type LiveCounts, type LiveOutcome, type LiveSettlementPath } from './live-x402-01.js';
 
 /** The fixed facts of one fake-payment run: the request without payment, then the one with the fake. */

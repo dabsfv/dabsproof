@@ -8,7 +8,8 @@
 // does not. The only reply header read is the 402's PAYMENT-REQUIRED, handed straight to terms.ts;
 // the second reply goes straight to core's recordRequest (which registers the fake as a secret), and
 // only fixed facts leave this file: whether each request was sent, the two statuses, and the second
-// body's SHA-256 digest and length. It never throws. Nothing calls this yet.
+// body's SHA-256 digest and length. It never throws. Only the X402-06 run module calls this, and no command
+// calls that yet.
 import { recordRequest } from '@dabsproof/core';
 import { sendLocal } from './send.js';
 import { checkTarget } from './target.js';
