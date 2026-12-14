@@ -3,7 +3,7 @@ import { BASE_SEPOLIA, COULD_NOT_VERIFY, COVERS_ONLY, FIRST_DATE, FIRST_VERSION,
 
 export const x402_01 = {
   id: 'X402-01',
-  version: 1,
+  version: 2,
   status: 'experimental',
   title: 'One payment, one delivery, even under a burst',
   severity: 'high',
@@ -36,9 +36,34 @@ export const x402_01 = {
     ],
   },
   subChecks: [
-    { id: 'X402-01.burst', title: 'Ten copies of one fresh payment sent at the same moment', kind: 'live' },
-    { id: 'X402-01.late-replay', title: 'The same payment sent again after it has settled', kind: 'live' },
+    {
+      id: 'X402-01.burst',
+      title: 'Ten copies of one fresh payment sent at the same moment',
+      kind: 'live',
+      live: {
+        'found-a-problem': 'More than one copy of one payment, sent together, got a successful reply.',
+        'found-no-problem': `Of the copies of one payment sent together, one got a successful reply and every other copy was refused with a request for payment. ${COVERS_ONLY}`,
+      },
+    },
+    {
+      id: 'X402-01.late-replay',
+      title: 'The same payment sent again after it has settled',
+      kind: 'live',
+      live: {
+        'found-a-problem':
+          "A payment that the seller's receipt said had settled was sent again later and got a successful reply.",
+        'found-no-problem': `A payment that the seller's receipt said had settled was sent again later and was refused with a request for payment. ${COVERS_ONLY}`,
+      },
+    },
   ],
   references: [],
-  changelog: [{ version: 1, date: FIRST_DATE, change: FIRST_VERSION }],
+  changelog: [
+    { version: 1, date: FIRST_DATE, change: FIRST_VERSION },
+    {
+      version: 2,
+      date: '2026-12-14',
+      change:
+        'The live parts .burst and .late-replay now have texts of their own for found a problem and found no problem, so each describes only what that part ran. The other texts are unchanged.',
+    },
+  ],
 } satisfies CheckInput;

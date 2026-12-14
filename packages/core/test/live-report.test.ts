@@ -109,11 +109,14 @@ describe('the outcome text', () => {
   it.each([
     ['X402-01', 'X402-01.burst'],
     ['X402-04', 'X402-04.paid-headers'],
-  ])('uses the entry outcome text when %s has no live text (%s)', (checkId, subCheckId) => {
-    expect(subOf(checkId, subCheckId)?.live).toBeUndefined();
-    const r = live({ checkId, subCheckId, checkVersion: 1 });
-    expect(build([r]).json.checks[0]?.results[0]?.text).toBe(entryOf(checkId).outcomes['found-no-problem']);
-  });
+  ])(
+    'uses the entry outcome text when %s has no live text for the outcome (%s, not-applicable)',
+    (checkId, subCheckId) => {
+      expect(subOf(checkId, subCheckId)?.live?.['not-applicable']).toBeUndefined();
+      const r = live({ checkId, subCheckId, checkVersion: 1, outcome: 'not-applicable' });
+      expect(build([r]).json.checks[0]?.results[0]?.text).toBe(entryOf(checkId).outcomes['not-applicable']);
+    },
+  );
 
   it('for every live sub-check and outcome: the note, the live text or the entry text, and never any static text', () => {
     for (const [checkId, subCheckId] of LIVE_SUBS) {

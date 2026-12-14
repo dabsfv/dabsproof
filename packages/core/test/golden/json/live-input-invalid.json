@@ -20,7 +20,7 @@
     {
       "checkId": "X402-01",
       "title": "One payment, one delivery, even under a burst",
-      "version": 1,
+      "version": 2,
       "status": "experimental",
       "results": [
         {

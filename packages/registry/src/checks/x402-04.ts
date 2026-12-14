@@ -3,7 +3,7 @@ import { BASE_SEPOLIA, COULD_NOT_VERIFY, COVERS_ONLY, FIRST_DATE, FIRST_VERSION,
 
 export const x402_04 = {
   id: 'X402-04',
-  version: 1,
+  version: 2,
   status: 'experimental',
   title: 'Paid responses cannot be cached and re-served',
   severity: 'medium',
@@ -33,13 +33,35 @@ export const x402_04 = {
     generalGuidance: GENERAL_GUIDANCE,
   },
   subChecks: [
-    { id: 'X402-04.paid-headers', title: 'Paid responses tell caches not to store them', kind: 'live' },
+    {
+      id: 'X402-04.paid-headers',
+      title: 'Paid responses tell caches not to store them',
+      kind: 'live',
+      live: {
+        'found-a-problem':
+          'The paid reply did not tell shared caches not to store it: its Cache-Control header was missing, or had none of no-store, private and no-cache.',
+        'found-no-problem': `The paid reply's Cache-Control header included no-store or private. ${COVERS_ONLY}`,
+      },
+    },
     {
       id: 'X402-04.unpaid-after-paid',
       title: 'A request without payment, sent after a paid one, gets the paid content',
       kind: 'live',
+      live: {
+        'found-a-problem':
+          'A request without payment, sent after a paid one, got a successful reply with the same body as the paid reply.',
+        'found-no-problem': `A request without payment, sent after a paid one, was refused with a request for payment. ${COVERS_ONLY}`,
+      },
     },
   ],
   references: [],
-  changelog: [{ version: 1, date: FIRST_DATE, change: FIRST_VERSION }],
+  changelog: [
+    { version: 1, date: FIRST_DATE, change: FIRST_VERSION },
+    {
+      version: 2,
+      date: '2026-12-14',
+      change:
+        'The live parts .paid-headers and .unpaid-after-paid now have texts of their own for found a problem and found no problem, so each describes only what that part ran. The other texts are unchanged.',
+    },
+  ],
 } satisfies CheckInput;

@@ -616,6 +616,11 @@ exports[`snapshots > registry 1`] = `
         "date": "2026-11-18",
         "version": 1,
       },
+      {
+        "change": "The live parts .burst and .late-replay now have texts of their own for found a problem and found no problem, so each describes only what that part ran. The other texts are unchanged.",
+        "date": "2026-12-14",
+        "version": 2,
+      },
     ],
     "evidence": [
       "request-record",
@@ -652,16 +657,24 @@ exports[`snapshots > registry 1`] = `
       {
         "id": "X402-01.burst",
         "kind": "live",
+        "live": {
+          "found-a-problem": "More than one copy of one payment, sent together, got a successful reply.",
+          "found-no-problem": "Of the copies of one payment sent together, one got a successful reply and every other copy was refused with a request for payment. This covers only what this check tried.",
+        },
         "title": "Ten copies of one fresh payment sent at the same moment",
       },
       {
         "id": "X402-01.late-replay",
         "kind": "live",
+        "live": {
+          "found-a-problem": "A payment that the seller's receipt said had settled was sent again later and got a successful reply.",
+          "found-no-problem": "A payment that the seller's receipt said had settled was sent again later and was refused with a request for payment. This covers only what this check tried.",
+        },
         "title": "The same payment sent again after it has settled",
       },
     ],
     "title": "One payment, one delivery, even under a burst",
-    "version": 1,
+    "version": 2,
     "whatItTests": "Whether one signed payment can unlock your paid content more than once, when copies arrive together or later.",
     "whatSomeoneCouldDo": "Pay once and receive the paid content several times, by sending copies of the same signed payment at the same moment or again later.",
   },
@@ -961,6 +974,11 @@ exports[`snapshots > registry 1`] = `
         "date": "2026-11-18",
         "version": 1,
       },
+      {
+        "change": "The live parts .paid-headers and .unpaid-after-paid now have texts of their own for found a problem and found no problem, so each describes only what that part ran. The other texts are unchanged.",
+        "date": "2026-12-14",
+        "version": 2,
+      },
     ],
     "escalation": [
       {
@@ -997,16 +1015,24 @@ exports[`snapshots > registry 1`] = `
       {
         "id": "X402-04.paid-headers",
         "kind": "live",
+        "live": {
+          "found-a-problem": "The paid reply did not tell shared caches not to store it: its Cache-Control header was missing, or had none of no-store, private and no-cache.",
+          "found-no-problem": "The paid reply's Cache-Control header included no-store or private. This covers only what this check tried.",
+        },
         "title": "Paid responses tell caches not to store them",
       },
       {
         "id": "X402-04.unpaid-after-paid",
         "kind": "live",
+        "live": {
+          "found-a-problem": "A request without payment, sent after a paid one, got a successful reply with the same body as the paid reply.",
+          "found-no-problem": "A request without payment, sent after a paid one, was refused with a request for payment. This covers only what this check tried.",
+        },
         "title": "A request without payment, sent after a paid one, gets the paid content",
       },
     ],
     "title": "Paid responses cannot be cached and re-served",
-    "version": 1,
+    "version": 2,
     "whatItTests": "Whether a shared cache, such as a CDN, could store a paid response and give it to people who have not paid.",
     "whatSomeoneCouldDo": "Get paid content free from a cache, after someone else has paid for it.",
   },

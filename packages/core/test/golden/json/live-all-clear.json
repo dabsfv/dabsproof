@@ -20,7 +20,7 @@
     {
       "checkId": "X402-01",
       "title": "One payment, one delivery, even under a burst",
-      "version": 1,
+      "version": 2,
       "status": "experimental",
       "results": [
         {
@@ -29,7 +29,7 @@
           "outcome": "found-no-problem",
           "label": "found no problem",
           "severity": null,
-          "text": "Each payment unlocked the paid content once, including when copies arrived together or later. This covers only what this check tried.",
+          "text": "Of the copies of one payment sent together, one got a successful reply and every other copy was refused with a request for payment. This covers only what this check tried.",
           "note": null,
           "noteCode": null,
           "settlement": "Settlement path: Through our own facilitator, on a local copy of the test network.",
@@ -78,7 +78,7 @@
     {
       "checkId": "X402-04",
       "title": "Paid responses cannot be cached and re-served",
-      "version": 1,
+      "version": 2,
       "status": "experimental",
       "results": [
         {
@@ -87,7 +87,7 @@
           "outcome": "found-no-problem",
           "label": "found no problem",
           "severity": null,
-          "text": "Paid responses were marked as not to be stored, and were not served again without payment. This covers only what this check tried.",
+          "text": "The paid reply's Cache-Control header included no-store or private. This covers only what this check tried.",
           "note": null,
           "noteCode": null,
           "settlement": "Settlement path: Through our own facilitator, on a local copy of the test network.",

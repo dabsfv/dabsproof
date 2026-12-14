@@ -11,7 +11,7 @@ From a live run.
 | could not verify | 1 |
 | not applicable | 0 |
 
-## X402-01: One payment, one delivery, even under a burst (version 1, experimental)
+## X402-01: One payment, one delivery, even under a burst (version 2, experimental)
 
 ### X402-01.late-replay: could not verify
 

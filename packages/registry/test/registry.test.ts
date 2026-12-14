@@ -152,7 +152,7 @@ describe('the schema refuses', () => {
     );
   });
   it('a version that does not match the newest changelog line', () => {
-    expect(refuses((e) => Object.assign(e, { version: 2 }))).toBe(true);
+    expect(refuses((e) => Object.assign(e, { version: 3 }))).toBe(true);
   });
 });
 

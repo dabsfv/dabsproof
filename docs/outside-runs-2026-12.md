@@ -51,6 +51,9 @@ could not verify.
 The burst part was not run. The explanation text on the late-replay row of the tool's report does not fit a
 run without a burst, and is to be corrected.
 
+That wording was corrected afterwards, in X402-01 version 2 and X402-04 version 2: each live part now has
+explanation texts that describe only what that part ran.
+
 ## Calls to the facilitator
 
 - 10 December: at most 3 verify and 3 settle calls in all.
