@@ -1,14 +1,15 @@
 # The checks
 
-Every entry in the registry, and whether it has been tested. "Live-tested" means on our own demo seller only,
-with test USDC on Base Sepolia or a local copy of it, or with fake payments for X402-06.
+Every entry in the registry, and whether it has been tested. "Live-tested" means on our own sellers only: the
+demo seller, with test USDC on Base Sepolia or a local copy of it, or with fake payments for X402-06; and for
+X402-01, X402-03 and X402-04 also our own test seller on an outside site, with test USDC on Base Sepolia.
 
 | ID | Title | Version | Status |
 | --- | --- | --- | --- |
-| [X402-01](x402-01.md) | One payment, one delivery, even under a burst | 1 | Live-tested on the demo seller |
+| [X402-01](x402-01.md) | One payment, one delivery, even under a burst | 1 | Live-tested on the demo seller and our own outside test seller |
 | [X402-02](x402-02.md) | Content only after the payment has settled | 2 | Live-tested, static part not built |
 | [X402-03](x402-03.md) | A payment is tied to the route it was made for | 6 | Live-tested, six static parts built, two not built |
-| [X402-04](x402-04.md) | Paid responses cannot be cached and re-served | 1 | Live-tested on the demo seller |
+| [X402-04](x402-04.md) | Paid responses cannot be cached and re-served | 1 | Live-tested on the demo seller and our own outside test seller |
 | [X402-05](x402-05.md) | The payment header is read once and kept out of logs | 1 | Not tested |
 | [X402-06](x402-06.md) | The seller checks the facilitator's answer | 2 | Live-tested, static part not built |
 | [X402-07](x402-07.md) | Pay-by-use caps cannot be overspent | 1 | Not tested |
@@ -25,4 +26,6 @@ x402 protocol, in [the upstream note](../upstream-check-2026-12-03.md).
 - X402-02 and X402-06 are never part of a public-facilitator run.
 
 The runs on a public facilitator are in [the run record](../public-run-2026-12-07.md).
+The runs on our own test seller on an outside site are in [the outside-runs record](../outside-runs-2026-12.md),
+made with [the paid command](../../packages/runner/docs/site-check.md).
 The November comparison, run on a local fork, is in [its own record](../repro-nov-2026-12-07.md).
