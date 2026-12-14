@@ -83,7 +83,8 @@ export const SITE_SENTENCES = Object.freeze({
   'burst-needs-facilitator-permission': "Bursts need the seller to confirm the facilitator's operator allows them.",
   'limit-invalid': 'FIELD must be a whole number above zero, and the run cap cannot be below the signature cap.',
   'limit-too-high': "FIELD is above this tool's limit. A seller can lower it, not raise it.",
-  // For later steps, when requests are made. Nothing here gives these.
+  // Given by the gate, the site address check and the proof check when requests are made. This reader never
+  // gives these.
   'url-not-listed': 'That address is not in the authorisation, so nothing was sent to it.',
   'login-required': 'The site asked for a login. Login-protected sites are not supported.',
   'run-request-limit': 'The run has reached its request limit, so nothing more was sent.',

@@ -9,7 +9,7 @@
 // Any refusal here stops the run for good. So does any wrong use of a reservation: a second use, another route
 // or run, or an object that did not come from here. If two runs are involved, both stop.
 //
-// A policy is a set of limits. Nothing here can sign, pay or send, and nothing uses this file yet.
+// A policy is a set of limits. Nothing here can sign, pay or send. Only the payment step uses this file.
 import { authorisationOf, type SiteTarget, stopSite } from './site-gate.js';
 import { SpendBudget, type SpendCode } from './spend-budget.js';
 

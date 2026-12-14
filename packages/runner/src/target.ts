@@ -1,7 +1,8 @@
-// The target check. Only the literal loopback addresses are accepted, and only with an explicit
-// local flag: ownership proof is not built yet. The raw text is checked as given and is never passed
-// through new URL first, because new URL rewrites forms such as 127.1 or [0:0:0:0:0:0:0:1] into the
-// loopback addresses. A refusal carries a code only, never the input.
+// The live script's target check. Only the literal loopback addresses are accepted, and only with an
+// explicit local flag. Outside sites never come here: they go through the gate, which checks an ownership
+// proof. The raw text is checked as given and is never passed through new URL first, because new URL
+// rewrites forms such as 127.1 or [0:0:0:0:0:0:0:1] into the loopback addresses. A refusal carries a code
+// only, never the input.
 
 /** A local target the runner may send to. */
 export interface LocalTarget {

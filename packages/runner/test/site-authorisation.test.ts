@@ -152,7 +152,7 @@ describe('every code this reader can give', () => {
     'limit-too-high': () => after((f) => (f.maxRuns = 11)),
   };
 
-  it('the cases cover every code but the three for later steps', () => {
+  it('the cases cover every code but the three given when requests are made', () => {
     const all = Object.keys(SITE_SENTENCES);
     expect(LATER_CODES).toEqual(['url-not-listed', 'login-required', 'run-request-limit']);
     expect([...Object.keys(CASES), ...LATER_CODES].sort()).toEqual(all.sort());

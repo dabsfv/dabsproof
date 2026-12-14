@@ -3,7 +3,7 @@
 //
 // The requests are added up before anything is sent. The spending is added up after the preflight, at each
 // route's real price. A run that would not fit is refused whole, never cut short, and no limit is raised to
-// make it fit. The counts for the paid checks are the plan for a later step, which must keep to them.
+// make it fit. The paid command shows these counts before anything is signed, and the paid run keeps to them.
 import { HARD_LIMITS } from './budget.js';
 import { SITE_CHECKS, type SiteAuthorisation, type SiteCheck } from './site-authorisation.js';
 

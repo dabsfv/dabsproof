@@ -4,7 +4,7 @@
 //
 // A 2xx reply is never judged by its content: it could be a free route or a login page, so it stops the run.
 //
-// The terms are remembered in memory, for this run only, so that a later step can see a change before it
+// The terms are remembered in memory, for this run only, so that the payment step can see a change before it
 // pays. Only the public fields that this tool reads are kept. Anything else the site sends is dropped, as it
 // could hold something private. No text from the site is in any result: terms are given back only once they
 // are known to match the authorisation. This file has no wallet, signing, file or environment.
