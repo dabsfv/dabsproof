@@ -2,6 +2,14 @@
   "permissions": {
     "deny": [
       "Read(**/.env)",
+      "Read(~/site-wallet/**)",
+      "Read(~/site-run/**)",
+      "Read(**/*.key)",
+      "Bash(*Users/ali/site-wallet*)",
+      "Bash(*Users/ali/site-run*)",
+      "Bash(*~/site-wallet*)",
+      "Bash(*~/site-run*)",
+      "Bash(cat *.key*)",
       "Read(**/.env.*)",
       "Read(~/.config/dabsproof/**)",
       "Read(~/x402-security/demo/.env*)",
