@@ -1,8 +1,8 @@
 // The public page of each check in docs/checks: its title line must match the registry's ID, title and
 // version, and it must hold nothing that does not belong on a public page. The index must list every
 // registry entry and link to every page, and the threat model must link to every page too. The security
-// policy and the contributing page must say what they have to. The README is the one page that may carry
-// the product name. The pages are read as text.
+// policy, the contributing page and the record of the outside runs must say what they have to. The README is
+// the one page that may carry the product name. The pages are read as text.
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { checks } from '../src/index.js';
@@ -106,6 +106,46 @@ describe('check pages', () => {
     // No run command, even after a bullet, a prompt or a backtick, and no fenced code block.
     expect(/^[^A-Za-z0-9]*(?:pnpm|node|corepack|npx)\b/im.test(readme)).toBe(false);
     expect(/^\s*(?:```|~~~)/m.test(readme)).toBe(false);
+  });
+
+  it('the record of the outside runs says what it must, and holds nothing forbidden or claimed', () => {
+    const page = read('docs/outside-runs-2026-12.md');
+    for (const text of [
+      'These runs say nothing about any service except our own test seller.',
+      'Each "found no problem" covers only what\nthat check tried, in that run, on that seller.',
+      'No run produced a result of found a problem.',
+      'Every result is labelled\nseller-facilitator.',
+      'At about 01:02, 01:20 and 01:33 UTC, three runs of X402-04 alone were made.',
+      'the first payment was not accepted and settled, so the rest of the check could not run.',
+      'which is not a finding about the seller or the facilitator.',
+      'issue 4589. The cause is not confirmed.',
+      'One payment was signed, and 7 requests were counted as an upper bound.',
+      '7 payments were signed, and 26 requests were\ncounted as an upper bound.',
+      '| X402-01 burst | Could not verify | Left out: not run. |',
+      '| X402-03 query variants | Could not verify | This part cannot run on an outside site. |',
+      'The burst part was not run. The explanation text on the late-replay row',
+      '- 10 December: at most 3 verify and 3 settle calls in all.',
+      '- 14 December, the run of X402-04 alone: at most 1 verify and 1 settle call.',
+      '- 14 December, the run of all three checks: at most 7 verify and 7 settle calls.',
+      'These figures were read from a public block explorer by the project owner on 14 December 2026, not by the\ntool. The tool did not look at the chain.',
+      'Across all these runs, 11 payments were signed: 3 on 10 December, then 1 in the run of X402-04 alone and 7',
+      'Exactly 7 transfers of 0.001 test USDC each left the test wallet, 0.007 in all',
+      "Six of the seven went to the first route's receiving address,\n  and one to the second route's.",
+      'The three runs on 10 December moved nothing.',
+      'the replayed payment and the\n  cross-route copy were refused and moved nothing.',
+      'The test wallet started with 20 test USDC and now holds 19.993.',
+    ]) {
+      expect(page).toContain(text);
+    }
+    expectNothingForbidden(page);
+    for (const word of ['safe', 'secure', 'guarantee', 'audit', 'official', 'certified']) {
+      expect(page.toLowerCase().includes(word), word).toBe(false);
+    }
+    // "found a problem" only in the one sentence that says no run produced it.
+    expect(page.toLowerCase().split('found a problem').length - 1).toBe(1);
+    // The placeholder has been filled in, and no address or transaction hash is on the page.
+    expect(page.includes('To be filled in')).toBe(false);
+    expect(/0x[0-9a-f]{8}/i.test(page)).toBe(false);
   });
 
   it('the 64-hex rule catches a bare value and allows one after a hash word', () => {
