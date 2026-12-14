@@ -7,7 +7,11 @@ paid for. Every result says what was tried and what was not.
 
 This is work in progress.
 
-- The live checks have run on the owner's own demo seller only.
+- The live checks have run on the owner's own sellers only: the demo seller, and for X402-01, X402-03 and
+  X402-04 also a test seller of the owner's own on an outside site, through a public test facilitator. There,
+  on 14 December 2026, those three checks found no problem in what they tried. The X402-01 burst was not run,
+  and X402-03's query-variants part cannot run on an outside site. See
+  [the outside-runs record](docs/outside-runs-2026-12.md).
 - X402-01, X402-03 and X402-04 have been run twice with the seller using a public facilitator, the payment
   service that checks and settles payments. The first run had 4 rows that found no problem and 5 that could
   not verify, and the second had 5 and 4. Some of those that could not verify were left out on purpose. See
@@ -16,15 +20,16 @@ This is work in progress.
 
 ## The checks
 
-"Live-tested" means on our own demo seller only, with test USDC on Base Sepolia or a local copy of it, or
-with fake payments for X402-06.
+"Live-tested" means on our own sellers only: the demo seller, with test USDC on Base Sepolia or a local copy of
+it, or with fake payments for X402-06; and for X402-01, X402-03 and X402-04 also our own test seller on an
+outside site, with test USDC on Base Sepolia.
 
 | Check | What it looks at | Status |
 | --- | --- | --- |
-| [X402-01](docs/checks/x402-01.md) | One payment, one delivery, even under a burst | Live-tested on the demo seller |
+| [X402-01](docs/checks/x402-01.md) | One payment, one delivery, even under a burst | Live-tested on the demo seller and our own outside test seller |
 | [X402-02](docs/checks/x402-02.md) | Content only after the payment has settled | Live-tested, static part not built |
 | [X402-03](docs/checks/x402-03.md) | A payment is tied to the route it was made for | Live-tested, six static parts built, two not built |
-| [X402-04](docs/checks/x402-04.md) | Paid responses cannot be cached and re-served | Live-tested on the demo seller |
+| [X402-04](docs/checks/x402-04.md) | Paid responses cannot be cached and re-served | Live-tested on the demo seller and our own outside test seller |
 | [X402-05](docs/checks/x402-05.md) | The payment header is read once and kept out of logs | Not tested |
 | [X402-06](docs/checks/x402-06.md) | The seller checks the facilitator's answer | Live-tested, static part not built |
 | [X402-07](docs/checks/x402-07.md) | Pay-by-use caps cannot be overspent | Not tested |
@@ -49,18 +54,24 @@ problem" could then be wrong. [The threat model](docs/threat-model.md) explains 
 
 ## How it is run
 
-The live checks run against a seller on the owner's own computer. The runs on a public facilitator followed
+The live script runs against a seller on the owner's own computer. The runs on a public facilitator followed
 [the owner's runbook](packages/runner/docs/public-run.md).
 
-Instructions for running it yourself are not written yet.
+Paid checks on an outside site use a separate command. It sends nothing without the site owner's signed
+permission and an ownership proof on the site, shows a plan first, and needs a person to type the number of
+payments. [Its page](packages/runner/docs/site-check.md) is a draft, for the owner's own staging site only,
+until a solicitor's wording replaces the permission statement. Instructions for running it on anyone else's
+site are not written yet.
 
 ## Limits
 
 - **Test money only.** The tool signs payments only for test USDC on Base Sepolia.
 - **Caps on spending.** The hard limits are 0.1 test USDC for one signature and 1 test USDC for one run. The
   person running it sets caps at or below these.
-- **This computer only.** The live script refuses any target that is not on the computer it runs on.
-- **No real seller has been checked.** The results say nothing about any other seller.
+- **Only with permission.** The live script refuses any target that is not on the computer it runs on. The
+  command for an outside site sends nothing without the site owner's signed permission and an ownership proof,
+  and keeps to the caps in that permission.
+- **No seller but our own has been checked.** The results say nothing about any other seller.
 - **No real shared cache.** X402-04 looks only at what the seller itself sends.
 
 ## Security

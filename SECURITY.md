@@ -23,7 +23,8 @@ A flaw in the tool itself, for example a way it could:
 
 ## What does not count
 
-- A result on someone else's seller. The checks have so far been run on our own demo seller only.
+- A result on someone else's seller. The checks have so far been run on our own sellers only: the demo seller,
+  and a test seller of our own on an outside site.
 - The known gaps listed in [the threat model](docs/threat-model.md).
 - The demo seller's weak spots that the checks are meant to find. It is for tests, not for real use.
 
