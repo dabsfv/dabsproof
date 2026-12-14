@@ -78,7 +78,7 @@
     {
       "checkId": "X402-04",
       "title": "Paid responses cannot be cached and re-served",
-      "version": 2,
+      "version": 3,
       "status": "experimental",
       "results": [
         {

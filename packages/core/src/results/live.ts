@@ -91,7 +91,7 @@ export const LIVE_NOTE_TEXT: Readonly<Record<LiveNoteCode, string>> = Object.fre
   'same-content': `The other route sent the same content as the paid route, so they could not be told apart. ${NOT_A_FINDING}`,
   'no-receipt': `The other route answered without a settlement receipt, so the check could not tell whether it took the payment. ${NOT_A_FINDING}`,
   'cross-unclear': `The reply from the other route could not be read clearly. ${NOT_A_FINDING}`,
-  'cache-needs-review': `The paid reply asks caches to check back before reuse, which this check cannot judge on its own. ${NOT_A_FINDING}`,
+  'cache-needs-review': `The paid reply asks caches to check back before reuse, or gives no-store a value, which this check cannot judge. ${NOT_A_FINDING}`,
   'cache-unreadable': `The caching instructions on the paid reply could not be read. ${NOT_A_FINDING}`,
   'unpaid-not-sent': `The later request without payment could not be sent. ${NOT_A_FINDING}`,
   'unpaid-2xx-different': `The later request without payment got different content, which this check cannot judge. ${NOT_A_FINDING}`,

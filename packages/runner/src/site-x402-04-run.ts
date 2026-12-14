@@ -56,8 +56,9 @@ export interface SiteCacheRun {
 const isVersion = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 1;
 
 /**
- * The judge's paid request, from a copy result. The judge reads only directive names, and our words no-store,
- * private and no-cache are those names. other is none of them; none and unreadable give it no value to read.
+ * The judge's paid request, from a copy result. Our words no-store, private and no-cache are plain directives the
+ * judge reads back as the same kind (no-cache also stands for a no-store with an argument: both need review).
+ * other is none of them; none and unreadable give it no value to read.
  */
 export function paidSummaryOf(copy: SiteCopyResult | undefined): PaidSummary {
   if (copy === undefined) return { paid: false, status: null, cacheControl: null, bodySha256: null, bodyLength: null };

@@ -41,7 +41,7 @@ Payment requests in this result: 2 made, 2 sent, 1 answered with content, 1 refu
 
 From a live run.
 
-X402-04: Paid responses cannot be cached and re-served (version 2, experimental)
+X402-04: Paid responses cannot be cached and re-served (version 3, experimental)
 --------------------------------------------------------------------------------
 
 X402-04.paid-headers: found no problem

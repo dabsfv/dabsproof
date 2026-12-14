@@ -191,8 +191,8 @@ describe('checks that were not run', () => {
       [LATE, 'left-out', 2],
       ['X402-03.cross-route', 'left-out', 6],
       ['X402-03.query-variants', 'left-out', 6],
-      ['X402-04.paid-headers', 'left-out', 2],
-      ['X402-04.unpaid-after-paid', 'left-out', 2],
+      ['X402-04.paid-headers', 'left-out', 3],
+      ['X402-04.unpaid-after-paid', 'left-out', 3],
     ]);
     expect([r.unreadable, r.payments]).toEqual([0, { count: 0, spent: '0' }]);
   });
@@ -209,7 +209,7 @@ describe('the bundle section', () => {
     expect(r.checks.map((c) => [c.id, c.version, c.rows.length])).toEqual([
       ['X402-01', 2, 2],
       ['X402-03', 6, 2],
-      ['X402-04', 2, 2],
+      ['X402-04', 3, 2],
     ]);
     expect([r.unreadable, r.payments]).toEqual([0, { count: 7, spent: '7000' }]);
     expect(r.results.every((x) => x.settlementPath === LABEL)).toBe(true);

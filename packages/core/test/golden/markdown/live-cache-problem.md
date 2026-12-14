@@ -11,13 +11,13 @@ From a live run.
 | could not verify | 0 |
 | not applicable | 0 |
 
-## X402-04: Paid responses cannot be cached and re-served (version 2, experimental)
+## X402-04: Paid responses cannot be cached and re-served (version 3, experimental)
 
 ### X402-04.paid-headers: found a problem (severity: medium)
 
 Paid responses tell caches not to store them
 
-The paid reply did not tell shared caches not to store it: its Cache-Control header was missing, or had none of no-store, private and no-cache.
+The paid reply did not tell shared caches not to store it: its Cache-Control header was missing, or held none of a plain no-store, a plain private (one without a list of header names), or no-cache.
 
 Settlement path: Through our own facilitator, on a local copy of the test network.
 

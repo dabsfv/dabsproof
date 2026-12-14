@@ -3,7 +3,7 @@ import { BASE_SEPOLIA, COULD_NOT_VERIFY, COVERS_ONLY, FIRST_DATE, FIRST_VERSION,
 
 export const x402_04 = {
   id: 'X402-04',
-  version: 2,
+  version: 3,
   status: 'experimental',
   title: 'Paid responses cannot be cached and re-served',
   severity: 'medium',
@@ -39,7 +39,7 @@ export const x402_04 = {
       kind: 'live',
       live: {
         'found-a-problem':
-          'The paid reply did not tell shared caches not to store it: its Cache-Control header was missing, or had none of no-store, private and no-cache.',
+          'The paid reply did not tell shared caches not to store it: its Cache-Control header was missing, or held none of a plain no-store, a plain private (one without a list of header names), or no-cache.',
         'found-no-problem': `The paid reply's Cache-Control header included no-store or private. ${COVERS_ONLY}`,
       },
     },
@@ -62,6 +62,12 @@ export const x402_04 = {
       date: '2026-12-14',
       change:
         'The live parts .paid-headers and .unpaid-after-paid now have texts of their own for found a problem and found no problem, so each describes only what that part ran. The other texts are unchanged.',
+    },
+    {
+      version: 3,
+      date: '2026-12-14',
+      change:
+        'The .paid-headers judge now treats only a plain private or no-store as acceptable, and reads quoted directive arguments properly, so private with a list of header names no longer counts, and no-store with a value gives could not verify. The version 2 found-a-problem text of .paid-headers was replaced, because it would be false under the stricter judge. The other texts are unchanged.',
     },
   ],
 } satisfies CheckInput;

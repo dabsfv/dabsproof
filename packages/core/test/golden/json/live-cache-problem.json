@@ -20,7 +20,7 @@
     {
       "checkId": "X402-04",
       "title": "Paid responses cannot be cached and re-served",
-      "version": 2,
+      "version": 3,
       "status": "experimental",
       "results": [
         {
@@ -29,7 +29,7 @@
           "outcome": "found-a-problem",
           "label": "found a problem",
           "severity": "medium",
-          "text": "The paid reply did not tell shared caches not to store it: its Cache-Control header was missing, or had none of no-store, private and no-cache.",
+          "text": "The paid reply did not tell shared caches not to store it: its Cache-Control header was missing, or held none of a plain no-store, a plain private (one without a list of header names), or no-cache.",
           "note": null,
           "noteCode": null,
           "settlement": "Settlement path: Through our own facilitator, on a local copy of the test network.",

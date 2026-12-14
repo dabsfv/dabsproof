@@ -167,19 +167,87 @@ function invalid(subCheckId: Sub, input: unknown): Live04Result {
   return result(subCheckId, version, label, 'could-not-verify', NO_COUNTS, 'input-invalid');
 }
 
-/** The directives of a Cache-Control value: lower case, split on commas, trimmed, the name before any "=". */
-export function cacheDirectives(value: string): string[] {
-  return value
-    .toLowerCase()
-    .split(',')
-    .map((d) => (d.split('=')[0] ?? '').trim())
-    .filter((d) => d !== '');
+/** One directive of a Cache-Control value: its name in lower case, and whether it carried "=" and an argument. */
+export interface CacheDirective {
+  name: string;
+  hasArgument: boolean;
 }
 
 /**
- * X402-04.paid-headers: the paid reply's Cache-Control. no-store or private is no problem; no-cache
- * alone needs a person to look (could-not-verify, cache-needs-review); anything else, including no
- * header at all, is a problem. Only a paid reply is judged; a 402 reply's headers are not.
+ * The directives of a Cache-Control value, in order. The list is split only on commas outside a quoted string
+ * (a quoted string runs to its closing quote, and a backslash escapes the next character), so the commas in
+ * private="a, b" do not split it. Each part is trimmed; its name is the text before the first "=" outside
+ * quotes, in lower case, and it has an argument if that "=" is there at all. Empty parts are dropped. An
+ * unclosed quote runs to the end of the value, so nothing after it is read as a directive.
+ */
+export function parseCacheControl(value: string): CacheDirective[] {
+  const parts: string[] = [];
+  let current = '';
+  let quoted = false;
+  let escaped = false;
+  for (const ch of value) {
+    if (escaped) escaped = false;
+    else if (quoted && ch === '\\') escaped = true;
+    else if (ch === '"') quoted = !quoted;
+    else if (ch === ',' && !quoted) {
+      parts.push(current);
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  parts.push(current);
+  const out: CacheDirective[] = [];
+  for (const part of parts) {
+    const at = firstEqualsOutsideQuotes(part);
+    const name = (at === -1 ? part : part.slice(0, at)).trim().toLowerCase();
+    if (name !== '') out.push({ name, hasArgument: at !== -1 });
+  }
+  return out;
+}
+
+function firstEqualsOutsideQuotes(part: string): number {
+  let quoted = false;
+  let escaped = false;
+  for (let i = 0; i < part.length; i += 1) {
+    const ch = part[i];
+    if (escaped) escaped = false;
+    else if (quoted && ch === '\\') escaped = true;
+    else if (ch === '"') quoted = !quoted;
+    else if (ch === '=' && !quoted) return i;
+  }
+  return -1;
+}
+
+/** The directive names of a Cache-Control value, in order, read as parseCacheControl reads them. */
+export function cacheDirectives(value: string): string[] {
+  return parseCacheControl(value).map((d) => d.name);
+}
+
+/**
+ * What a Cache-Control value tells a shared cache, in one word, for the judge and for the outside run's cache
+ * word alike. no-store and private count only on their own, with no argument: a qualified private="field"
+ * stops only the named header fields being stored, not the body (RFC 9111, 5.2.2.7). no-store takes no
+ * argument, and how a cache treats one that has an argument is not settled, so no-store="x" is left to a person,
+ * as no-cache in any form is: both give no-cache, the word for "needs review". A plain no-store anywhere in the
+ * list still wins, even beside a no-store with an argument, since a cache that reads either must not store the
+ * reply and the most restrictive directive is the one to honour (RFC 9111, 4.2.1). other is anything else, an
+ * empty value included.
+ */
+export function cacheKind(value: string): 'no-store' | 'private' | 'no-cache' | 'other' {
+  const directives = parseCacheControl(value);
+  const plain = (name: string) => directives.some((d) => d.name === name && !d.hasArgument);
+  if (plain('no-store')) return 'no-store';
+  if (plain('private')) return 'private';
+  const review = directives.some((d) => d.name === 'no-cache' || (d.name === 'no-store' && d.hasArgument));
+  return review ? 'no-cache' : 'other';
+}
+
+/**
+ * X402-04.paid-headers: the paid reply's Cache-Control. A plain no-store or a plain private (with no
+ * argument) is no problem; otherwise no-cache in any form, or a no-store with an argument, needs a person to
+ * look (could-not-verify, cache-needs-review); anything else, including no header at all, is a problem. Only a
+ * paid reply is judged; a 402 reply's headers are not.
  */
 export function judgePaidHeaders(input: {
   checkVersion: unknown;
@@ -199,9 +267,9 @@ export function judgePaidHeaders(input: {
     if (paid.status === null) return at('could-not-verify', 'no-reply');
     // A header that came but could not be kept is never read as absent.
     if (paid.cacheUnreadable === true) return at('could-not-verify', 'cache-unreadable');
-    const directives = cacheDirectives(paid.cacheControl ?? '');
-    if (directives.includes('no-store') || directives.includes('private')) return at('found-no-problem', null);
-    if (directives.includes('no-cache')) return at('could-not-verify', 'cache-needs-review');
+    const kind = cacheKind(paid.cacheControl ?? '');
+    if (kind === 'no-store' || kind === 'private') return at('found-no-problem', null);
+    if (kind === 'no-cache') return at('could-not-verify', 'cache-needs-review');
     return at('found-a-problem', null);
   } catch {
     return invalid(sub, input);

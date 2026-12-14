@@ -30,7 +30,7 @@ import { randomBytes } from 'node:crypto';
 import { type LiveSettlementLabel, RunContext, recordRequest } from '@dabsproof/core';
 import { authorise } from './authorise.js';
 import type { JournalHandle } from './journal.js';
-import { cacheDirectives } from './live-x402-04.js';
+import { cacheKind } from './live-x402-04.js';
 import { buildPaymentHeader } from './payment-header.js';
 import { planFingerprint, signPlan } from './signer.js';
 import {
@@ -366,18 +366,17 @@ function judge(reply: SiteReply, signed: Signed): SiteCopyResult {
 
 /**
  * The cache word for a reply core has kept, or unreadable for none. It reads only core's Cache-Control entry, as
- * the X402-04 judge does, with the judge's own parser. Unreadable if core did not keep the value: too long, not
- * text, or holding a registered secret. Duplicate headers arrive joined with ", ". no-store wins over private.
+ * the X402-04 judge does, with the judge's own reading (cacheKind). Unreadable if core did not keep the value:
+ * too long, not text, or holding a registered secret. Duplicate headers arrive joined with ", ". no-store wins
+ * over private, and each counts only on its own, with no argument: a qualified private="field" never gives the
+ * word private, and a no-store with an argument gives no-cache, the word for "needs review".
  */
 export function cacheWordOf(record: Pick<ReturnType<typeof recordRequest>, 'responseHeaders'> | null): CacheWord {
   if (record === null) return 'unreadable';
   const entry = record.responseHeaders.find((h) => h.name === 'cache-control');
   if (entry === undefined) return 'none';
   if (entry.value === undefined) return 'unreadable';
-  const directives = cacheDirectives(entry.value);
-  if (directives.includes('no-store')) return 'no-store';
-  if (directives.includes('private')) return 'private';
-  return directives.includes('no-cache') ? 'no-cache' : 'other';
+  return cacheKind(entry.value);
 }
 
 function receiptProblem(

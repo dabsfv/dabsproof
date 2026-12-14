@@ -5,10 +5,12 @@ import { describe, expect, it } from 'vitest';
 import { LIVE_SETTLEMENT_PATHS } from '../src/live-x402-01.js';
 import {
   cacheDirectives,
+  cacheKind,
   judgePaidHeaders,
   judgeUnpaidAfterPaid,
   type Live04Result,
   type PaidSummary,
+  parseCacheControl,
   type UnpaidSummary,
 } from '../src/live-x402-04.js';
 
@@ -53,6 +55,92 @@ describe('X402-04.paid-headers', () => {
     { name: '"public, max-age=60"', cache: 'public, max-age=60', outcome: 'found-a-problem', note: null },
     { name: '"no-cache" alone', cache: 'no-cache', outcome: 'could-not-verify', note: 'cache-needs-review' },
     { name: '"no-cache, no-store"', cache: 'no-cache, no-store', outcome: 'found-no-problem', note: null },
+    // Version 3: only a plain no-store or a plain private counts, and quoted arguments are read properly.
+    { name: '"public, no-store"', cache: 'public, no-store', outcome: 'found-no-problem', note: null },
+    {
+      name: '"no-store, public, max-age=3600"',
+      cache: 'no-store, public, max-age=3600',
+      outcome: 'found-no-problem',
+      note: null,
+    },
+    { name: '"private" on its own', cache: 'private', outcome: 'found-no-problem', note: null },
+    { name: 'private="x-field" (qualified)', cache: 'private="x-field"', outcome: 'found-a-problem', note: null },
+    { name: 'private=x-field (unquoted)', cache: 'private=x-field', outcome: 'found-a-problem', note: null },
+    {
+      name: 'private="a, b", max-age=60 (comma in quotes)',
+      cache: 'private="a, b", max-age=60',
+      outcome: 'found-a-problem',
+      note: null,
+    },
+    {
+      name: 'private="x-field", no-store',
+      cache: 'private="x-field", no-store',
+      outcome: 'found-no-problem',
+      note: null,
+    },
+    {
+      name: 'no-store="x" (an argument: needs review)',
+      cache: 'no-store="x"',
+      outcome: 'could-not-verify',
+      note: 'cache-needs-review',
+    },
+    {
+      name: 'public, no-store=x (an argument: needs review)',
+      cache: 'public, no-store=x',
+      outcome: 'could-not-verify',
+      note: 'cache-needs-review',
+    },
+    {
+      name: 'no-store="x", no-store (a plain no-store wins)',
+      cache: 'no-store="x", no-store',
+      outcome: 'found-no-problem',
+      note: null,
+    },
+    {
+      name: 'no-store="x", private (a plain private wins)',
+      cache: 'no-store="x", private',
+      outcome: 'found-no-problem',
+      note: null,
+    },
+    {
+      name: 'private="x-field", no-cache',
+      cache: 'private="x-field", no-cache',
+      outcome: 'could-not-verify',
+      note: 'cache-needs-review',
+    },
+    {
+      name: 'no-cache="x" (qualified)',
+      cache: 'no-cache="x"',
+      outcome: 'could-not-verify',
+      note: 'cache-needs-review',
+    },
+    {
+      name: 'no-cache="a, private, b" (private only inside quotes)',
+      cache: 'no-cache="a, private, b"',
+      outcome: 'could-not-verify',
+      note: 'cache-needs-review',
+    },
+    {
+      name: 'public, no-cache="x, no-store, y" (no-store only inside quotes)',
+      cache: 'public, no-cache="x, no-store, y"',
+      outcome: 'could-not-verify',
+      note: 'cache-needs-review',
+    },
+    {
+      name: 'an escaped quote keeps the quoted string open',
+      cache: 'no-cache="a\\", no-store"',
+      outcome: 'could-not-verify',
+      note: 'cache-needs-review',
+    },
+    {
+      name: 'an unclosed quote hides the rest',
+      cache: 'public, x="a, no-store',
+      outcome: 'found-a-problem',
+      note: null,
+    },
+    { name: '"public"', cache: 'public', outcome: 'found-a-problem', note: null },
+    { name: '"max-age=0"', cache: 'max-age=0', outcome: 'found-a-problem', note: null },
+    { name: '"s-maxage=60"', cache: 's-maxage=60', outcome: 'found-a-problem', note: null },
   ])('paid-headers $name: $outcome', ({ cache, outcome, note }) => {
     const r = judgePaidHeaders({ ...BASE, paid: paid({ cacheControl: cache }) });
     shapeOf(r, 'X402-04.paid-headers');
@@ -83,6 +171,40 @@ describe('X402-04.paid-headers', () => {
   it('cacheDirectives: lower case, trimmed, name before "=", empty parts dropped', () => {
     expect(cacheDirectives(' Private , MAX-AGE=0,, No-Store ')).toEqual(['private', 'max-age', 'no-store']);
     expect(cacheDirectives('')).toEqual([]);
+  });
+
+  it('parseCacheControl: commas and "=" inside quotes do not split, and each directive says if it has an argument', () => {
+    expect(parseCacheControl('Private="A, B", no-store, max-age=0')).toEqual([
+      { name: 'private', hasArgument: true },
+      { name: 'no-store', hasArgument: false },
+      { name: 'max-age', hasArgument: true },
+    ]);
+    expect(parseCacheControl('no-cache="x=y, private", public')).toEqual([
+      { name: 'no-cache', hasArgument: true },
+      { name: 'public', hasArgument: false },
+    ]);
+    expect(parseCacheControl('private=, x="a\\"b, c"')).toEqual([
+      { name: 'private', hasArgument: true },
+      { name: 'x', hasArgument: true },
+    ]);
+    expect(parseCacheControl('x="open, no-store')).toEqual([{ name: 'x', hasArgument: true }]);
+    expect(parseCacheControl(' , ,')).toEqual([]);
+  });
+
+  it.each([
+    ['no-store', 'no-store'],
+    ['private', 'private'],
+    ['private, no-store', 'no-store'],
+    ['private="x-field"', 'other'],
+    ['private="x-field", no-cache', 'no-cache'],
+    ['no-cache', 'no-cache'],
+    ['no-cache="x"', 'no-cache'],
+    ['no-store="x"', 'no-cache'],
+    ['no-store="x", no-store', 'no-store'],
+    ['public', 'other'],
+    ['', 'other'],
+  ])('cacheKind(%j) is %s', (value, kind) => {
+    expect(cacheKind(value)).toBe(kind);
   });
 });
 
