@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "id": "FILL_IN_ID",
+  "starts": "FILL_IN_STARTS_UTC",
+  "expires": "FILL_IN_EXPIRES_UTC",
+  "host": "FILL_IN_STAGING_HOST",
+  "routes": [
+    {
+      "url": "FILL_IN_FIRST_ROUTE_URL",
+      "payTo": "FILL_IN_FIRST_PAY_TO_ADDRESS"
+    },
+    {
+      "url": "FILL_IN_SECOND_ROUTE_URL",
+      "payTo": "FILL_IN_SECOND_PAY_TO_ADDRESS"
+    }
+  ],
+  "network": "eip155:84532",
+  "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+  "checks": [
+    "X402-01",
+    "X402-03",
+    "X402-04"
+  ],
+  "proof": {
+    "method": "file",
+    "url": "FILL_IN_PROOF_URL"
+  },
+  "limits": {
+    "perSignature": "1000",
+    "perRun": "7000",
+    "requests": 26
+  },
+  "maxRuns": 1,
+  "tester": "FILL_IN_TESTER",
+  "signer": {
+    "name": "FILL_IN_SIGNER_NAME",
+    "role": "FILL_IN_SIGNER_ROLE",
+    "organisation": "FILL_IN_SIGNER_ORGANISATION",
+    "publicKey": "FILL_IN_SIGNER_PUBLIC_KEY"
+  },
+  "statementVersion": 1,
+  "statement": "The site at the host named in this file is a staging site, used only for testing.\nIt does not serve real customers, hold real customer data or take real money.\nI own this site, or I am allowed to authorise testing of it for the organisation named in this file.\nI authorise the tester named in this file to send requests to the listed addresses only, between the start and end times, within the limits in this file.\nThis includes sending the same test payment more than once, and sending a payment made for one listed address to another.\nIt includes up to ten copies at the same moment only if this file says bursts are allowed.\nI have any permission needed from the companies that host this site or carry its traffic.\nIf this file allows bursts, the operator of the facilitator this site uses allows the extra calls they cause.\nAll payments are test USDC on Base Sepolia, which is not real money.\nI understand that testing may slow the site down, and may leave log entries and test records on it.\nI can withdraw this permission at any time by telling the tester, who will then stop.\nThe results cover only what was tried, and do not show that the site has no problems."
+}
