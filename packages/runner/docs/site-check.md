@@ -10,7 +10,7 @@ See [the authorisation file](site-authorisation.md) for how to fill in the file,
 
 1. Fill in and sign the authorisation file. It must list every check you choose.
 2. Publish the proof line on the site.
-3. Make JOURNAL_FOLDER: a new, empty folder of your own, with mode 700. Use a new one for every run.
+3. Make JOURNAL_FOLDER: a new, empty folder of your own, with mode 700, outside every git repository. Use a new one for every run.
 4. Make sure the folder BUNDLE_FILE goes in is a full path outside every git repo, is your own, and has mode 700. The bundle's name must not be taken.
 5. Build the runner: `(cd packages/runner && ../../node_modules/.bin/tsup)`
 

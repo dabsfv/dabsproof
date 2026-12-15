@@ -20,8 +20,9 @@ import {
   realpathSync,
   writeSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, resolve } from 'node:path';
 import { getCheck } from '@dabsproof/registry';
+import { insideGitRepo } from './git-folder.js';
 import { SITE_CHECKS, type SiteAuthorisation } from './site-authorisation.js';
 import type { RouteFacts } from './site-preflight.js';
 
@@ -156,17 +157,6 @@ function versionOf(id: string): number {
 
 // ---- the file ----
 
-const exists = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
-
-/** True if this folder, or any folder above it, is a git repo, a worktree or the inside of one. */
-function insideRepo(folder: string): boolean {
-  for (let at = folder; ; at = dirname(at)) {
-    if (exists(join(at, '.git'))) return true;
-    if (['HEAD', 'objects', 'refs'].every((name) => exists(join(at, name)))) return true;
-    if (dirname(at) === at) return false;
-  }
-}
-
 export interface BundleFile {
   /** Writes the bundle and closes the file. False if it could not; the file is then left empty. Once only. */
   readonly write: (bundle: object) => boolean;
@@ -183,7 +173,7 @@ export function createBundleFile(path: unknown): { readonly ok: true; readonly f
     const stats = lstatSync(folder, { throwIfNoEntry: false });
     if (stats === undefined || !stats.isDirectory() || stats.uid !== process.getuid?.()) return no('bundle-folder');
     // The path as given, and where it really leads if a folder higher up is a link.
-    if (insideRepo(folder) || insideRepo(realpathSync(folder))) return no('bundle-in-repo');
+    if (insideGitRepo(folder) || insideGitRepo(realpathSync(folder))) return no('bundle-in-repo');
     if ((stats.mode & 0o7777) !== 0o700) return no('bundle-folder-mode');
     // O_EXCL: never an existing file, and never through a link.
     fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);

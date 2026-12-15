@@ -3,11 +3,12 @@
 // each line written once and flushed to disk (fsync) before append returns. Nothing here signs, holds
 // a key, sends anything, or reads the environment. This code never creates the folder, and never
 // deletes, shortens, renames or changes the mode of the file: the only file calls are open, fstat,
-// lstat, read, write, fsync and close.
+// lstat, realpath, read, write, fsync and close.
 //
 // Before anything is written, the folder must be a plain absolute path outside the repo folder and
 // outside the product's own config folder, and must already exist as a real folder (not a link), owned
-// by the current user, with mode exactly 0700. The file is opened without following a link, and the
+// by the current user, outside every git repo or worktree (both as given and by its real path, so that a
+// link higher up cannot hide one), with mode exactly 0700. The file is opened without following a link, and the
 // open file must be a plain file owned by the current user, with mode exactly 0600, one hard link, and
 // the same device and inode as the path right after the open. A journal larger than the cap (1 MiB, or
 // a lower cap the caller sets), one that does not parse cleanly, one whose order is broken, or one
@@ -23,13 +24,24 @@
 // Known limits. There is no lock: two processes could open the same journal at once (Node has no
 // flock, and a lock file would need a delete). A second writer's lines would break the order and be
 // caught as journal-corrupt at the next open, so a later run fails closed, but runs already open do
-// not see them. Folders above the journal folder are not looked at, so whether one of them is a link
-// could not be verified here. The folder is checked again after the open, by device and inode, but a
+// not see them. Folders above the journal folder are looked at only for a git repo; whether one of them is
+// a link is not checked otherwise. The folder is checked again after the open, by device and inode, but a
 // folder swapped and swapped back between the two looks could not be seen. Nothing in the runner uses
 // this file yet.
-import { closeSync, constants, fstatSync, fsyncSync, lstatSync, openSync, readSync, writeSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  fsyncSync,
+  lstatSync,
+  openSync,
+  readSync,
+  realpathSync,
+  writeSync,
+} from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { brand } from '@dabsproof/brand';
+import { insideGitRepo } from './git-folder.js';
 import {
   buildLine,
   checkOrder,
@@ -173,15 +185,17 @@ function openChecked(dir: string, maxBytes: number, mode: 'create' | 'existing')
   } catch {
     return { ok: false, reason: 'journal-dir-invalid' };
   }
-  if (
-    folder === undefined ||
-    folder.isSymbolicLink() ||
-    !folder.isDirectory() ||
-    folder.uid !== uid ||
-    (folder.mode & 0o7777) !== DIR_MODE
-  ) {
+  if (folder === undefined || folder.isSymbolicLink() || !folder.isDirectory() || folder.uid !== uid) {
     return { ok: false, reason: 'journal-dir-invalid' };
   }
+  // Outside every git repo or worktree: the path as given, and where it really leads if a folder higher up is
+  // a link. The same check as the evidence bundle's.
+  try {
+    if (insideGitRepo(dir) || insideGitRepo(realpathSync(dir))) return { ok: false, reason: 'journal-in-repo' };
+  } catch {
+    return { ok: false, reason: 'journal-dir-invalid' };
+  }
+  if ((folder.mode & 0o7777) !== DIR_MODE) return { ok: false, reason: 'journal-dir-invalid' };
 
   // 5: the file. A link at the file's own name makes the open fail (no link is followed).
   const file = join(dir, JOURNAL_FILE_NAME);

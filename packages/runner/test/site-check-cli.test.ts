@@ -426,6 +426,7 @@ describe('the page', () => {
       'Bursts stay off for outside sites',
       'You then type the number of payments in all, exactly as the plan shows. Anything else stops the run, and nothing is sent.',
       'The journal folder must be new and empty.',
+      'Make JOURNAL_FOLDER: a new, empty folder of your own, with mode 700, outside every git repository.',
       'The bundle file is made new, readable only by its owner (mode 600).',
       'The wallet is looked at by its file details only',
       'The run does not look at the chain.',

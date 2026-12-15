@@ -753,11 +753,17 @@ describe('isolation', () => {
   it('journal.ts uses only the allowed file calls and modules, touches no key, has no output, and stays inside the runner', () => {
     const source = readFileSync(new URL('../src/journal.ts', import.meta.url), 'utf8');
     const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
-    expect(specifiers.sort()).toEqual(['./journal-format.js', '@dabsproof/brand', 'node:fs', 'node:path']);
+    expect(specifiers.sort()).toEqual([
+      './git-folder.js',
+      './journal-format.js',
+      '@dabsproof/brand',
+      'node:fs',
+      'node:path',
+    ]);
     expect(/\bimport\s*\(|\brequire\s*\(/.test(source)).toBe(false);
     // From node:fs, exactly these names: open, fstat, lstat, read, write, fsync, close and the flags.
     expect(source.match(/^import [^;]*? from 'node:fs';$/gm)).toEqual([
-      "import { closeSync, constants, fstatSync, fsyncSync, lstatSync, openSync, readSync, writeSync } from 'node:fs';",
+      "import {\n  closeSync,\n  constants,\n  fstatSync,\n  fsyncSync,\n  lstatSync,\n  openSync,\n  readSync,\n  realpathSync,\n  writeSync,\n} from 'node:fs';",
     ]);
     // No call that deletes, shortens, renames, links, copies, makes or changes the mode or owner of anything.
     const CHANGES =
@@ -2201,6 +2207,7 @@ describe('isolation', () => {
     // The bundle takes one type from the preflight, and can make one new file: it cannot read, delete, rename
     // or replace anything.
     expect(importsOf('site-bundle.ts')).toEqual([
+      './git-folder.js',
       './site-authorisation.js',
       './site-preflight.js',
       '@dabsproof/registry',
@@ -2260,6 +2267,7 @@ describe('isolation', () => {
     visit('site-cli-main.ts');
     expect([...files].sort()).toEqual([
       'budget.ts',
+      'git-folder.ts',
       'run-budget.ts',
       'site-authorisation.ts',
       'site-bundle.ts',
