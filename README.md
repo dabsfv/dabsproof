@@ -34,7 +34,7 @@ outside site, with test USDC on Base Sepolia.
 | [X402-04](docs/checks/x402-04.md) | Paid responses cannot be cached and re-served | Live-tested on the demo seller and our own outside test seller |
 | [X402-05](docs/checks/x402-05.md) | The payment header is read once and kept out of logs | Not tested |
 | [X402-06](docs/checks/x402-06.md) | The seller checks the facilitator's answer | Live-tested, static part not built |
-| [X402-07](docs/checks/x402-07.md) | Pay-by-use caps cannot be overspent | Not tested |
+| [X402-07](docs/checks/x402-07.md) | One pay-by-use payment, one delivery, one settlement | Not tested |
 
 X402-06 found a problem in our own demo seller, as expected: by default it trusts whatever its facilitator
 approves.

@@ -12,7 +12,7 @@ X402-01, X402-03 and X402-04 also our own test seller on an outside site, with t
 | [X402-04](x402-04.md) | Paid responses cannot be cached and re-served | 3 | Live-tested on the demo seller and our own outside test seller |
 | [X402-05](x402-05.md) | The payment header is read once and kept out of logs | 1 | Not tested |
 | [X402-06](x402-06.md) | The seller checks the facilitator's answer | 2 | Live-tested, static part not built |
-| [X402-07](x402-07.md) | Pay-by-use caps cannot be overspent | 1 | Not tested |
+| [X402-07](x402-07.md) | One pay-by-use payment, one delivery, one settlement | 2 | Not tested |
 | X402-08 | Retired check | 1 | Retired before release; the ID is never reused |
 | X402-03.upstream-binding | Watch: can the x402 protocol itself tie a payment to a route? | 2 | A watch entry: information only, never reports a problem |
 
