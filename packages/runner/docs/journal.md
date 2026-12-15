@@ -31,47 +31,47 @@ It is built with the rest of the runner, as ack-cli.js in the runner's dist fold
 
 Given the journal folder and nothing else, the command shows the attempt and writes nothing. Words in capitals are filled in.
 
-| Line | What it means |
-| ---- | ------------- |
-| `One attempt in this journal has no closing line:` | There is exactly one attempt to look at |
-| `run: RUN` | The run the attempt belongs to |
-| `att: ATT` | The attempt's number in that run |
-| `last event: EVENT` | The last step written for it: intent, signed or send-begin |
-| `fp: FP` | The attempt's fingerprint, as written in the journal |
-| `route: ROUTE` | The route the payment was for |
+| Line                                                              | What it means                                                               |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `One attempt in this journal has no closing line:`                | There is exactly one attempt to look at                                     |
+| `run: RUN`                                                        | The run the attempt belongs to                                              |
+| `att: ATT`                                                        | The attempt's number in that run                                            |
+| `last event: EVENT`                                               | The last step written for it: intent, signed or send-begin                  |
+| `fp: FP`                                                          | The attempt's fingerprint, as written in the journal                        |
+| `route: ROUTE`                                                    | The route the payment was for                                               |
 | `terms: network NETWORK, asset ASSET, payTo ADDRESS, value VALUE` | The public terms written before signing. The value is in units of the asset |
 
 If the last event is send-begin, it also shows:
 
-| Line | What it means |
-| ---- | ------------- |
-| `validBefore: TIME` | The time, in seconds, until which the payment could still settle |
-| `The paid request may have left, so the payment could still settle until validBefore.` | The request may have reached the site |
-| `If you can, check on the chain whether it settled; this command does not.` | You look at the chain yourself |
-| `Closing it writes an outcome of could-not-verify, and its value counts as spent.` | What closing will write |
+| Line                                                                                   | What it means                                                    |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `validBefore: TIME`                                                                    | The time, in seconds, until which the payment could still settle |
+| `The paid request may have left, so the payment could still settle until validBefore.` | The request may have reached the site                            |
+| `If you can, check on the chain whether it settled; this command does not.`            | You look at the chain yourself                                   |
+| `Closing it writes an outcome of could-not-verify, and its value counts as spent.`     | What closing will write                                          |
 
 If the last event is intent or signed, it shows instead:
 
-| Line | What it means |
-| ---- | ------------- |
+| Line                                                                                            | What it means           |
+| ----------------------------------------------------------------------------------------------- | ----------------------- |
 | `The paid request was not sent. Closing it writes a refused line, and nothing counts as spent.` | What closing will write |
 
 Then it always shows:
 
-| Line | What it means |
-| ---- | ------------- |
-| `Before you confirm, make sure no run is using this journal: a run still going could send after this.` | Close an attempt only once its run has ended |
-| `To close it, type:` | The next line is the command to close it, with this attempt's run, att and fp filled in |
-| `Nothing was written.` | Seeing the attempt changes nothing |
+| Line                                                                                                   | What it means                                                                           |
+| ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| `Before you confirm, make sure no run is using this journal: a run still going could send after this.` | Close an attempt only once its run has ended                                            |
+| `To close it, type:`                                                                                   | The next line is the command to close it, with this attempt's run, att and fp filled in |
+| `Nothing was written.`                                                                                 | Seeing the attempt changes nothing                                                      |
 
 ### Then: close it, once you have confirmed
 
 To close the attempt, give the command the same folder, the attempt's run, att and fp exactly as shown, and the flag that says no run is using the journal. It writes one closing line after the journal's last line, changes no earlier line, and prints one of these:
 
-| Line | What it means |
-| ---- | ------------- |
+| Line                                                                                                                                     | What it means                                                                           |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | `Closed run RUN att ATT (last event EVENT): wrote an outcome of could-not-verify, reason acknowledged. Its value VALUE counts as spent.` | The attempt had reached send-begin. Its value counts as spent, whatever the chain shows |
-| `Closed run RUN att ATT (last event EVENT): wrote a refused line, reason acknowledged. Nothing was sent, so nothing counts as spent.` | The attempt stopped before the paid request was sent |
+| `Closed run RUN att ATT (last event EVENT): wrote a refused line, reason acknowledged. Nothing was sent, so nothing counts as spent.`    | The attempt stopped before the paid request was sent                                    |
 
 A confirmation that does not name the attempt shown is refused, and nothing is written. Without the flag that says no run is using the journal, the command is refused before the journal is opened. Once closed, the same folder gives `journal-nothing-unfinished`.
 
@@ -81,23 +81,23 @@ Closing changes nothing on the chain. It does not look at the chain, and it reco
 
 A refusal prints one code and nothing else. Exit code 2 means the arguments were refused; exit code 1 means the journal was refused. Exit code 0 means the attempt was shown or closed.
 
-| Code | What it means |
-| ---- | ------------- |
-| `args-invalid` | The arguments were not one folder, with or without the full confirm form |
-| `confirm-invalid` | The run, att or fp given to confirm is not in the right form |
-| `no-run-active-required` | The confirm form was given without the flag that says no run is using the journal. The journal was not opened |
-| `journal-nothing-unfinished` | Every attempt in the journal has a closing line, or the folder has no journal file. There is nothing to close |
-| `journal-several-unfinished` | More than one attempt has no closing line. The command closes one attempt only, so it closes none. Keep the journal as it is |
-| `confirmation-mismatch` | The run, att or fp given is not the attempt shown. Nothing was written |
-| `confirmation-invalid` | The confirmation was not in the form the journal needs. Nothing was written |
-| `journal-dir-invalid` | The folder is not a full path, is a link, or does not have mode 700 |
-| `journal-in-repo` | The folder is inside a git repository |
-| `journal-unwritable` | The journal file does not have mode 600, or is a link |
-| `journal-full` | The closing line would take the journal over its size limit. Nothing was written |
-| `journal-corrupt` | The journal does not read back cleanly, for example because a line was cut short. Nothing was written. Keep the journal as it is |
-| `journal-write-failed` | The closing line could not be written in full. It may be missing, cut short or on disk. Look again with the folder alone before doing anything else |
-| `key-not-allowed`, `value-not-allowed`, `event-invalid`, `line-too-long`, `order-invalid` | Keep the journal as it is, and do not run the command again until you know why |
-| `unexpected` | Keep the journal as it is, and look again with the folder alone |
+| Code                                                                                      | What it means                                                                                                                                       |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `args-invalid`                                                                            | The arguments were not one folder, with or without the full confirm form                                                                            |
+| `confirm-invalid`                                                                         | The run, att or fp given to confirm is not in the right form                                                                                        |
+| `no-run-active-required`                                                                  | The confirm form was given without the flag that says no run is using the journal. The journal was not opened                                       |
+| `journal-nothing-unfinished`                                                              | Every attempt in the journal has a closing line, or the folder has no journal file. There is nothing to close                                       |
+| `journal-several-unfinished`                                                              | More than one attempt has no closing line. The command closes one attempt only, so it closes none. Keep the journal as it is                        |
+| `confirmation-mismatch`                                                                   | The run, att or fp given is not the attempt shown. Nothing was written                                                                              |
+| `confirmation-invalid`                                                                    | The confirmation was not in the form the journal needs. Nothing was written                                                                         |
+| `journal-dir-invalid`                                                                     | The folder is not a full path, is a link, or does not have mode 700                                                                                 |
+| `journal-in-repo`                                                                         | The folder is inside a git repository                                                                                                               |
+| `journal-unwritable`                                                                      | The journal file does not have mode 600, or is a link                                                                                               |
+| `journal-full`                                                                            | The closing line would take the journal over its size limit. Nothing was written                                                                    |
+| `journal-corrupt`                                                                         | The journal does not read back cleanly, for example because a line was cut short. Nothing was written. Keep the journal as it is                    |
+| `journal-write-failed`                                                                    | The closing line could not be written in full. It may be missing, cut short or on disk. Look again with the folder alone before doing anything else |
+| `key-not-allowed`, `value-not-allowed`, `event-invalid`, `line-too-long`, `order-invalid` | Keep the journal as it is, and do not run the command again until you know why                                                                      |
+| `unexpected`                                                                              | Keep the journal as it is, and look again with the folder alone                                                                                     |
 
 ## When the paid command says "Look at the journal"
 
