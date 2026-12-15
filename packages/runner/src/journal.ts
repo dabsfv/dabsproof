@@ -26,8 +26,12 @@
 // caught as journal-corrupt at the next open, so a later run fails closed, but runs already open do
 // not see them. Folders above the journal folder are looked at only for a git repo; whether one of them is
 // a link is not checked otherwise. The folder is checked again after the open, by device and inode, but a
-// folder swapped and swapped back between the two looks could not be seen. Nothing in the runner uses
-// this file yet.
+// folder swapped and swapped back between the two looks could not be seen.
+//
+// Used today by the live script and the paid command for an outside site, which open the journal with
+// openJournal; by the acknowledge command, which calls acknowledgeUnfinished; and by the two payment steps
+// (local and outside), which add lines through the handle they are given. The isolation tests limit which
+// files may name those modules, so their file names are not written here.
 import {
   closeSync,
   constants,

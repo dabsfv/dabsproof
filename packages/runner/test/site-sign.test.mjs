@@ -376,6 +376,7 @@ describe('the command line, the messages and the source', () => {
     expect(/\bfetch\b|node:(?:http|https|http2|net|tls|dns|dgram|child_process)|require\(/.test(source)).toBe(false);
     expect(/process\.env|homedir|console|util\.inspect|\.stack\b/.test(source)).toBe(false);
     expect(source.match(/process\.std(?:out|err)/g)?.length).toBe(2);
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the text looked for is source code that holds a template literal
     expect(source).toContain('(code === 0 ? process.stdout : process.stderr).write(`${line}\\n`)');
   });
 
