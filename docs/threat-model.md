@@ -88,6 +88,8 @@ Outages need care:
 - **Outside site, 10 and 14 December 2026:** X402-04 alone, and X402-01's late replay, X402-03 and X402-04
   together, against our own test seller on an outside site, through a public test facilitator. See
   [the outside-runs record](outside-runs-2026-12.md).
+- **Faulty copy, 14 December 2026:** a record of two runs on a deliberately faulty copy of our own test seller.
+  See [the faulty-copy record](outside-runs-faulty-copy-2026-12.md).
 
 The outside runs found no problem in what they tried: our own test seller refused a late copy of a settled
 payment, refused a payment made for its other route, told caches not to store a paid reply, and refused a later

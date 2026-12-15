@@ -5,7 +5,11 @@
 // order; no error is thrown with input text in it. A plan is made only here, is frozen, and prints
 // as [CheckedPlan] only; its nonce and digest are read only through readPlanForSigning, which only
 // the signer is meant to call. This file does not count spending: the caller passes the run's total
-// so far. Nothing in the runner uses it yet.
+// so far.
+//
+// Used today by the two payment steps (local and outside), which call authorise before anything is signed; by
+// the signer, which takes only a checked plan; and by the live script, which reads the two hard limits. The
+// isolation tests limit which files may name those modules, so their file names are not written here.
 import { BASE_SEPOLIA } from '@dabsproof/registry';
 import { TRANSFER_DOMAIN, type TypedDataReason, transferDigest } from './typed-data.js';
 
