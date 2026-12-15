@@ -44,7 +44,17 @@ In the statement, the signer says that:
 
 Who can sign: someone who owns the site, or who is allowed to authorise testing of it for the organisation named in the file.
 
-How it is signed: with an Ed25519 key, over the exact bytes of the file. The signature is checked with the public key written in that same file, and no other key. This key is for authorisation files only, never a wallet key. Do not re-save the file in an editor that reformats it: even one changed space breaks the signature. If the file changes, it must be signed again. The tool you use to make the key and sign is to be decided.
+How it is signed: with an Ed25519 key, over the exact bytes of the file. The signature is checked with the public key written in that same file, and no other key. This key is for authorisation files only, never a wallet key. Do not re-save the file in an editor that reformats it: even one changed space breaks the signature. If the file changes, it must be signed again.
+
+The signing tool: the tester sends you one small signing tool with the agreement. It makes your key, signs the file and prints the proof line. The tester also gives you the tool's SHA-256 separately, so that you can check it is the same file, and the tool is short enough to read before you use it. It checks less than the tester does: it checks the file's layout and that the file names your key, and the tester checks the whole file again when it arrives. Keep the key file only where you control it, and never share it. If it is lost, make a new key and a new authorisation file. The tool works on macOS and Linux with Node installed. It has not been tested on Windows, which is not supported yet.
+
+The steps, in words:
+
+1. Make a folder of your own, open to you only, outside every git repository.
+2. Use the tool to make a key in that folder. It prints your public key, which goes in the file as the signer's public key.
+3. Use the tool to sign the filled-in file. It checks its own signature before it writes the signature file, and it never replaces a file that is already there.
+4. Use the tool to print the proof line, and publish it as the next section says.
+5. Send the tester the authorisation file and the signature file.
 
 What the signature proves: that whoever holds that key signed this exact file. It does not prove who they are. The ownership proof in the next section is what ties the key to your site.
 
@@ -104,14 +114,20 @@ Each part of each check gives one result:
 
 Every result is labelled seller-facilitator: the payment service your site uses settles each payment, and it may be run by someone other than you. If that service fails, the result is could not verify, never found a problem.
 
-The report is shown on the tester's computer. How it reaches you is to be decided.
+The report is shown on the tester's computer.
 
 What we keep:
 
 - **The evidence bundle**, one file for each run. It holds the SHA-256 and times of the authorisation file, the host, the proof method and result, each route's path, status, body length and body SHA-256, the payment terms if they matched, the number of requests, and the outcome. It never holds any text from your site, the names or ID in the authorisation file, an IP address, a header, a cookie, a reply body, a key, a signature or a transaction hash.
 - **The journal**, which holds that run's payments.
 
-How long we keep them is to be decided. Whether you get a copy is to be decided.
+A draft proposal, not yet a final rule, and to be confirmed by a solicitor:
+
+- The tester sends the report to you, by a channel the tester chooses.
+- You get a copy of the report and of the bundle. You do not get the journal, because it holds the details of each payment we signed.
+- We keep the report and the bundle until 90 days after the report goes to you, or for less time if you ask, and then delete them.
+
+How long we keep the journal is to be decided.
 
 ## 8. How to withdraw
 
@@ -122,7 +138,6 @@ Contact route: to be decided by the owner.
 ## 9. Still to be decided
 
 - The contact route, for withdrawing and for telling us the proof is live.
-- How long we keep the bundle and the journal.
-- Whether you get a copy of the report, the bundle or the journal, and how the report reaches you.
-- The signing tool: how you make your key and sign the file.
 - The exact proof file name and record label are sent with the agreement.
+- How long we keep the report and the bundle, which copies you get, and how the report reaches you: section 7 gives a draft proposal, pending advice.
+- How long we keep the journal.

@@ -162,6 +162,8 @@ node packages/runner/scripts/site-sign.mjs proof-line FOLDER/staging.authorisati
 
 It reads the authorisation file only, never the key. If you change the file, sign it again and publish the new line.
 
+A seller without this repo can use `packages/runner/scripts/seller-sign.mjs` instead: one file that needs only Node, with the same three commands, and the same signature and proof line, though it checks less than this tool (see [the page for sellers](for-sellers.md)).
+
 ## The staging statement, version 1 (DRAFT)
 
 - The site at the host named in this file is a staging site, used only for testing.
