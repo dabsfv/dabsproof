@@ -69,7 +69,7 @@ It goes in one of two places on your staging host:
 
 The exact file name and record label are sent to you by the tester when you agree, together with the text to publish.
 
-What you do with them: put the text in a file at that web path, or add the text record at that label. Then tell us when it is live.
+What you do with them: put the text in a file at that web path, or add the text record at that label. Then tell us when it is live, by writing to the email address in section 8.
 
 Things to know:
 
@@ -133,11 +133,11 @@ How long we keep the journal is to be decided.
 
 You can withdraw this permission at any time by telling the tester, who will then stop.
 
-Contact route: to be decided by the owner.
+How to reach the tester: the tester sends you an email address with the agreement. To withdraw this permission, write to that address. The tester stops when they have read your message. If the address changes, the tester tells you.
 
 ## 9. Still to be decided
 
-- The contact route, for withdrawing and for telling us the proof is live.
+- The email address, for withdrawing and for telling us the proof is live, is sent with the agreement. It may change once the project has its own address.
 - The exact proof file name and record label are sent with the agreement.
 - How long we keep the report and the bundle, which copies you get, and how the report reaches you: section 7 gives a draft proposal, pending advice.
 - How long we keep the journal.
