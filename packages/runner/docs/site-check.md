@@ -106,7 +106,7 @@ Exit code 0 does not show that the site has no problems. A run that includes X40
 
 ## The journal and the bundle
 
-The journal holds this run's payments. Keep it. If the command tells you to look at it, do so before running again.
+The journal holds this run's payments. Keep it. If the command tells you to look at it, do so before running again. [The journal page](journal.md) says what the journal holds, how to see and close an unfinished payment, and what to do in each case.
 
 An empty bundle file means the run did not finish. If the run ended but the bundle could not be written, the file is empty too, and the command says so. A refusal before the bundle is made leaves no file.
 

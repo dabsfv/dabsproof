@@ -5,7 +5,7 @@
 This is a plain list of who could do what to a seller that takes x402 payments, which of those things the
 checks try, and which they do not.
 
-- This is not a security guarantee.
+- This page does not show that any seller is free of weaknesses.
 - "Found no problem" covers only what a check tried.
 - The checks have so far been run on our own sellers only: the demo seller on this computer, and, for X402-01,
   X402-03 and X402-04, our own test seller on an outside site.
@@ -91,7 +91,8 @@ Outages need care:
 - **Faulty copy, 14 December 2026:** a record of two runs on a deliberately faulty copy of our own test seller.
   See [the faulty-copy record](outside-runs-faulty-copy-2026-12.md).
 
-The outside runs found no problem in what they tried: our own test seller refused a late copy of a settled
+The runs in the outside-runs record, not those in the faulty-copy record, found no problem in what they tried:
+our own test seller refused a late copy of a settled
 payment, refused a payment made for its other route, told caches not to store a paid reply, and refused a later
 request without payment. They show nothing about any other seller or service. The X402-01 burst was not run,
 and X402-03's query-variants part cannot run on an outside site, so both show could not verify. On 10 December,

@@ -116,7 +116,7 @@ node packages/runner/dist/live-cli.js --local \
 
 The two caps are in units: at most 1,000 for one payment and 20,000 for the whole run.
 
-Expect exit code 2, because X402-02 and X402-06 are left out. Exit code 1 means a row found a problem. To see the code, run `echo $?` straight afterwards. A single code line and no report means the script refused to start. If it says a payment was left unfinished, it also prints the command that closes it.
+Expect exit code 2, because X402-02 and X402-06 are left out. Exit code 1 means a row found a problem. To see the code, run `echo $?` straight afterwards. A single code line and no report means the script refused to start. If it says a payment was left unfinished, it also prints the command that closes it. [The journal page](journal.md) says what that command shows and when to close the payment.
 
 **If the facilitator is slow.** The seller sends the burst's ten copies to the facilitator one at a time. Later copies can then wait past the 30 second limit. The burst shows could not verify (copies unclear) unless two copies were already served. That is an honest could not verify, not a finding. Run again later with a fresh seller start.
 
