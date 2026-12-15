@@ -12,21 +12,22 @@ See [the authorisation file](site-authorisation.md) for how to fill in the file,
 2. Publish the proof line on the site.
 3. Make JOURNAL_FOLDER: a new, empty folder of your own, with mode 700, outside every git repository. Use a new one for every run.
 4. Make sure the folder BUNDLE_FILE goes in is a full path outside every git repo, is your own, and has mode 700. The bundle's name must not be taken.
-5. Build the runner: `(cd packages/runner && ../../node_modules/.bin/tsup)`
+5. Only if you want the report kept in a file: make sure the folder REPORT_FILE goes in follows the same rules, and that the report's name is not taken. The file is made new, readable only by its owner (mode 600), just after the bundle file and before anything is sent, and it holds exactly the report printed. If it is refused, nothing is sent, but the empty bundle file is left: give a new bundle name next time. If the report cannot be written at the end, the run ends with exit code 2, no report file is left, and the report is still printed.
+6. Build the runner: `(cd packages/runner && ../../node_modules/.bin/tsup)`
 
 ## Running it
 
 In your own Terminal, from the repo root:
 
 ```sh
-node packages/runner/dist/site-check-cli.js --authorisation AUTHORISATION_FILE --signature SIGNATURE_FILE --bundle BUNDLE_FILE --journal JOURNAL_FOLDER --home HOME_FOLDER --payer PAYER_ADDRESS --check CHECK
+node packages/runner/dist/site-check-cli.js --authorisation AUTHORISATION_FILE --signature SIGNATURE_FILE --bundle BUNDLE_FILE --journal JOURNAL_FOLDER --home HOME_FOLDER --payer PAYER_ADDRESS --check CHECK [--report REPORT_FILE]
 ```
 
 Words in capitals are yours to fill in. Every path must be a full path.
 
 - HOME_FOLDER is the folder that holds the test wallet's folder.
 - PAYER_ADDRESS is the test wallet's public address. Every signature is checked against it before it is sent.
-- `--check` is given once for each check you choose: X402-01, X402-03 or X402-04. Every other flag is given once.
+- `--check` is given once for each check you choose: X402-01, X402-03 or X402-04. `--report` is optional and given at most once. Every other flag is given once.
 
 Anything else prints the usage line, and nothing is sent.
 
@@ -55,7 +56,7 @@ Once the number typed matches the plan:
 
 1. The wallet is looked at by its file details only: its owner, its mode and its size. The key is not read at this step. The signer reads it only to sign a payment.
 2. The journal folder must be new and empty. If it is not, nothing is sent.
-3. The bundle file is made new, readable only by its owner (mode 600). It is never written over.
+3. The bundle file is made new, readable only by its owner (mode 600). It is never written over. If you asked for a report file, it is made at the same point, just after the bundle file, in the same way.
 4. The site is opened as for the preflight: Node's settings are checked, the host is looked up once, and every address it gives is checked. Then the ownership proof is checked. With the file method, that first GET happens before ownership is proven: one request, to one fixed path, with fixed headers.
 5. The preflight: one request without payment to each listed route.
 6. Each chosen check, in this order: X402-01, X402-03, X402-04. Every payment starts with one request without payment, for the terms.

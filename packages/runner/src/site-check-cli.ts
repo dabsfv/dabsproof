@@ -1,8 +1,9 @@
 // The paid command for an outside site: the only built code that can spend there. In order, with nothing sent before
 // the paid run: the arguments; the two files; the authorisation read and the plan; the plan shown and the
 // number of payments asked for, which must be typed by a person at a terminal and must be the plan's total;
-// the wallet checked by metadata only; the journal folder, which must be empty; the bundle file made; the
-// journal opened, new and for this run alone; then the paid run, the results, the report and the bundle.
+// the wallet checked by metadata only; the journal folder, which must be empty; the bundle file made, then the
+// report file if one is asked for; the journal opened, new and for this run alone; then the paid run, the
+// results, the report, the bundle and the report file, which holds exactly the report printed.
 //
 // A refusal before the paid run sends nothing, and one before the bundle file is made leaves no file. Nothing
 // here reads the key, the environment or a setting: the key is read only by the signer, from the wallet folder
@@ -14,6 +15,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { brand } from '@dabsproof/brand';
 import { buildLiveReportDocument, createRunContext, renderTerminal } from '@dabsproof/core';
 import { type JournalHandle, openJournal } from './journal.js';
+import { createReportFile } from './report-file.js';
 import { readSiteAuthorisation, SITE_CHECKS } from './site-authorisation.js';
 import { BUNDLE_SENTENCES, createBundleFile } from './site-bundle.js';
 import { readSmall } from './site-cli.js';
@@ -29,7 +31,7 @@ import { walletFolderParts } from './wallet-path.js';
 /** Words in capitals are filled in. */
 export const PAID_CLI_SENTENCES = Object.freeze({
   usage:
-    'Use: --authorisation FILE --signature FILE --bundle FILE --journal FOLDER --home FOLDER --payer ADDRESS --check CHECK, with --check once for each check and --burst only for a burst. Every path must be a full path.',
+    'Use: --authorisation FILE --signature FILE --bundle FILE --journal FOLDER --home FOLDER --payer ADDRESS --check CHECK, with --check once for each check, --burst only for a burst, and --report FILE only to keep the report in a new file. Every path must be a full path.',
   'authorisation-not-read': 'The authorisation file could not be read, so nothing was sent.',
   'signature-not-read': 'The signature file could not be read, so nothing was sent.',
   'plan-heading': 'Paid checks on HOST, with test USDC on Base Sepolia (eip155:84532)',
@@ -52,6 +54,7 @@ export const PAID_CLI_SENTENCES = Object.freeze({
   'payments-unknown': 'The number of payments made could not be read. Look at the journal before running again.',
   'paid-over': 'More payments were signed than were typed. Look at the journal before running again.',
   'not-checked': 'This run did not look at the chain: a payment counts as paid when the seller says so.',
+  'report-not-written': 'The run has ended, but the report file could not be written. The report is still printed.',
   failed: 'Something went wrong, so it stopped.',
 });
 const T = PAID_CLI_SENTENCES;
@@ -85,13 +88,14 @@ const isFullPath = (p: unknown): p is string =>
   typeof p === 'string' && !p.includes('\0') && isAbsolute(p) && resolve(p) === p;
 const stop = (...lines: string[]): PaidOutput => ({ exitCode: 2, stdout: '', stderr: lines });
 
-type Args = Readonly<Record<ValueFlag, string>> & { readonly choice: PlanChoice };
+type Args = Readonly<Record<ValueFlag, string>> & { readonly choice: PlanChoice; readonly report: string | null };
 
-/** Every flag once (--check one to three times), --burst with no value. Null for anything else. */
+/** Every flag once (--check one to three times, --report at most once), --burst with no value. Null for anything else. */
 function parse(argv: readonly string[]): Args | null {
   const given = new Map<string, string>();
   const checks: string[] = [];
   let burst = false;
+  let report: string | null = null;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--burst') {
@@ -105,6 +109,9 @@ function parse(argv: readonly string[]): Args | null {
     if (a === '--check') {
       if (checks.includes(value) || !(SITE_CHECKS as readonly string[]).includes(value)) return null;
       checks.push(value);
+    } else if (a === '--report') {
+      if (report !== null || !isFullPath(value)) return null;
+      report = value;
     } else if ((VALUE_FLAGS as readonly (string | undefined)[]).includes(a) && !given.has(a as string)) {
       given.set(a as string, value);
     } else {
@@ -115,7 +122,7 @@ function parse(argv: readonly string[]): Args | null {
   const v = Object.fromEntries(given) as Record<ValueFlag, string>;
   const paths = [v['--authorisation'], v['--signature'], v['--bundle'], v['--journal'], v['--home']];
   if (!paths.every(isFullPath) || !ADDRESS.test(v['--payer'])) return null;
-  return { ...v, choice: Object.freeze({ checks: Object.freeze(checks), burst }) };
+  return { ...v, choice: Object.freeze({ checks: Object.freeze(checks), burst }), report };
 }
 
 /** The wallet folder and key file by metadata only, as the signer will check them. The key is not read. */
@@ -199,6 +206,9 @@ export async function runPaidCli(argv: readonly string[], deps: PaidDeps): Promi
     if (!emptyFolder(dir)) return stop(T['journal-not-new']);
     const made = createBundleFile(args['--bundle']);
     if (!made.ok) return stop(made.sentence);
+    // The report file at the same step, before anything is sent. A refusal here leaves the bundle file empty.
+    const report = args.report === null ? null : createReportFile(args.report);
+    if (report !== null && !report.ok) return stop(report.sentence);
     const opened = openJournal({ dir, repoRoot: deps.repoRoot, run: `site-${randomBytes(8).toString('hex')}` });
     if (!opened.ok) return stop(T['journal-not-opened']);
     journal = opened.journal;
@@ -248,15 +258,19 @@ export async function runPaidCli(argv: readonly string[], deps: PaidDeps): Promi
             .replace('COUNT', String(run.made))
             .replace('TYPED', String(typed))
             .replace('SPEND', usdc(BigInt(collected.payments.spent)));
+    const stdout = renderTerminal(doc);
+    // The same text as printed, byte for byte. If it cannot be written, the report is still printed.
+    const reported = report === null || report.file.write(stdout);
     return {
-      exitCode: written ? exitCode : 2,
-      stdout: renderTerminal(doc),
+      exitCode: written && reported ? exitCode : 2,
+      stdout,
       stderr: [
         ...(run.code === null ? [] : [sentenceOf(run.code)]),
         ...(over ? [T['paid-over']] : []),
         spent,
         T['not-checked'],
         ...(written ? [] : [BUNDLE_SENTENCES['bundle-not-written']]),
+        ...(reported ? [] : [T['report-not-written']]),
       ],
     };
   } catch {

@@ -2726,6 +2726,7 @@ describe('isolation', () => {
     expect(importsOf(main)).toEqual(['./site-check-cli.js', 'node:fs', 'node:readline', 'node:url']);
     expect(importsOf(cli)).toEqual([
       './journal.js',
+      './report-file.js',
       './site-authorisation.js',
       './site-bundle.js',
       './site-cli.js',
@@ -2782,6 +2783,7 @@ describe('isolation', () => {
       '--home',
       '--journal',
       '--payer',
+      '--report',
       '--signature',
     ]);
     expect(askChecksBothTerminals(main)).toBe(true);

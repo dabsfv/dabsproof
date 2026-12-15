@@ -29,6 +29,8 @@ import { publicKeyToAddress } from '@dabsproof/evm';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { insideGitRepo } from '../src/git-folder.js';
+import { REPORT_FILE_SENTENCES } from '../src/report-file.js';
 import { STATEMENT } from '../src/site-authorisation.js';
 import { type PaidAnswer, type PaidOutput, runPaidCli, PAID_CLI_SENTENCES as T } from '../src/site-check-cli.js';
 import type { GateParts } from '../src/site-gate.js';
@@ -58,6 +60,21 @@ vi.mock('../src/site-gate.js', async (original) => {
     return real.openSiteWith(file, signature, fake.parts as GateParts);
   };
   return { ...real, openSite };
+});
+/** When set, the report file is made for real, and its one write is given something that is not text. */
+const reportFake = vi.hoisted(() => ({ failWrite: false }));
+vi.mock('../src/report-file.js', async (original) => {
+  const real = await original<typeof import('../src/report-file.js')>();
+  const createReportFile: typeof real.createReportFile = (path) => {
+    const made = real.createReportFile(path);
+    if (!made.ok || !reportFake.failWrite) return made;
+    // The module's own failure path: the write is refused and the file it made is removed.
+    return { ok: true, file: { write: () => made.file.write(null as unknown as string) } };
+  };
+  return { ...real, createReportFile };
+});
+beforeEach(() => {
+  reportFake.failWrite = false;
 });
 
 const PAY_TO = `0x${'1'.repeat(40)}`;
@@ -414,11 +431,131 @@ describe('refused before anything is sent', () => {
   });
 });
 
+describe('the report file', () => {
+  /** A new folder of mode 700 under the test's own folder. */
+  const folder = (s: Site, ...parts: string[]) => {
+    const dir = join(s.root, ...parts);
+    mkdirSync(dir, { recursive: true });
+    chmodSync(dir, 0o700);
+    return dir;
+  };
+
+  it('holds exactly the report printed, byte for byte, with mode 600, and the run is otherwise the same', async () => {
+    const s = await setUp();
+    const path = join(folder(s, 'reports'), 'report.txt');
+    const out = await run(s, [...s.argv(...ALL), '--report', path], text('7'), 7);
+    expect(out.stdout).toContain(HOST);
+    expect(readFileSync(path).equals(Buffer.from(out.stdout, 'utf8'))).toBe(true);
+    expect(statSync(path).mode & 0o7777).toBe(0o600);
+    // As without the flag: the same exit code and lines, the bundle written and the payments signed.
+    expect(out.exitCode).toBe(2);
+    expect(out.stderr).toEqual([
+      'Payments signed: 7, of the 7 you typed, for 0.007 test USDC in all.',
+      T['not-checked'],
+    ]);
+    expect((s.bundle() as Record<string, unknown>).signed).toBe(7);
+    expect(s.journalLines().filter((l) => l.ev === 'signed').length).toBe(7);
+  });
+
+  it.each([
+    [
+      'a file that already exists',
+      'report-exists',
+      (s: Site) => {
+        const path = join(folder(s, 'reports'), 'report.txt');
+        writeFileSync(path, 'kept', { mode: 0o600 });
+        return path;
+      },
+    ],
+    [
+      'a link with the name of the report',
+      'report-exists',
+      (s: Site) => {
+        const path = join(folder(s, 'reports'), 'report.txt');
+        symlinkSync(join(s.root, 'elsewhere.txt'), path);
+        return path;
+      },
+    ],
+    [
+      'a folder inside a git repo, as given',
+      'report-in-repo',
+      (s: Site) => {
+        mkdirSync(join(s.root, 'repo', '.git'), { recursive: true });
+        return join(folder(s, 'repo', 'reports'), 'report.txt');
+      },
+    ],
+    [
+      'a folder inside a git repo, seen only by its real path',
+      'report-in-repo',
+      (s: Site) => {
+        mkdirSync(join(s.root, 'repo', '.git'), { recursive: true });
+        folder(s, 'repo', 'deep', 'reports');
+        symlinkSync(join(s.root, 'repo', 'deep'), join(s.root, 'via'));
+        const given = join(s.root, 'via', 'reports');
+        expect([insideGitRepo(given), insideGitRepo(realpathSync(given))]).toEqual([false, true]);
+        return join(given, 'report.txt');
+      },
+    ],
+    [
+      'a folder not of mode 700',
+      'report-folder-mode',
+      (s: Site) => {
+        const dir = folder(s, 'reports');
+        chmodSync(dir, 0o755);
+        return join(dir, 'report.txt');
+      },
+    ],
+  ] as const)('%s: refused, nothing is sent and nothing is spent', async (_name, code, make) => {
+    const s = await setUp();
+    const path = make(s);
+    const before = existsSync(path) ? readFileSync(path, 'utf8') : null;
+    const out = await run(s, [...s.argv(...ALL), '--report', path], text('7'), 7);
+    expect(out).toEqual({ exitCode: 2, stdout: '', stderr: [REPORT_FILE_SENTENCES[code]] });
+    // Nothing sent, no payment signed, and the journal never opened.
+    expect([fake.opened, s.server.connections(), s.headers.length, readdirSync(s.journal)]).toEqual([0, 0, 0, []]);
+    // The bundle file was made just before, and is left empty.
+    expect(readFileSync(s.bundlePath, 'utf8')).toBe('');
+    expect(existsSync(path) ? readFileSync(path, 'utf8') : null).toBe(before);
+    expect(JSON.stringify(out).includes(s.root)).toBe(false);
+  });
+
+  it('a report that cannot be written: exit code 2 and one sentence, the report still printed, and no file left', async () => {
+    const s = await setUp();
+    const reports = folder(s, 'reports');
+    reportFake.failWrite = true;
+    const out = await run(s, [...s.argv(...ALL), '--report', join(reports, 'report.txt')], text('7'), 7);
+    expect(out.exitCode).toBe(2);
+    expect(out.stdout).toContain(HOST);
+    expect(out.stderr).toEqual([
+      'Payments signed: 7, of the 7 you typed, for 0.007 test USDC in all.',
+      T['not-checked'],
+      T['report-not-written'],
+    ]);
+    expect(readdirSync(reports)).toEqual([]);
+    // The bundle is written as usual.
+    expect((s.bundle() as Record<string, unknown>).kind).toBe('site-paid');
+  });
+
+  it.each([
+    ['--report twice', (p: string) => ['--report', p, '--report', `${p}.2`]],
+    ['a report path that is not full', () => ['--report', 'report.txt']],
+    ['--report with no value', () => ['--report']],
+  ])('%s: the usage line, and no question is asked', async (_name, extra) => {
+    const s = await setUp();
+    const out = await run(s, [...s.argv(...ALL), ...extra(join(folder(s, 'reports'), 'report.txt'))], text('7'), 7);
+    expect(out).toEqual({ exitCode: 2, stdout: '', stderr: [T.usage] });
+    expect(plans).toEqual([]);
+    nothingDone(s);
+  });
+});
+
 describe('the page', () => {
   const page = readFileSync(new URL('../docs/site-check.md', import.meta.url), 'utf8');
   it('says what the person running it needs to know', () => {
     for (const text of [
-      'node packages/runner/dist/site-check-cli.js --authorisation AUTHORISATION_FILE --signature SIGNATURE_FILE --bundle BUNDLE_FILE --journal JOURNAL_FOLDER --home HOME_FOLDER --payer PAYER_ADDRESS --check CHECK',
+      'node packages/runner/dist/site-check-cli.js --authorisation AUTHORISATION_FILE --signature SIGNATURE_FILE --bundle BUNDLE_FILE --journal JOURNAL_FOLDER --home HOME_FOLDER --payer PAYER_ADDRESS --check CHECK [--report REPORT_FILE]',
+      'Only if you want the report kept in a file: make sure the folder REPORT_FILE goes in follows the same rules',
+      'If it is refused, nothing is sent, but the empty bundle file is left',
       '**DRAFT.**',
       "only for the owner's own staging site, until a solicitor's wording replaces it",
       'only this one can sign a payment, so only this one can spend',
