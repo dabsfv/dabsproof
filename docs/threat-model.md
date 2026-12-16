@@ -90,6 +90,11 @@ Outages need care:
   [the outside-runs record](outside-runs-2026-12.md).
 - **Faulty copy, 14 December 2026:** a record of two runs on a deliberately faulty copy of our own test seller.
   See [the faulty-copy record](outside-runs-faulty-copy-2026-12.md).
+- **Second facilitator, 16 December 2026:** X402-04 alone, then X402-01's late replay, X402-03 and X402-04
+  together, against S2, a private copy of our own test seller, through F2, a second public test facilitator,
+  with test USDC on Base Sepolia. Late replay, cross-route, paid headers and unpaid after paid found no
+  problem. The X402-01 burst and X402-03's query variants were left out, so both could not verify. See
+  [the owner's record](authorisations/second-facilitator-private-seller.md).
 
 The runs in the outside-runs record, not those in the faulty-copy record, found no problem in what they tried:
 our own test seller refused a late copy of a settled
