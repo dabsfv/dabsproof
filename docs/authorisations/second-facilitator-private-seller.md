@@ -17,9 +17,12 @@ Calls made, as of 16 December 2026:
 
 - 15 December 2026: one GET to the /supported path, by hand from the owner's computer, HTTP 200 (no payment made).
 - 16 December 2026: the first run, X402-04 alone, one payment: 1 verify call and 1 settle call by S2 to F2. The payment settled; the seller's own log shows one paid line, and a public block explorer shows one new outgoing transfer of 0.001 test USDC from the buyer wallet to the first route's pay-to address.
-- In all: 1 supported call, 1 verify, 1 settle.
+- 16 December 2026: the full run of three checks, no burst, 7 payments, using the second signed authorisation file: 7 verify calls by S2 to F2, by the plan of the checks (not counted from the seller's log), and 6 settle calls. The 6 settles are confirmed on a public block explorer: six new outgoing transfers of 0.001 test USDC from the buyer wallet, five to the first route's pay-to address and one to the second's. The late replay and the cross-route payment did not settle.
+- In all: 1 supported call, 8 verify, 7 settle. The verify figure is not confirmed from a log.
 
 Review of the first run, 16 December 2026: both X402-04 results found no problem, covering only what that check tried. The on-chain transfer matches the one payment. The run is therefore treated as reviewed, and the record's next step is allowed: at most one run of all three checks (7 payments). For that run, a second signed authorisation file was made for the same host, with the same dates and limits, and with its run allowance raised from 1 to 2.
+
+Outcome of the full run, 16 December 2026: four results found no problem (late replay, cross-route, paid headers, unpaid after paid), covering only what those checks tried. Two parts were left out and could not be verified (burst, query variants). The cap of 8 verify and 8 settle is now reached on verify; no further run is allowed under this record without a new record and a new signed authorisation.
 
 Basis: the operator's public documentation and terms were read on 15 December 2026, from a copy whose date we could not confirm. The terms contain clauses on testing for vulnerabilities without written authorisation and on benchmarking. We have no legal view on whether our use falls under them. Our calls are the ordinary verify and settle calls, made by the owner's own test seller, for test money only, at the caps above. This is an open question for the solicitor, and this record is not permission from the operator. The operator has not been contacted.
 
