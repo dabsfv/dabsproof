@@ -16,7 +16,10 @@ Bursts: off. A burst sends ten copies of one payment at once, which would mean u
 Calls made, as of 16 December 2026:
 
 - 15 December 2026: one GET to the /supported path, by hand from the owner's computer, HTTP 200 (no payment made).
-- In all: 1 supported call, 0 verify, 0 settle.
+- 16 December 2026: the first run, X402-04 alone, one payment: 1 verify call and 1 settle call by S2 to F2. The payment settled; the seller's own log shows one paid line, and a public block explorer shows one new outgoing transfer of 0.001 test USDC from the buyer wallet to the first route's pay-to address.
+- In all: 1 supported call, 1 verify, 1 settle.
+
+Review of the first run, 16 December 2026: both X402-04 results found no problem, covering only what that check tried. The on-chain transfer matches the one payment. The run is therefore treated as reviewed, and the record's next step is allowed: at most one run of all three checks (7 payments). For that run, a second signed authorisation file was made for the same host, with the same dates and limits, and with its run allowance raised from 1 to 2.
 
 Basis: the operator's public documentation and terms were read on 15 December 2026, from a copy whose date we could not confirm. The terms contain clauses on testing for vulnerabilities without written authorisation and on benchmarking. We have no legal view on whether our use falls under them. Our calls are the ordinary verify and settle calls, made by the owner's own test seller, for test money only, at the caps above. This is an open question for the solicitor, and this record is not permission from the operator. The operator has not been contacted.
 
