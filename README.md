@@ -12,6 +12,8 @@ This is work in progress.
   on 14 December 2026, those three checks found no problem in what they tried. The X402-01 burst was not run,
   and X402-03's query-variants part cannot run on an outside site. See
   [the outside-runs record](docs/outside-runs-2026-12.md).
+- [What the payment checks found](docs/what-the-checks-found.md) gives these results on one page, with what
+  others have already published.
 - [The faulty-copy record](docs/outside-runs-faulty-copy-2026-12.md) is a record of two runs on a deliberately
   faulty copy of our own test seller.
 - X402-01, X402-03 and X402-04 have been run twice with the seller using a public facilitator, the payment
