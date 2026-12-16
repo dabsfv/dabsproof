@@ -5,9 +5,9 @@ test money on a test network. It is a report on one small test seller, not a fin
 it does not claim to have found a new weakness.
 
 The tool is an open tester that is still a draft. A service owner signs a written authorisation, proves they
-control the site, and then the tool runs a short list of checks against that site from the owner's own
-computer. Each check ends in one of three results: found a problem, found no problem, or could not verify.
-"Found no problem" covers only what the check tried.
+control the site, and then we run a short list of checks against that site from our own computer. Each check
+ends in one of three results: found a problem, found no problem, or could not verify. "Found no problem" covers
+only what the check tried.
 
 ## What we checked and what we found
 
@@ -63,9 +63,10 @@ Our contribution is narrower: an open tester, still a draft, and a record of wha
 A result of "found no problem" means these checks, run this way, did not find one. It is not a statement about
 anything else.
 
-## Using the tool on your own service
+## Who runs the checks
 
 The tool only runs against a site whose owner has signed an authorisation and published a matching proof line on
-the site itself. It works on test networks with test money, and the owner runs it from their own computer. Setup
-steps for other people's sites are not written yet. Please do not point it at a service you do not own or have
-written permission to test; that includes the facilitator your seller uses.
+the site itself. It works on test networks with test money, and we run it from our own computer. We are not
+offering the checks on other people's sites yet, and setup steps for other people's sites are not written.
+Please do not point the tool at a service you do not own or have written permission to test; that includes the
+facilitator your seller uses.
