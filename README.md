@@ -22,6 +22,17 @@ This is work in progress.
   [the run record](docs/public-run-2026-12-07.md).
 - Two of the seven checks are not tested.
 
+## Where to use it
+
+- Use the tool only on sites you own, or on sites you are authorised in writing to test.
+- The checks in the code that stop a run without a signed authorisation stay in place. They are part of how
+  the tool works.
+- A seller's permission covers that seller's own site only. It does not cover the company that hosts the site,
+  or the operator of the payment facilitator the site uses. Checks that replay or reuse a payment also need the
+  agreement of the facilitator's operator.
+- Bursts and the X402-02 check are not run against other people's sites.
+- Everything the tool pays with is test money on a test network.
+
 ## The checks
 
 "Live-tested" means on our own sellers only: the demo seller, with test USDC on Base Sepolia or a local copy of
