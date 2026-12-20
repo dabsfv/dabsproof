@@ -3,13 +3,14 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { renderJson, renderMarkdown, renderTerminal } from '../src/index.js';
+import { renderHtml, renderJson, renderMarkdown, renderTerminal } from '../src/index.js';
 import { CASES, LIVE_CASES, withoutName } from './golden-cases.js';
 
 const FORMATS = [
   { dir: 'terminal', ext: 'txt', render: renderTerminal },
   { dir: 'markdown', ext: 'md', render: renderMarkdown },
   { dir: 'json', ext: 'json', render: renderJson },
+  { dir: 'html', ext: 'html', render: renderHtml },
 ] as const;
 
 const UPDATE = process.env.UPDATE_GOLDEN === '1';

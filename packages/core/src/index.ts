@@ -48,6 +48,7 @@ export {
   type Segment,
   shortAddress,
 } from './report/document.js';
+export { renderHtml } from './report/html.js';
 export { type ReportJsonOutput, ReportJsonSchema, refusedJson, renderJson, usageErrorJson } from './report/json.js';
 export { renderInvalidManifest, renderMarkdown, renderStaticReport } from './report/markdown.js';
 export { renderTerminal } from './report/terminal.js';
