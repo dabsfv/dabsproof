@@ -12,7 +12,7 @@ import { X402_SPECIFIER } from './patterns.mjs';
 const dir = mappingDir();
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const SERVER = join(APP_DIR, '.next', 'server');
-const ROUTES = ['api/alpha', 'api/item/[id]', 'api/tiered', 'api/paid', 'api/beta'];
+const ROUTES = ['api/alpha', 'api/item/[id]', 'api/tiered', 'api/paid', 'api/beta', 'api/query'];
 
 describe('T1 a duplicate index stops the build before next build', () => {
   it('build script with a duplicate-index mapping', () => {
