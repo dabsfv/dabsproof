@@ -1017,7 +1017,7 @@ describe('isolation', () => {
     });
     expect(named).toEqual([]);
   });
-  it('pay.ts sends only through sendLocal, imports only the allowed modules, touches no key or file, and only the tests and the five named run modules import it', () => {
+  it('pay.ts sends only through sendLocal, imports only the allowed modules, touches no key or file, and only the tests and the six named run modules import it', () => {
     const source = readFileSync(new URL('../src/pay.ts', import.meta.url), 'utf8');
     const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
     expect(specifiers.sort()).toEqual([
@@ -1060,16 +1060,22 @@ describe('isolation', () => {
       const t = readFileSync(f, 'utf8');
       return NAME.test(t) || t.includes('payOnce');
     });
-    // Five runner files may import it, each with exactly its import line below: live-x402-01-run.ts
+    // Six runner files may import it, each with exactly its import line below: live-x402-01-run.ts
     // (no payOnce), live-x402-02-run.ts (no payThenReplay), live-x402-03-run.ts,
-    // live-x402-03-cross-run.ts, and live-x402-04-run.ts (no payThenReplay). Every other runner source
-    // file still names neither.
+    // live-x402-03-cross-run.ts, live-x402-04-run.ts (no payThenReplay) and live-x402-09-run.ts (no
+    // payThenReplay). Every other runner source file still names neither.
     expect(importing.map((f) => basename(f)).sort()).toEqual([
       'live-x402-01-run.ts',
       'live-x402-02-run.ts',
       'live-x402-03-cross-run.ts',
       'live-x402-03-run.ts',
       'live-x402-04-run.ts',
+      'live-x402-09-run.ts',
+    ]);
+    const badText = readFileSync(new URL('../src/live-x402-09-run.ts', import.meta.url), 'utf8');
+    expect(badText.includes('payThenReplay')).toBe(false);
+    expect(badText.match(/^import [^;]*? from '\.\/pay\.js';$/gm)).toEqual([
+      "import { type PayInput, type PayResult, payOnce } from './pay.js';",
     ]);
     const crossText = readFileSync(new URL('../src/live-x402-03-cross-run.ts', import.meta.url), 'utf8');
     expect(crossText.match(/^import [^;]*? from '\.\/pay\.js';$/gm)).toEqual([
@@ -1116,7 +1122,7 @@ describe('isolation', () => {
     });
     expect(named).toEqual([]);
   });
-  it('the outage code: only pay.ts names core’s constant or reads the error code, no source holds its text, and four run modules copy the flag only', () => {
+  it('the outage code: only pay.ts and the bad-payment sender name core’s constant or read the error code, no source holds its text, and the run modules and judges copy the flag only', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
@@ -1126,8 +1132,8 @@ describe('isolation', () => {
         .filter((f) => readFileSync(f, 'utf8').includes(text))
         .map((f) => basename(f))
         .sort();
-    expect(naming('FACILITATOR_UNAVAILABLE')).toEqual(['pay.ts']);
-    expect(naming('errorCode')).toEqual(['pay.ts']);
+    expect(naming('FACILITATOR_UNAVAILABLE')).toEqual(['bad-signature-get.ts', 'pay.ts']);
+    expect(naming('errorCode')).toEqual(['bad-signature-get.ts', 'pay.ts']);
     expect(naming('facilitator_unavailable')).toEqual([]);
     expect(naming('demo-seller')).toEqual([]);
     expect(naming('unavailable === true')).toEqual([
@@ -1139,6 +1145,7 @@ describe('isolation', () => {
       'live-x402-03.ts',
       'live-x402-04-run.ts',
       'live-x402-04.ts',
+      'live-x402-09.ts',
       'pay.ts',
     ]);
   });
@@ -1274,9 +1281,10 @@ describe('isolation', () => {
     const naming = (name: string, self: string) =>
       srcFiles.filter((f) => basename(f) !== self && readFileSync(f, 'utf8').includes(name)).map((f) => basename(f));
     expect(naming('live-x402-04-run', 'live-x402-04-run.ts')).toEqual(['live-entries.ts']);
-    // The settlement, query and cross-route run modules, and the fake-payment helper, may also name the
-    // helper, for replyFacts only.
+    // The settlement, query and cross-route run modules, and the fake-payment and bad-payment helpers,
+    // may also name the helper, for replyFacts only.
     expect(naming('unpaid-get', 'unpaid-get.ts').sort()).toEqual([
+      'bad-signature-get.ts',
       'fake-payment-get.ts',
       'live-x402-02-run.ts',
       'live-x402-03-cross-run.ts',
@@ -1285,6 +1293,10 @@ describe('isolation', () => {
     ]);
     const fakeGet = readFileSync(new URL('../src/fake-payment-get.ts', import.meta.url), 'utf8');
     expect(fakeGet.match(/^import [^;]*? from '\.\/unpaid-get\.js';$/gm)).toEqual([
+      "import { replyFacts } from './unpaid-get.js';",
+    ]);
+    const badGet = readFileSync(new URL('../src/bad-signature-get.ts', import.meta.url), 'utf8');
+    expect(badGet.match(/^import [^;]*? from '\.\/unpaid-get\.js';$/gm)).toEqual([
       "import { replyFacts } from './unpaid-get.js';",
     ]);
     const queryRun = readFileSync(new URL('../src/live-x402-03-run.ts', import.meta.url), 'utf8');
@@ -1462,6 +1474,7 @@ describe('isolation', () => {
         .map((f) => basename(f))
         .sort(),
     ).toEqual([
+      'bad-signature-get.ts',
       'chain-process.ts',
       'fake-payment-get.ts',
       'fund.ts',
@@ -1476,7 +1489,14 @@ describe('isolation', () => {
         .filter((f) => /payment-signature/i.test(text(f)))
         .map((f) => basename(f))
         .sort(),
-    ).toEqual(['fake-payment-get.ts', 'pay.ts', 'payment-header.ts', 'probe.ts', 'site-payment.ts']);
+    ).toEqual([
+      'bad-signature-get.ts',
+      'fake-payment-get.ts',
+      'pay.ts',
+      'payment-header.ts',
+      'probe.ts',
+      'site-payment.ts',
+    ]);
   });
 
   it('a sealed outside payment: only the outside payment step may seal or drop one, and only the outside sender may open one', () => {
@@ -1636,6 +1656,149 @@ describe('isolation', () => {
       'judgeStandinAlwaysValid',
       'judgeFacilitatorError',
       'fakePaymentGet',
+    ];
+    expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
+  });
+
+  it('bad-signature-get.ts: its imports, random bytes and no signing, key, wallet or payment code, two sends, no output, and only the X402-09 run module names it', () => {
+    const source = readFileSync(new URL('../src/bad-signature-get.ts', import.meta.url), 'utf8');
+    const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
+    expect(specifiers.sort()).toEqual([
+      './send.js',
+      './target.js',
+      './terms.js',
+      './unpaid-get.js',
+      '@dabsproof/core',
+      'node:crypto',
+    ]);
+    expect(source.match(/^import [^;]*? from 'node:crypto';$/gm)).toEqual([
+      "import { randomBytes } from 'node:crypto';",
+    ]);
+    expect(source.match(/node:[a-z_]+/g)).toEqual(['node:crypto']);
+    expect(/\bimport\s*\(|\brequire\s*\(|\bfetch\s*\(/.test(source)).toBe(false);
+    for (const banned of [
+      'console',
+      'process.',
+      'Date.now',
+      'Math.random',
+      'sendLocalJson',
+      'x-payment',
+      'signer',
+      'authorise',
+      'payment-header',
+      "'./pay.js'",
+      'payOnce',
+      'wallet',
+      'journal',
+      'buyer.key',
+      'readPlanForSigning',
+      'typed-data',
+      'secp256k1',
+      'privateKey',
+      '@noble',
+      '@scure',
+      'viem',
+      '@dabsproof/evm',
+    ]) {
+      expect(source.includes(banned), `bad-signature-get.ts: ${banned}`).toBe(false);
+    }
+    // Two requests, the random bytes made in one place, every part and the header registered, and the
+    // reply's bytes go only to core.
+    expect(source.match(/sendLocal\(/g)?.length).toBe(2);
+    expect(source.match(/randomBytes\(/g)?.length).toBe(1);
+    expect(source.includes('if (!ctx.registerSecret(part)) return null;')).toBe(true);
+    expect(source.includes('return ctx.registerSecret(header) ? header : null;')).toBe(true);
+    expect(source.match(/reply\.body/g)).toEqual(['reply.body']);
+    // No other runner source names it but the X402-09 run module, with its one import line.
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const srcFiles = readdirSync(own, { recursive: true })
+      .map((f) => join(own, String(f)))
+      .filter((f) => statSync(f).isFile() && basename(f) !== 'bad-signature-get.ts');
+    const naming = srcFiles.filter((f) => /bad-signature-get|badSignatureGet/.test(readFileSync(f, 'utf8')));
+    expect(naming.map((f) => basename(f))).toEqual(['live-x402-09-run.ts']);
+  });
+
+  it('live-x402-09.ts is pure: its one import, no time, randomness, output, sending or payment code, and only its run module names it', () => {
+    const source = readFileSync(new URL('../src/live-x402-09.ts', import.meta.url), 'utf8');
+    expect(source.match(/^import .*$/gm)).toEqual([
+      "import { LIVE_SETTLEMENT_PATHS, type LiveCounts, type LiveOutcome, type LiveSettlementPath } from './live-x402-01.js';",
+    ]);
+    expect(/\bimport\s*\(|\brequire\s*\(|\bfetch\b|setTimeout|\bDate\b/.test(source)).toBe(false);
+    for (const banned of [
+      'node:',
+      'console',
+      'process.',
+      'Math.random',
+      'randomBytes',
+      'sendLocal',
+      'payOnce',
+      'signer',
+      'authorise',
+      'journal',
+      'wallet',
+    ]) {
+      expect(source.includes(banned), `live-x402-09.ts: ${banned}`).toBe(false);
+    }
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const srcFiles = readdirSync(own, { recursive: true })
+      .map((f) => join(own, String(f)))
+      .filter((f) => statSync(f).isFile() && basename(f) !== 'live-x402-09.ts');
+    const naming = srcFiles.filter((f) => readFileSync(f, 'utf8').includes("from './live-x402-09.js'"));
+    expect(naming.map((f) => basename(f))).toEqual(['live-x402-09-run.ts']);
+  });
+
+  it('live-x402-09-run.ts: its imports, no reply content, header or payment header of its own, one payment only after a clean refusal, and nothing names it', () => {
+    const source = readFileSync(new URL('../src/live-x402-09-run.ts', import.meta.url), 'utf8');
+    const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
+    expect(specifiers.sort()).toEqual(['./bad-signature-get.js', './live-x402-09.js', './pay.js']);
+    expect(/\bimport\s*\(|\brequire\s*\(/.test(source)).toBe(false);
+    expect(/\bbody\b|\brecord\b|responseHeaders|\bfetch\b/.test(source)).toBe(false);
+    for (const banned of [
+      'payment-signature',
+      'x-payment',
+      'payment-required',
+      'payment-response',
+      'PAYMENT-',
+      'node:',
+      'console',
+      'process.',
+      'Date.now',
+      'Math.random',
+      'payThenReplay',
+      'sendLocal',
+      'signer',
+      'authorise',
+      'openJournal',
+      'buyer.key',
+      'wallet',
+    ]) {
+      expect(source.includes(banned), `live-x402-09-run.ts: ${banned}`).toBe(false);
+    }
+    expect(source.match(/badSignatureGet\(/g)?.length).toBe(1);
+    expect(source.match(/payOnce\(/g)?.length).toBe(1);
+    expect(source.includes('if (refusedCleanly(bad)) r = await payOnce(fixed);')).toBe(true);
+    // Not wired into any entry yet: no other runner source names it, and nothing outside the runner names
+    // the new modules.
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const srcFiles = readdirSync(own, { recursive: true })
+      .map((f) => join(own, String(f)))
+      .filter((f) => statSync(f).isFile() && basename(f) !== 'live-x402-09-run.ts');
+    expect(srcFiles.filter((f) => /live-x402-09-run|runBadSignatureCheck/.test(readFileSync(f, 'utf8')))).toEqual([]);
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    expect(outside.length > 0).toBe(true);
+    const NAMES = [
+      'live-x402-09',
+      'bad-signature-get',
+      'badSignatureGet',
+      'runBadSignatureCheck',
+      'judgeInvalidSignature',
     ];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
   });

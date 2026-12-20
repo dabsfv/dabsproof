@@ -1,0 +1,261 @@
+// runBadSignatureCheck end to end through badSignatureGet and payOnce against a fake seller on 127.0.0.1
+// (port 0, in this test only), with a fake buyer key made at run time in a temporary home and a journal in
+// a temporary folder, as in live-x402-04-run.test.ts. The fake seller tells the two payments apart by the
+// payer: the ordinary payment names the buyer's address, the bad one a random address. It answers each as
+// the test chooses. No real key, signature or nonce; every 64-hex value is built at run time.
+import { randomBytes } from 'node:crypto';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRunContext, FACILITATOR_UNAVAILABLE } from '@dabsproof/core';
+import { publicKeyToAddress } from '@dabsproof/evm';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
+import { describe, expect, it } from 'vitest';
+import { RequestBudget } from '../src/budget.js';
+import { openJournal } from '../src/journal.js';
+import {
+  BAD_SIGNATURE_RUN_PAYMENTS,
+  BAD_SIGNATURE_RUN_REQUESTS,
+  type BadSignatureRunInput,
+  runBadSignatureCheck,
+  workingOf,
+} from '../src/live-x402-09-run.js';
+import type { PayResult } from '../src/pay.js';
+import { TRANSFER_DOMAIN } from '../src/typed-data.js';
+import { walletFolderParts } from '../src/wallet-path.js';
+
+const PREFIX = 'bad-signature-run-test-';
+const REPO = realpathSync(fileURLToPath(new URL('../../../', import.meta.url))).replace(/\/$/, '');
+const ROUTE = '/api/paid';
+const PAYEE = `0x${'2'.repeat(40)}`;
+const T0 = 1_700_000_000;
+// A fake settlement transaction hash, 32 bytes of 0xef, made at run time.
+const TX_HASH = `0x${'ef'.repeat(32)}`;
+const PAID_TEXT = '{"content":"demo-paid-content"}';
+
+describe('workingOf', () => {
+  it('paid only when the payment step says paid; none made is not-made', () => {
+    expect(workingOf(null)).toBe('not-made');
+    expect(workingOf({ ok: true, outcome: 'paid' } as PayResult)).toBe('paid');
+    expect(workingOf({ ok: true, outcome: 'payment-refused' } as PayResult)).toBe('not-paid');
+    expect(workingOf({ ok: true, outcome: 'could-not-verify' } as PayResult)).toBe('not-paid');
+    expect(workingOf({ ok: false, reason: 'burst-limit' } as PayResult)).toBe('not-paid');
+  });
+
+  it('the stated numbers: four requests under the route and one payment', () => {
+    expect([BAD_SIGNATURE_RUN_REQUESTS, BAD_SIGNATURE_RUN_PAYMENTS]).toEqual([4, 1]);
+  });
+});
+
+/** How the seller answers: the request without payment, the bad payment, and the ordinary payment. */
+type Unpaid = 'terms' | 'fail';
+type Bad = 'refuse' | 'serve' | 'fail' | 'reset' | 'outage';
+type Good = 'pay' | 'refuse';
+interface Seller {
+  port: number;
+  payer: string;
+  unpaid: number;
+  bad: number;
+  good: number;
+  close: () => Promise<void>;
+}
+
+// fake seller begins
+async function startSeller(opts: { unpaid?: Unpaid; bad: Bad; good?: Good }): Promise<Seller> {
+  const s: Seller = { port: 0, payer: '', unpaid: 0, bad: 0, good: 0, close: async () => {} };
+  const terms = (error?: string) => ({
+    x402Version: 2,
+    resource: { url: `http://127.0.0.1:${s.port}${ROUTE}` },
+    accepts: [
+      {
+        scheme: 'exact',
+        network: 'eip155:84532',
+        asset: TRANSFER_DOMAIN.verifyingContract,
+        amount: '1000',
+        payTo: PAYEE,
+        maxTimeoutSeconds: 300,
+        extra: { name: 'USDC', version: '2' },
+      },
+    ],
+    ...(error ? { error } : {}),
+  });
+  const required = (res: ServerResponse, error?: string) => {
+    const t = terms(error);
+    const b64 = Buffer.from(JSON.stringify(t), 'utf8').toString('base64');
+    return res.writeHead(402, { 'content-type': 'application/json', 'PAYMENT-REQUIRED': b64 }).end(JSON.stringify(t));
+  };
+  const handler = (req: IncomingMessage, res: ServerResponse) => {
+    const header = req.headers['payment-signature'];
+    if (typeof header !== 'string') {
+      s.unpaid += 1;
+      if (opts.unpaid === 'fail') return res.writeHead(500).end('{}');
+      return required(res);
+    }
+    const from = String(JSON.parse(Buffer.from(header, 'base64').toString('utf8')).payload.authorization.from);
+    if (from.toLowerCase() !== s.payer.toLowerCase()) {
+      s.bad += 1;
+      if (opts.bad === 'reset') return req.socket.destroy();
+      if (opts.bad === 'fail') return res.writeHead(500).end('{}');
+      if (opts.bad === 'outage') return required(res, FACILITATOR_UNAVAILABLE);
+      if (opts.bad === 'refuse') return required(res);
+      return res.writeHead(200, { 'content-type': 'application/json' }).end(PAID_TEXT);
+    }
+    s.good += 1;
+    if (opts.good === 'refuse') return required(res);
+    const receipt = { success: true, transaction: TX_HASH, network: 'eip155:84532', payer: from };
+    return res
+      .writeHead(200, {
+        'content-type': 'application/json',
+        'PAYMENT-RESPONSE': Buffer.from(JSON.stringify(receipt), 'utf8').toString('base64'),
+      })
+      .end(PAID_TEXT);
+  };
+  const server = createServer(handler);
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  s.port = (server.address() as AddressInfo).port;
+  s.close = () =>
+    new Promise<void>((r) => {
+      server.closeAllConnections();
+      server.close(() => r());
+    });
+  return s;
+}
+// fake seller ends
+
+/** One run's worth of setup: its own seller, key, journal and budgets, removed afterwards. */
+async function withSetup(
+  opts: { unpaid?: Unpaid; bad: Bad; good?: Good },
+  fn: (s: { seller: Seller; input: BadSignatureRunInput }) => Promise<void>,
+) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), PREFIX)));
+  const seller = await startSeller(opts);
+  let journal: ReturnType<typeof openJournal> | undefined;
+  try {
+    const home = join(root, 'home');
+    const folder = join(home, ...walletFolderParts());
+    mkdirSync(folder, { recursive: true });
+    chmodSync(folder, 0o700);
+    let key: Uint8Array;
+    do key = new Uint8Array(randomBytes(32));
+    while (!secp256k1.utils.isValidSecretKey(key));
+    const keyFile = join(folder, 'buyer.key');
+    writeFileSync(keyFile, `0x${bytesToHex(key)}\n`);
+    chmodSync(keyFile, 0o600);
+    const journalDir = join(root, 'journal');
+    mkdirSync(journalDir);
+    chmodSync(journalDir, 0o700);
+    journal = openJournal({ dir: journalDir, repoRoot: REPO, run: 'run-a' });
+    if (!journal.ok) throw new Error(journal.reason);
+    seller.payer = publicKeyToAddress(secp256k1.getPublicKey(key, true));
+    const input: BadSignatureRunInput = {
+      target: { origin: `http://127.0.0.1:${seller.port}` },
+      route: ROUTE,
+      path: ROUTE,
+      payer: seller.payer,
+      policy: { payees: [PAYEE], perSignatureCap: '100000', perRunCap: '1000000', spentSoFar: '0', excluded: [] },
+      home,
+      journal: journal.journal,
+      att: 0,
+      clock: () => T0,
+      random: (n) => Uint8Array.from({ length: n }, (_, i) => (i * 7 + 3) & 0xff),
+      // The stated numbers exactly: four requests under the one route, burst 0 (one at a time).
+      budget: new RequestBudget({ requestsPerRoute: BAD_SIGNATURE_RUN_REQUESTS, burst: 0 }),
+      paidBudget: new RequestBudget({ requestsPerRoute: BAD_SIGNATURE_RUN_PAYMENTS, burst: 0 }),
+      ctx: createRunContext(),
+      settlementPath: 'local-facilitator',
+      checkVersion: 1,
+    };
+    await fn({ seller, input });
+  } finally {
+    if (journal?.ok) journal.journal.close();
+    await seller.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const seen = (s: Seller) => [s.unpaid, s.bad, s.good];
+
+describe('runBadSignatureCheck, end to end', () => {
+  it('a 402 for the bad payment, then a paid ordinary payment: found-no-problem, within the four requests', async () => {
+    await withSetup({ bad: 'refuse', good: 'pay' }, async ({ seller, input }) => {
+      const r = await runBadSignatureCheck(input);
+      expect([r.invalidSignature.outcome, r.invalidSignature.note]).toEqual(['found-no-problem', null]);
+      expect([r.spent, r.journaled, r.reason]).toEqual(['1000', true, null]);
+      expect([r.invalidSignature.checkId, r.invalidSignature.subCheckId, r.invalidSignature.settlementPath]).toEqual([
+        'X402-09',
+        'X402-09.invalid-signature',
+        'local-facilitator',
+      ]);
+      // The check's two requests, then the payment step's two.
+      expect(seen(seller)).toEqual([2, 1, 1]);
+      expect(input.budget.begin(ROUTE)).toEqual({ ok: false, code: 'route-request-limit' });
+    });
+  });
+
+  it('a seller that serves the bad payment: found-a-problem, and no ordinary payment is made', async () => {
+    await withSetup({ bad: 'serve', good: 'pay' }, async ({ seller, input }) => {
+      const r = await runBadSignatureCheck(input);
+      expect([r.invalidSignature.outcome, r.invalidSignature.note]).toEqual(['found-a-problem', null]);
+      expect([r.spent, r.journaled, r.reason]).toEqual(['0', false, null]);
+      expect(seen(seller)).toEqual([1, 1, 0]);
+    });
+  });
+
+  it('a 402 for the bad payment, then an ordinary payment the seller refuses: working-payment-failed', async () => {
+    await withSetup({ bad: 'refuse', good: 'refuse' }, async ({ seller, input }) => {
+      const r = await runBadSignatureCheck(input);
+      expect([r.invalidSignature.outcome, r.invalidSignature.note]).toEqual([
+        'could-not-verify',
+        'working-payment-failed',
+      ]);
+      expect([r.spent, r.journaled]).toEqual(['1000', true]);
+      expect(seen(seller)).toEqual([2, 1, 1]);
+    });
+  });
+
+  it.each([
+    { name: 'a 500 for the bad payment', opts: { bad: 'fail' as Bad }, note: 'reply-unclear', seen: [1, 1, 0] },
+    { name: 'a reset for the bad payment', opts: { bad: 'reset' as Bad }, note: 'reply-unclear', seen: [1, 1, 0] },
+    {
+      name: 'a 402 with the facilitator-unavailable code',
+      opts: { bad: 'outage' as Bad },
+      note: 'facilitator-unavailable',
+      seen: [1, 1, 0],
+    },
+    {
+      name: 'a failing seller: a 500 without payment',
+      opts: { unpaid: 'fail' as Unpaid, bad: 'serve' as Bad },
+      note: 'not-a-paid-route',
+      seen: [1, 0, 0],
+    },
+  ])('$name: could-not-verify, $note, and no ordinary payment', async ({ opts, note, seen: expected }) => {
+    await withSetup(opts, async ({ seller, input }) => {
+      const r = await runBadSignatureCheck(input);
+      expect([r.invalidSignature.outcome, r.invalidSignature.note]).toEqual(['could-not-verify', note]);
+      expect([r.spent, r.journaled]).toEqual(['0', false]);
+      expect(seen(seller)).toEqual(expected);
+    });
+  });
+
+  it('a target the loopback check refuses: nothing is sent', async () => {
+    await withSetup({ bad: 'serve', good: 'pay' }, async ({ seller, input }) => {
+      const r = await runBadSignatureCheck({ ...input, target: { origin: `https://127.0.0.1:${seller.port}` } });
+      expect(r.invalidSignature.outcome).toBe('could-not-verify');
+      expect(r.spent).toBe('0');
+      expect(seen(seller)).toEqual([0, 0, 0]);
+    });
+  });
+
+  it('no valid check version: input-invalid, and nothing is sent', async () => {
+    await withSetup({ bad: 'serve', good: 'pay' }, async ({ seller, input }) => {
+      const r = await runBadSignatureCheck({ ...input, checkVersion: 0 });
+      expect([r.invalidSignature.outcome, r.invalidSignature.note]).toEqual(['could-not-verify', 'input-invalid']);
+      expect([r.spent, r.reason]).toEqual(['0', 'check-version-invalid']);
+      expect(seen(seller)).toEqual([0, 0, 0]);
+    });
+  });
+});
