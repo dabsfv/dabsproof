@@ -70,10 +70,12 @@ export function paymentResponse(settled) {
  * kit; url: the URL to name in resource.url (the routes pass DEMO_ORIGIN plus their own path); mode:
  * the test-only mode from lib/mode.js ('weakened' leaves Cache-Control out; anything else keeps it);
  * error: left out, or exactly OUTAGE_MARKER (lib/facilitator.js), which then goes into the error field of
- * the body and the header alike. Any other value is refused (bad-error) and never echoed.
+ * the body and the header alike. Any other value is refused (bad-error) and never echoed. keepQuery:
+ * exactly true keeps the URL's query in resource.url, for a route bound to its query; left out, or any
+ * other value, drops it as before.
  * Returns { ok: true, status, headers, body } or { ok: false, code }.
  */
-export function paymentRequired({ entry, payTo, url, mode, error }) {
+export function paymentRequired({ entry, payTo, url, mode, error, keepQuery }) {
   if (error !== undefined && error !== OUTAGE_MARKER) return { ok: false, code: 'bad-error' };
   if (!entry || (entry.scheme ?? 'exact') !== 'exact') return { ok: false, code: 'unsupported-scheme' };
   if (entry.network !== BASE_SEPOLIA) return { ok: false, code: 'unsupported-network' };
@@ -84,10 +86,11 @@ export function paymentRequired({ entry, payTo, url, mode, error }) {
   let resource;
   try {
     // The caller supplies the URL. This function keeps its origin and path and drops the query (our
-    // choice); nothing here checks where the URL came from.
+    // choice), unless keepQuery is exactly true: then the query is kept as the URL parser gives it (its
+    // search part, which is empty for no query or a bare "?"). Nothing here checks where the URL came from.
     const u = new URL(url);
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return { ok: false, code: 'bad-url' };
-    resource = { url: `${u.origin}${u.pathname}` };
+    resource = { url: `${u.origin}${u.pathname}${keepQuery === true ? u.search : ''}` };
   } catch {
     return { ok: false, code: 'bad-url' };
   }

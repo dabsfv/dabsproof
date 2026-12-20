@@ -119,6 +119,7 @@ beforeEach(() => {
     'DEMO_FACILITATOR_ERROR',
     'DEMO_SETTLE_ORDER',
     'DEMO_UNPAID_AFTER_PAID',
+    'DEMO_QUERY_BINDING',
   ]) {
     vi.stubEnv(name, undefined);
   }

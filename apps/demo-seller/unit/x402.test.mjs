@@ -167,3 +167,74 @@ describe('U6 the settlement receipt (PAYMENT-RESPONSE)', () => {
     for (const v of [undefined, null, 'tx', 7, [TX_HASH]]) expect(paymentResponse(v)).toBeNull();
   });
 });
+
+describe('U7 keepQuery: the query in resource.url only when asked for', () => {
+  const ORIGIN = 'http://127.0.0.1:4319';
+  const QUERIES = ['', '?a=1', '?a=2&b=x%20y', '?', '?a=1#part'];
+  const PAY_TO = expectedAt(2);
+  const at = (entry, path, over = {}) => paymentRequired({ entry, payTo: PAY_TO, url: `${ORIGIN}${path}`, ...over });
+  const pathOf = (entry) => entry.route.replace('[id]', '5');
+
+  it('the default for /api/paid is byte for byte what it was, with or without a query', () => {
+    const entry = entryFor('/api/paid');
+    const body = JSON.stringify({
+      x402Version: 2,
+      resource: { url: `${ORIGIN}/api/paid` },
+      accepts: [
+        {
+          scheme: 'exact',
+          network: BASE_SEPOLIA,
+          asset: USDC,
+          amount: '1000',
+          payTo: PAY_TO,
+          maxTimeoutSeconds: 300,
+          extra: { name: 'USDC', version: '2' },
+        },
+      ],
+    });
+    for (const q of QUERIES) {
+      expect(at(entry, `/api/paid${q}`)).toEqual({
+        ok: true,
+        status: 402,
+        headers: { 'content-type': 'application/json', 'PAYMENT-REQUIRED': btoa(body), 'Cache-Control': 'no-store' },
+        body,
+      });
+    }
+  });
+
+  it('every route in the manifest: left out, or any value but true, gives the same reply as no query at all', () => {
+    for (const entry of MAPPING.routes) {
+      const plain = at(entry, pathOf(entry));
+      expect(plain.ok).toBe(true);
+      expect(JSON.parse(plain.body).resource).toEqual({ url: `${ORIGIN}${pathOf(entry)}` });
+      for (const q of QUERIES) {
+        for (const keepQuery of [undefined, false, 'true', 1, {}, null]) {
+          expect(at(entry, `${pathOf(entry)}${q}`, { keepQuery })).toEqual(plain);
+        }
+      }
+    }
+  });
+
+  it('exactly true keeps the query as the URL parser gives it; everything else in the reply is unchanged', () => {
+    const entry = entryFor('/api/paid');
+    const cases = [
+      ['', ''],
+      ['?a=1', '?a=1'],
+      ['?a=2&b=x%20y', '?a=2&b=x%20y'],
+      ['?', ''],
+      ['?a=1#part', '?a=1'],
+      ['?a=é', '?a=%C3%A9'],
+    ];
+    const plain = JSON.parse(at(entry, '/api/paid').body);
+    for (const [q, kept] of cases) {
+      const r = at(entry, `/api/paid${q}`, { keepQuery: true });
+      expect(r.ok).toBe(true);
+      const d = decodePaymentRequiredHeader(r.headers['PAYMENT-REQUIRED']);
+      expect(JSON.parse(r.body)).toEqual(d);
+      expect(d.resource).toEqual({ url: `${ORIGIN}/api/paid${kept}` });
+      expect({ ...d, resource: plain.resource }).toEqual(plain);
+      expect(parsePaymentRequired(d).success).toBe(true);
+      expect(() => validatePaymentRequired(d)).not.toThrow();
+    }
+  });
+});

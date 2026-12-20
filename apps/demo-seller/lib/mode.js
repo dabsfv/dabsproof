@@ -85,3 +85,16 @@ export const SERVE_UNPAID = 'serve';
 export function serveUnpaidAfterPaid(env = process.env) {
   return env?.DEMO_UNPAID_AFTER_PAID === SERVE_UNPAID;
 }
+
+// One more test-only switch, for the query part of the route check (X402-03.query-variants): a route
+// bound to its query refuses a payment whose stated resource names another query, before any facilitator
+// call. With DEMO_QUERY_BINDING=ignore, exactly, that comparison is skipped, so a payment made at one
+// query is accepted at another. This is the weakened behaviour the check must find. Read per request;
+// off by default; never set by the seller itself; never logged, printed or sent.
+
+export const IGNORE_QUERY = 'ignore';
+
+/** true only when DEMO_QUERY_BINDING is exactly "ignore"; any other value, or none, gives false. */
+export function ignoreQueryBinding(env = process.env) {
+  return env?.DEMO_QUERY_BINDING === IGNORE_QUERY;
+}

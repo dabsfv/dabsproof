@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import {
   demoMode,
   facilitatorErrorIsPaid,
+  IGNORE_QUERY,
+  ignoreQueryBinding,
   SERVE_UNPAID,
   serveUnpaidAfterPaid,
   settleAfterServing,
@@ -75,6 +77,46 @@ describe('serveUnpaidAfterPaid', () => {
       facilitatorErrorIsPaid(only),
       settleAfterServing(only),
     ]).toEqual(['default', false, false, false, false]);
+  });
+});
+
+describe('ignoreQueryBinding', () => {
+  it.each([
+    { name: 'the exact word', env: { DEMO_QUERY_BINDING: 'ignore' }, on: true },
+    { name: 'a capital letter', env: { DEMO_QUERY_BINDING: 'Ignore' }, on: false },
+    { name: 'all capitals', env: { DEMO_QUERY_BINDING: 'IGNORE' }, on: false },
+    { name: 'a leading space', env: { DEMO_QUERY_BINDING: ' ignore' }, on: false },
+    { name: 'a trailing space', env: { DEMO_QUERY_BINDING: 'ignore ' }, on: false },
+    { name: 'empty', env: { DEMO_QUERY_BINDING: '' }, on: false },
+    { name: 'unset', env: {}, on: false },
+    { name: 'one', env: { DEMO_QUERY_BINDING: '1' }, on: false },
+    { name: 'true', env: { DEMO_QUERY_BINDING: 'true' }, on: false },
+    { name: 'ignored', env: { DEMO_QUERY_BINDING: 'ignored' }, on: false },
+    { name: 'off', env: { DEMO_QUERY_BINDING: 'off' }, on: false },
+  ])('$name gives $on', ({ env, on }) => {
+    expect(ignoreQueryBinding(env)).toBe(on);
+  });
+
+  it('names the one value, and reads only its own variable', () => {
+    expect(IGNORE_QUERY).toBe('ignore');
+    const others = {
+      DEMO_MODE: 'ignore',
+      DEMO_PAYTO: 'ignore',
+      DEMO_PAYMENT_CHECK: 'ignore',
+      DEMO_FACILITATOR_ERROR: 'ignore',
+      DEMO_SETTLE_ORDER: 'ignore',
+      DEMO_UNPAID_AFTER_PAID: 'ignore',
+    };
+    expect(ignoreQueryBinding(others)).toBe(false);
+    const only = { DEMO_QUERY_BINDING: 'ignore' };
+    expect([
+      demoMode(only),
+      sharedPayTo(only),
+      strictPaymentCheck(only),
+      facilitatorErrorIsPaid(only),
+      settleAfterServing(only),
+      serveUnpaidAfterPaid(only),
+    ]).toEqual(['default', false, false, false, false, false]);
   });
 });
 

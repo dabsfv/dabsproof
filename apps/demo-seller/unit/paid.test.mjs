@@ -3,7 +3,7 @@
 // is not a payment. These tests say nothing about real facilitators, buyers or settlement.
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { deadlinesOf, decidePaid } from '../lib/paid.js';
+import { deadlinesOf, decidePaid, paymentResourceProblem, RESOURCE_MISMATCH } from '../lib/paid.js';
 
 const ORIGIN = 'http://127.0.0.1:18402';
 const requirement = {
@@ -289,5 +289,75 @@ describe('decidePaid deadlines: verify and settle each have their own', () => {
     });
     expect(Date.now() - t0 < 1000).toBe(true);
     expect(calls).toEqual([`${ORIGIN}/verify`]);
+  });
+});
+
+describe('paymentResourceProblem (for a route bound to its query)', () => {
+  const EXPECTED = 'http://127.0.0.1:4319/api/query?a=1';
+  const withResource = (resource) => headerOf({ ...fakePayload(), resource });
+
+  it('the same url, exactly, gives null', () => {
+    expect(paymentResourceProblem(withResource({ url: EXPECTED }), EXPECTED)).toBeNull();
+    // Other resource fields are not compared.
+    expect(paymentResourceProblem(withResource({ url: EXPECTED, description: 'd' }), EXPECTED)).toBeNull();
+  });
+
+  it('another query, no query, another path, another origin or any other spelling is a mismatch', () => {
+    for (const url of [
+      'http://127.0.0.1:4319/api/query?a=2',
+      'http://127.0.0.1:4319/api/query',
+      'http://127.0.0.1:4319/api/query?',
+      'http://127.0.0.1:4319/api/query?a=1&b=2',
+      'http://127.0.0.1:4319/api/query?A=1',
+      'http://127.0.0.1:4319/api/query?a=1#part',
+      'http://127.0.0.1:4319/api/paid?a=1',
+      'http://127.0.0.1:4320/api/query?a=1',
+      'http://[::1]:4319/api/query?a=1',
+      `${EXPECTED} `,
+      ` ${EXPECTED}`,
+      '',
+    ]) {
+      expect(paymentResourceProblem(withResource({ url }), EXPECTED), url).toBe(RESOURCE_MISMATCH);
+    }
+  });
+
+  it('a missing or malformed resource is a mismatch', () => {
+    expect(paymentResourceProblem(headerOf(fakePayload()), EXPECTED)).toBe(RESOURCE_MISMATCH);
+    for (const resource of [null, EXPECTED, [EXPECTED], 7, true, {}, { url: null }, { url: 7 }, { url: [EXPECTED] }]) {
+      expect(paymentResourceProblem(withResource(resource), EXPECTED)).toBe(RESOURCE_MISMATCH);
+    }
+  });
+
+  it('a payment that cannot be decoded is a mismatch, and nothing throws', () => {
+    const tooLarge = headerOf({ ...fakePayload(), resource: { url: EXPECTED }, pad: 'x'.repeat(9000) });
+    for (const headerValue of [
+      undefined,
+      null,
+      '',
+      7,
+      {},
+      'not base64!',
+      'YQ',
+      headerOf([1, 2]),
+      headerOf('text'),
+      tooLarge,
+    ]) {
+      expect(paymentResourceProblem(headerValue, EXPECTED)).toBe(RESOURCE_MISMATCH);
+    }
+  });
+
+  it('an expected url that is not text, or is empty, is a mismatch even for an equal resource', () => {
+    for (const expected of [undefined, null, '', 7, { url: EXPECTED }, new URL(EXPECTED)]) {
+      expect(paymentResourceProblem(withResource({ url: expected }), expected)).toBe(RESOURCE_MISMATCH);
+    }
+  });
+
+  it('the result is only null or the one fixed code: nothing from the payment or the query comes back', () => {
+    const secretish = 'a=1&note=c0ffee';
+    const header = withResource({ url: `http://127.0.0.1:4319/api/query?${secretish}` });
+    const r = paymentResourceProblem(header, EXPECTED);
+    expect(r).toBe('resource-mismatch');
+    expect(RESOURCE_MISMATCH).toBe('resource-mismatch');
+    expect(String(r).includes('c0ffee') || String(r).includes('a=1')).toBe(false);
   });
 });

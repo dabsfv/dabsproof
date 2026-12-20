@@ -66,6 +66,31 @@ export function paymentMatchesTerms(headerValue, requirement) {
   }
 }
 
+/** The one refusal paymentResourceProblem gives; it holds nothing from the payment or the query. */
+export const RESOURCE_MISMATCH = 'resource-mismatch';
+
+/**
+ * For a route bound to its query: null only if the payment's stated resource.url is text and equals
+ * expectedUrl exactly (the caller passes DEMO_ORIGIN plus its route plus the request's query); else
+ * RESOURCE_MISMATCH. A payment that cannot be decoded, a resource that is missing or not an object, a
+ * url that is not text, and an expectedUrl that is not text all count as a mismatch. The caller runs it
+ * before any facilitator call. The resource field is not covered by the payment's signature, so this
+ * compares only what the payment says it was made for. It checks no signature, calls nothing, never
+ * throws, and the header, its payload and the query are never returned, logged or stored.
+ */
+export function paymentResourceProblem(headerValue, expectedUrl) {
+  try {
+    if (typeof expectedUrl !== 'string' || expectedUrl === '') return RESOURCE_MISMATCH;
+    const decoded = decodeHeader(headerValue);
+    if (!decoded.payload) return RESOURCE_MISMATCH;
+    const { resource } = decoded.payload;
+    if (!isPlainObject(resource) || typeof resource.url !== 'string') return RESOURCE_MISMATCH;
+    return resource.url === expectedUrl ? null : RESOURCE_MISMATCH;
+  } catch {
+    return RESOURCE_MISMATCH;
+  }
+}
+
 /**
  * The decidePaid reasons that mean the facilitator gave an error or no answer in time (not a clear
  * answer that the payment is not valid or did not settle). Only the test-only switch
