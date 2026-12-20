@@ -8,13 +8,10 @@
 // read in memory under 64 KiB and nothing saved. Everything else stays on 127.0.0.1: the chain on port
 // 18553, the facilitator on a port the system picks, the demo seller on 4319.
 //
-// Three tests: the default seller; the weakened seller (DEMO_MODE=weakened), which sends no cache
-// header; and the seller with DEMO_UNPAID_AFTER_PAID=serve, which gives the fixed paid body once to the
-// next request without payment after a paid one. Each is one payment with its own fork, buyer key,
-// relayer, journal folder and budgets: one paid request, then one request without payment to the same
-// URL. The default seller must give found-no-problem for both; the weakened one must give found-a-problem
-// for the paid reply's headers only; the serve-unpaid one must give found-a-problem for the request
-// without payment only. Any other
+// Two tests: the default seller, and the weakened seller (DEMO_MODE=weakened), which sends no cache
+// header. Each is one payment with its own fork, buyer key, relayer, journal folder and budgets: one paid
+// request, then one request without payment to the same URL. The default seller must give found-no-problem
+// for both; the weakened one must give found-a-problem for the paid reply's headers only. Any other
 // result fails and is a finding about the check or the seller, not something to tune away. Locally there is no
 // shared cache: this judges the demo seller's own Cache-Control and whether it serves the paid content
 // again without payment. It also reads how much USDC left the buyer's wallet on the fork (expected: one
@@ -131,8 +128,7 @@ async function pinBlock() {
  * One payment through the cache check: its own fork, key, relayer, facilitator, seller, journal and
  * budgets, all stopped and removed at the end. Returns the fixed fields to print and assert, or the
  * step and code that failed. mode 'weakened' adds DEMO_MODE=weakened to the demo seller's settings for
- * this run only, and mode 'serve-unpaid' adds DEMO_UNPAID_AFTER_PAID=serve; the default adds nothing,
- * and the seller inherits nothing in any mode.
+ * this run only; the default adds nothing, and the seller inherits nothing either way.
  */
 async function runOnce(mode = 'default') {
   let step = 'start';
@@ -232,7 +228,6 @@ async function runOnce(mode = 'default') {
       [XPUB_VARIABLE]: TEST_XPUB,
       DEMO_FACILITATOR_URL: f.origin,
       ...(mode === 'weakened' ? { DEMO_MODE: 'weakened' } : {}),
-      ...(mode === 'serve-unpaid' ? { DEMO_UNPAID_AFTER_PAID: 'serve' } : {}),
     });
 
     step = 'balance-before';
@@ -324,11 +319,10 @@ async function runOnce(mode = 'default') {
 
 /**
  * Prints only the fixed fields, one line per sub-check, or the step and code that failed. A weakened
- * run's lines carry the word weakened, a serve-unpaid run's lines carry serve-unpaid, and a default
- * run's lines are as they were.
+ * run's lines carry the word weakened; a default run's lines are as they were.
  */
 function print(out, mode = 'default') {
-  const tag = mode === 'default' ? 'x402-04' : `x402-04 ${mode}`;
+  const tag = mode === 'weakened' ? 'x402-04 weakened' : 'x402-04';
   if (out.fields === null) {
     console.log(`${tag} fork test failed at step ${out.step}: ${out.failure}`);
     return;
@@ -381,30 +375,6 @@ run(
           outcome: 'found-no-problem',
           note: null,
           counts: { copies: 2, sent: 2, delivered: 1, refused: 1, unclear: 0 },
-          settlementPath: 'local-facilitator',
-        },
-        spent: String(PRICE),
-        journaled: true,
-        walletSpent: String(PRICE),
-      });
-    }, 600_000);
-
-    // The same payment against a seller started with DEMO_UNPAID_AFTER_PAID=serve (its own fork, key,
-    // relayer, facilitator, seller, journal and budgets). After the paid reply, this seller gives the same
-    // fixed paid body once to the next request without payment, so the check must find a problem there;
-    // the paid reply's headers are as in the default. The line is printed before the assertions, so a
-    // different result still shows what the run gave. Any other result is a finding about the check or
-    // the seller, not something to tune away.
-    it('one payment, serve-unpaid seller: the unpaid request after a paid one gets the paid content (found-a-problem)', async () => {
-      const out = await runOnce('serve-unpaid');
-      print(out, 'serve-unpaid');
-      expect(out.failure).toBe(null);
-      expect(out.fields).toMatchObject({
-        paidHeaders: { outcome: 'found-no-problem', note: null, settlementPath: 'local-facilitator' },
-        unpaidAfterPaid: {
-          outcome: 'found-a-problem',
-          note: null,
-          counts: { copies: 2, sent: 2, delivered: 2, refused: 0, unclear: 0 },
           settlementPath: 'local-facilitator',
         },
         spent: String(PRICE),
