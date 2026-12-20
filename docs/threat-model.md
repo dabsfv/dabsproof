@@ -80,7 +80,8 @@ Outages need care:
 ## Where the checks have been run
 
 - **Local fork run:** X402-01, X402-02, X402-03, X402-04 and X402-06, against the demo seller, on a local copy
-  of Base Sepolia.
+  of Base Sepolia. The settings that plant a fault in the demo seller, and the tests that use them, are listed
+  on [the failing-cases page](failing-cases.md).
 - **Public facilitator, 7 December 2026:** X402-01, X402-03 and X402-04, twice, against the demo seller. See
   [the run record](public-run-2026-12-07.md).
 - **November comparison on a local fork, 7 December 2026:** X402-01, X402-03 and X402-04, once, against the demo

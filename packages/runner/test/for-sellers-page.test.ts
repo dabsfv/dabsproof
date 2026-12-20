@@ -1,6 +1,7 @@
-// The page for sellers, docs/for-sellers.md: it keeps its DRAFT banner and its nine sections in order, has no
-// code fence, and holds nothing that does not belong on a public page. Modelled on the check-pages test in the
-// registry package; it sits here because the registry cannot import the wording lint. The page is read as text.
+// The page for sellers, packages/runner/docs/for-sellers.md: it keeps its DRAFT banner and its nine sections in
+// order, has no code fence, and holds nothing that does not belong on a public page. Modelled on the check-pages
+// test in the registry package; it sits here because the registry cannot import the wording lint. The page is
+// read as text.
 import { readFileSync } from 'node:fs';
 import { lintWording } from '@dabsproof/core';
 import { describe, expect, it } from 'vitest';

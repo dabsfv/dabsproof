@@ -54,9 +54,13 @@ Our contribution is narrower: an open tester, still a draft, and a record of wha
 - Any service we do not own. Every run was against our own staging or private test sellers, with the owner's
   signed authorisation.
 - Real money or a live network. All payments were test USDC on Base Sepolia.
-- Bursts against any outside seller. Burst found no problem only on our own demo seller on a local computer.
-  Query-string variants have never been verified anywhere.
-- The X402-02 check against any public facilitator. It was run on a local copy, where it found no problem.
+- Bursts against any outside seller. The burst ran only against our own demo seller on a local computer. On a
+  local copy of the test network it found no problem in what was tried against the usual seller, and found a
+  problem against a seller that serves before it settles. Query-string variants were verified only on our own
+  demo seller's query route, in a local run, and never on an outside site.
+- The X402-02 check against any public facilitator. It was run on a local copy, where it found no problem in
+  what was tried against the usual seller, and found a problem against a seller that serves before it settles.
+  See [the failing-cases page](failing-cases.md) and [the record of the local runs](fork-runs-2026-12-20.md).
 - Other facilitators, other chains, and other payment schemes.
 - Whether the facilitators' own error codes match the x402 spec. We have not checked them.
 
