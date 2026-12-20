@@ -68,12 +68,14 @@ automatic checks on each change to the repository do not run them. The X402-06 t
 A test that is built has not always been run. Of the yes rows:
 
 - X402-06, both parts: run on every change to the repository.
-- X402-03 cross-route and X402-04 paid headers: the failing case matched on 7 December 2026, in
+- X402-01 burst and late replay, X402-02 balance race, X402-03 cross-route and query variants, and X402-04
+  paid headers and unpaid after paid: the tests for these rows ran and passed on 20 December 2026, on a local
+  copy of the test network. See [the record of those runs](fork-runs-2026-12-20.md).
+- X402-03 cross-route and X402-04 paid headers: the failing case also matched on 7 December 2026, in
   [the November comparison](repro-nov-2026-12-07.md).
-- X402-01 burst: the test file notes that its first run found a problem, with all ten copies served. There is
-  no separate record of that run.
-- X402-01 late replay, X402-02 balance race, X402-03 query variants and X402-04 unpaid after paid: no run is
-  on record here. Until one is, treat their result as could not verify.
+
+A pass on one day does not say that the next change still passes, because the fork tests are not run
+automatically.
 
 ## What is not on this page
 

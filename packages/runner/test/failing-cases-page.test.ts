@@ -12,6 +12,8 @@ const read = (path: string) => readFileSync(new URL(path, ROOT), 'utf8');
 const exists = (path: string) => existsSync(new URL(path, ROOT));
 const brand: { productName: string; slug: string } = JSON.parse(read('brand.config.json'));
 const page = read('docs/failing-cases.md');
+const RECORD = 'fork-runs-2026-12-20.md';
+const record = read(`docs/${RECORD}`);
 
 // Built from parts so that this file does not hold the texts it looks for.
 const copyName = ['pay', '402', 'faulty'].join('-');
@@ -195,15 +197,21 @@ const isPin = (file: string, title: string) =>
   Object.values(PINS).some((p) => [p.failing, p.usual].some((x) => x.file === file && x.title === title));
 
 describe('the failing-cases page', () => {
-  it('holds nothing that does not belong on a public page, and says that this test keeps it true', () => {
-    for (const { name, text } of NOT_ON_THE_PAGE) {
-      expect(text.length > 0 && page.toLowerCase().includes(text.toLowerCase()), name).toBe(false);
+  it('the page and its run record hold nothing that does not belong on a public page; the page says this test keeps it true and links the record', () => {
+    for (const [label, doc] of [
+      ['the page', page],
+      ['the run record', record],
+    ] as const) {
+      for (const { name, text } of NOT_ON_THE_PAGE) {
+        expect(text.length > 0 && doc.toLowerCase().includes(text.toLowerCase()), `${label}: ${name}`).toBe(false);
+      }
+      for (const word of CLAIM_WORDS) expect(doc.toLowerCase().includes(word), `${label}: ${word}`).toBe(false);
+      expect(/^[^A-Za-z0-9]*(?:pnpm|node|corepack|npx)\b/im.test(doc), label).toBe(false);
+      expect(/^\s*(?:```|~~~)/m.test(doc), label).toBe(false);
+      expect(/(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/i.test(doc), label).toBe(false);
+      expect(lintWording(doc), label).toEqual([]);
     }
-    for (const word of CLAIM_WORDS) expect(page.toLowerCase().includes(word), word).toBe(false);
-    expect(/^[^A-Za-z0-9]*(?:pnpm|node|corepack|npx)\b/im.test(page)).toBe(false);
-    expect(/^\s*(?:```|~~~)/m.test(page)).toBe(false);
-    expect(/(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/i.test(page)).toBe(false);
-    expect(lintWording(page)).toEqual([]);
+    expect(page.includes(`](${RECORD})`)).toBe(true);
     expect(page.replace(/\s+/g, ' ')).toContain(KEEPING_TRUE);
   });
 
