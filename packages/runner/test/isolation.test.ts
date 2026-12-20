@@ -459,6 +459,22 @@ describe('isolation', () => {
         // It spawns the built live script, and nothing else.
         spawnsBuiltScript: true,
       },
+      {
+        file: 'packages/runner/test/x402-01-settle-after.fork.test.mjs',
+        port: String(18549 + 11),
+        switchLine: "const ASKED = process.env.DABSPROOF_PAID_E2E === '1';",
+        // The same forms as x402-01.fork.test.mjs: the endpoint, the fork's loopback origin (for its reads
+        // and for the facilitator), and the demo seller's loopback origin. 18549 + 9 is not used: two
+        // live script tests name it as a made-up chain origin.
+        urls: [
+          `https://${HOST}`,
+          `http://127.0.0.1:${'$'}{PORT}`,
+          `http://127.0.0.1:${'$'}{PORT}`,
+          `http://127.0.0.1:${'$'}{SELLER_PORT}`,
+        ],
+        // Its throwaway key and journal folder, under a folder made by mkdtempSync.
+        writesFiles: true,
+      },
     ];
     // Tracked files and new files not yet committed (ignored files excluded), read as text.
     const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
