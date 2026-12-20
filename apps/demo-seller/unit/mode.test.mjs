@@ -7,7 +7,9 @@ import {
   facilitatorErrorIsPaid,
   IGNORE_QUERY,
   ignoreQueryBinding,
+  SERVE_REPEAT,
   SERVE_UNPAID,
+  serveRepeatPayment,
   serveUnpaidAfterPaid,
   settleAfterServing,
   sharedPayTo,
@@ -117,6 +119,49 @@ describe('ignoreQueryBinding', () => {
       settleAfterServing(only),
       serveUnpaidAfterPaid(only),
     ]).toEqual(['default', false, false, false, false, false]);
+  });
+});
+
+describe('serveRepeatPayment', () => {
+  it.each([
+    { name: 'the exact word', env: { DEMO_REPEAT_PAYMENT: 'serve' }, on: true },
+    { name: 'a capital letter', env: { DEMO_REPEAT_PAYMENT: 'Serve' }, on: false },
+    { name: 'all capitals', env: { DEMO_REPEAT_PAYMENT: 'SERVE' }, on: false },
+    { name: 'a leading space', env: { DEMO_REPEAT_PAYMENT: ' serve' }, on: false },
+    { name: 'a trailing space', env: { DEMO_REPEAT_PAYMENT: 'serve ' }, on: false },
+    { name: 'empty', env: { DEMO_REPEAT_PAYMENT: '' }, on: false },
+    { name: 'unset', env: {}, on: false },
+    { name: 'one', env: { DEMO_REPEAT_PAYMENT: '1' }, on: false },
+    { name: 'true', env: { DEMO_REPEAT_PAYMENT: 'true' }, on: false },
+    { name: 'served', env: { DEMO_REPEAT_PAYMENT: 'served' }, on: false },
+    { name: 'repeat', env: { DEMO_REPEAT_PAYMENT: 'repeat' }, on: false },
+    { name: 'off', env: { DEMO_REPEAT_PAYMENT: 'off' }, on: false },
+  ])('$name gives $on', ({ env, on }) => {
+    expect(serveRepeatPayment(env)).toBe(on);
+  });
+
+  it('names the one value, and reads only its own variable', () => {
+    expect(SERVE_REPEAT).toBe('serve');
+    const others = {
+      DEMO_MODE: 'serve',
+      DEMO_PAYTO: 'serve',
+      DEMO_PAYMENT_CHECK: 'serve',
+      DEMO_FACILITATOR_ERROR: 'serve',
+      DEMO_SETTLE_ORDER: 'serve',
+      DEMO_UNPAID_AFTER_PAID: 'serve',
+      DEMO_QUERY_BINDING: 'serve',
+    };
+    expect(serveRepeatPayment(others)).toBe(false);
+    const only = { DEMO_REPEAT_PAYMENT: 'serve' };
+    expect([
+      demoMode(only),
+      sharedPayTo(only),
+      strictPaymentCheck(only),
+      facilitatorErrorIsPaid(only),
+      settleAfterServing(only),
+      serveUnpaidAfterPaid(only),
+      ignoreQueryBinding(only),
+    ]).toEqual(['default', false, false, false, false, false, false]);
   });
 });
 

@@ -120,6 +120,7 @@ beforeEach(() => {
     'DEMO_SETTLE_ORDER',
     'DEMO_UNPAID_AFTER_PAID',
     'DEMO_QUERY_BINDING',
+    'DEMO_REPEAT_PAYMENT',
   ]) {
     vi.stubEnv(name, undefined);
   }

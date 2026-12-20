@@ -9,6 +9,7 @@
 // client's own comment; treating it as unpaid is a demo choice. The payment
 // header and its decoded payload are never logged, stored or returned: only a short reason code and,
 // when paid, the transaction, network and payer the facilitator's settle reply gave (for the receipt).
+import { createHash } from 'node:crypto';
 import { facilitatorFromBase, PUBLIC_DEADLINES, publicSlot } from './facilitator.js';
 
 const MAX_HEADER = 8 * 1024;
@@ -88,6 +89,34 @@ export function paymentResourceProblem(headerValue, expectedUrl) {
     return resource.url === expectedUrl ? null : RESOURCE_MISMATCH;
   } catch {
     return RESOURCE_MISMATCH;
+  }
+}
+
+/**
+ * For the test-only switch DEMO_REPEAT_PAYMENT=serve (lib/mode.js): the SHA-256, in hex, of the salt
+ * and the payment's decoded authorization.from, nonce and validBefore, so the same payment gives the
+ * same digest and any other payment, or another salt, gives another. The salt must be non-empty text;
+ * from and nonce must be non-empty text; validBefore must be non-empty text or a whole number. Anything
+ * it cannot read gives null. Only this digest leaves the function: the header, its payload and the nonce
+ * are never returned, logged or stored. It checks no signature, calls nothing and never throws.
+ */
+export function paymentFingerprint(headerValue, salt) {
+  try {
+    if (typeof salt !== 'string' || salt === '') return null;
+    const decoded = decodeHeader(headerValue);
+    if (!decoded.payload) return null;
+    const { payload } = decoded.payload;
+    const auth = isPlainObject(payload) ? payload.authorization : undefined;
+    if (!isPlainObject(auth)) return null;
+    const { from, nonce, validBefore } = auth;
+    const text = (v) => typeof v === 'string' && v !== '';
+    if (!text(from) || !text(nonce)) return null;
+    if (!text(validBefore) && !Number.isInteger(validBefore)) return null;
+    return createHash('sha256')
+      .update(JSON.stringify([salt, from, nonce, String(validBefore)]), 'utf8')
+      .digest('hex');
+  } catch {
+    return null;
   }
 }
 

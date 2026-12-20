@@ -3,7 +3,7 @@
 // is not a payment. These tests say nothing about real facilitators, buyers or settlement.
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { deadlinesOf, decidePaid, paymentResourceProblem, RESOURCE_MISMATCH } from '../lib/paid.js';
+import { deadlinesOf, decidePaid, paymentFingerprint, paymentResourceProblem, RESOURCE_MISMATCH } from '../lib/paid.js';
 
 const ORIGIN = 'http://127.0.0.1:18402';
 const requirement = {
@@ -359,5 +359,109 @@ describe('paymentResourceProblem (for a route bound to its query)', () => {
     expect(r).toBe('resource-mismatch');
     expect(RESOURCE_MISMATCH).toBe('resource-mismatch');
     expect(String(r).includes('c0ffee') || String(r).includes('a=1')).toBe(false);
+  });
+});
+
+describe('paymentFingerprint (for the repeat-payment switch)', () => {
+  const SALT = randomBytes(32).toString('hex');
+  const DIGEST = /^[0-9a-f]{64}$/;
+  /** A stand-in authorization made at run time from random bytes; it is not a payment. */
+  const authOf = (over = {}) => ({
+    from: `0x${randomBytes(20).toString('hex')}`,
+    to: requirement.payTo,
+    value: '1000',
+    validAfter: '0',
+    validBefore: '1900000000',
+    nonce: `0x${randomBytes(32).toString('hex')}`,
+    ...over,
+  });
+  const headerWith = (authorization) =>
+    headerOf({ x402Version: 2, payload: { signature: randomBytes(65).toString('hex'), authorization } });
+
+  it('the same payer, nonce, validBefore and salt give the same digest, whatever else differs', () => {
+    const auth = authOf();
+    const first = paymentFingerprint(headerWith(auth), SALT);
+    expect(first).toMatch(DIGEST);
+    // Another signature, recipient, amount or start time: still the same payment for this purpose.
+    expect(paymentFingerprint(headerWith({ ...auth }), SALT)).toBe(first);
+    expect(
+      paymentFingerprint(headerWith({ ...auth, to: `0x${'4'.repeat(40)}`, value: '2', validAfter: '1' }), SALT),
+    ).toBe(first);
+  });
+
+  it('a change to the payer, the nonce, validBefore or the salt gives another digest', () => {
+    const auth = authOf();
+    const base = paymentFingerprint(headerWith(auth), SALT);
+    const changed = [
+      paymentFingerprint(headerWith({ ...auth, from: `0x${randomBytes(20).toString('hex')}` }), SALT),
+      paymentFingerprint(headerWith({ ...auth, nonce: `0x${randomBytes(32).toString('hex')}` }), SALT),
+      paymentFingerprint(headerWith({ ...auth, validBefore: '1900000001' }), SALT),
+      paymentFingerprint(headerWith(auth), randomBytes(32).toString('hex')),
+    ];
+    for (const d of changed) expect(d).toMatch(DIGEST);
+    expect(new Set([base, ...changed]).size).toBe(5);
+  });
+
+  it('a header it cannot read gives null, and nothing throws', () => {
+    const tooLarge = headerOf({ x402Version: 2, payload: { authorization: authOf() }, pad: 'x'.repeat(9000) });
+    for (const headerValue of [
+      undefined,
+      null,
+      '',
+      7,
+      {},
+      'not base64!',
+      'YQ',
+      headerOf([1, 2]),
+      headerOf('text'),
+      headerOf(fakePayload()),
+      headerOf({ x402Version: 2, payload: 'text' }),
+      headerOf({ x402Version: 2, payload: [authOf()] }),
+      headerOf({ x402Version: 2, authorization: authOf() }),
+      tooLarge,
+    ]) {
+      expect(paymentFingerprint(headerValue, SALT)).toBeNull();
+    }
+  });
+
+  it('a missing or malformed payer, nonce, validBefore or authorization gives null', () => {
+    for (const authorization of [null, 'text', 7, [authOf()]]) {
+      expect(paymentFingerprint(headerWith(authorization), SALT)).toBeNull();
+    }
+    for (const over of [
+      { from: undefined },
+      { from: '' },
+      { from: 7 },
+      { from: null },
+      { nonce: undefined },
+      { nonce: '' },
+      { nonce: 7 },
+      { nonce: ['0x1'] },
+      { validBefore: undefined },
+      { validBefore: '' },
+      { validBefore: null },
+      { validBefore: 1.5 },
+      { validBefore: {} },
+    ]) {
+      expect(paymentFingerprint(headerWith(authOf(over)), SALT), JSON.stringify(over)).toBeNull();
+    }
+  });
+
+  it('a salt that is not text, or is empty, gives null', () => {
+    const header = headerWith(authOf());
+    for (const salt of [undefined, null, '', 7, {}, Buffer.from(SALT, 'hex')]) {
+      expect(paymentFingerprint(header, salt)).toBeNull();
+    }
+  });
+
+  it('the result holds nothing from the payment: only a digest comes back', () => {
+    const auth = authOf();
+    const header = headerWith(auth);
+    const r = paymentFingerprint(header, SALT);
+    expect(r).toMatch(DIGEST);
+    for (const part of [auth.from.slice(2, 18), auth.nonce.slice(2, 18), auth.validBefore, SALT.slice(0, 16)]) {
+      expect(r.includes(part.toLowerCase()), part).toBe(false);
+    }
+    expect(r.includes(header.slice(0, 16))).toBe(false);
   });
 });

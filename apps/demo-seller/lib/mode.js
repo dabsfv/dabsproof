@@ -98,3 +98,19 @@ export const IGNORE_QUERY = 'ignore';
 export function ignoreQueryBinding(env = process.env) {
   return env?.DEMO_QUERY_BINDING === IGNORE_QUERY;
 }
+
+// One more test-only switch, for the late replay of the replay check (X402-01.late-replay): with
+// DEMO_REPEAT_PAYMENT=serve, exactly, /api/paid remembers the last payment it was paid with (only a
+// salted digest, lib/repeat-payment.js), and the next request carrying that same payment gets the fixed
+// paid body once more, with no receipt, without the facilitator being asked. One paid payment unlocks
+// exactly one repeat. This is the weakened behaviour the check must find: a payment that was already
+// used is accepted again. By default every payment goes to the facilitator, which refuses one that was
+// already used. Read per request; off by default; never set by the seller itself; never logged, printed
+// or sent.
+
+export const SERVE_REPEAT = 'serve';
+
+/** true only when DEMO_REPEAT_PAYMENT is exactly "serve"; any other value, or none, gives false. */
+export function serveRepeatPayment(env = process.env) {
+  return env?.DEMO_REPEAT_PAYMENT === SERVE_REPEAT;
+}
