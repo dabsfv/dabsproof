@@ -25,10 +25,10 @@
 //
 // A pass means every pinned field matched, and nothing more: it says nothing about any real seller,
 // facilitator or money, or about mainnet. Any other result fails and is a finding about the check or the
-// seller, not something to tune away. The reason is printed, not asserted. Only fixed fields are printed,
-// before the assertions: no key, signature, nonce, header, digest or body. "Paid" rests on the seller's
-// receipt; the wallet reading is the chain's own record. Every process is stopped and every temporary
-// folder removed, whatever happens.
+// seller, not something to tune away. The reason is printed by both tests; test a also asserts that it is
+// null, and test b does not assert it. Only fixed fields are printed, before the assertions: no key,
+// signature, nonce, header, digest or body. "Paid" rests on the seller's receipt; the wallet reading is the
+// chain's own record. Every process is stopped and every temporary folder removed, whatever happens.
 import { randomBytes } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';

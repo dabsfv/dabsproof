@@ -14,7 +14,7 @@ X402-01, X402-03 and X402-04 also our own test seller on an outside site, with t
 | [X402-06](x402-06.md) | The seller checks the facilitator's answer | 2 | Live-tested, static part not built |
 | [X402-07](x402-07.md) | One pay-by-use payment, one delivery, one settlement | 2 | Not tested |
 | X402-08 | Retired check | 1 | Retired before release; the ID is never reused |
-| [X402-09](x402-09.md) | A payment whose signature is not valid is refused | 1 | Built for the demo seller on a local fork only; no run on record yet |
+| [X402-09](x402-09.md) | A payment whose signature is not valid is refused | 1 | Live-tested on the demo seller on a local fork only; never on an outside seller |
 | X402-03.upstream-binding | Watch: can the x402 protocol itself tie a payment to a route? | 2 | A watch entry: information only, never reports a problem |
 
 X402-08 is retired because key handling is not part of these checks. The watch entry records one look at the

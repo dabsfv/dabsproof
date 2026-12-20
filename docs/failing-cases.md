@@ -74,7 +74,8 @@ A test that is built has not always been run. Of the yes rows:
   copy of the test network. See [the record of those runs](fork-runs-2026-12-20.md).
 - X402-03 cross-route and X402-04 paid headers: the failing case also matched on 7 December 2026, in
   [the November comparison](repro-nov-2026-12-07.md).
-- X402-09 invalid signature: built, with no run on record yet.
+- X402-09 invalid signature: both tests for this row ran and passed on 20 December 2026, on a local copy of
+  the test network. See [the record of those runs](fork-runs-2026-12-20.md).
 
 A pass on one day does not say that the next change still passes, because the fork tests are not run
 automatically.
