@@ -10,10 +10,11 @@
 //
 // The public address is a constant here and is never read from the environment: the setting can only
 // say "use this one", never name another. Both settings at once are refused (facilitator-ambiguous), and
-// so is the public one together with either weakening switch for the facilitator (DEMO_SETTLE_ORDER=after
-// or DEMO_FACILITATOR_ERROR=paid): public-facilitator-weakened. DEMO_ORIGIN is checked by the routes
-// before this, as before. A refusal carries a code only, never the value given.
-import { facilitatorErrorIsPaid, settleAfterServing } from './mode.js';
+// so is the public one together with any weakening switch for the facilitator (DEMO_SETTLE_ORDER=after,
+// DEMO_FACILITATOR_ERROR=paid, DEMO_VERIFY_READ=status or DEMO_TERMS_SOURCE=payment):
+// public-facilitator-weakened. DEMO_ORIGIN is checked by the routes before this, as before. A refusal
+// carries a code only, never the value given.
+import { facilitatorErrorIsPaid, settleAfterServing, termsFromPayment, verifyReadsStatusOnly } from './mode.js';
 import { configuredOrigin } from './origin.js';
 
 /** The one public facilitator the test-only switch may select. */
@@ -33,7 +34,9 @@ export function configuredFacilitator(env) {
   }
   if (local !== undefined) return { ok: false, code: 'facilitator-ambiguous' };
   if (pub !== PUBLIC_FACILITATOR) return { ok: false, code: 'facilitator-not-given' };
-  if (settleAfterServing(env) || facilitatorErrorIsPaid(env)) return { ok: false, code: 'public-facilitator-weakened' };
+  const weakened =
+    settleAfterServing(env) || facilitatorErrorIsPaid(env) || verifyReadsStatusOnly(env) || termsFromPayment(env);
+  if (weakened) return { ok: false, code: 'public-facilitator-weakened' };
   return { ok: true, base: PUBLIC_FACILITATOR, kind: 'public' };
 }
 

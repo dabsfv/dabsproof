@@ -115,3 +115,33 @@ export const SERVE_REPEAT = 'serve';
 export function serveRepeatPayment(env = process.env) {
   return env?.DEMO_REPEAT_PAYMENT === SERVE_REPEAT;
 }
+
+// Two more test-only switches, for the bad-payment check (X402-09). Only /api/paid reads them, per
+// request; off by default; never set by the seller itself; never logged, printed or sent. Neither is
+// allowed with the public facilitator (lib/facilitator.js refuses that, as public-facilitator-weakened).
+// With DEMO_PAYMENT_CHECK=strict too, the strict comparison still runs first, so a payment that does not
+// name the route's terms gets the 402 before the facilitator is asked.
+//
+// DEMO_VERIFY_READ=status, exactly: any HTTP 200 reply from the facilitator's verify counts as valid, and
+// any HTTP 200 reply from its settle counts as settled, whatever the reply says. The content is then served
+// with no receipt, as nothing shows a settlement. This is the weakened behaviour the check must find: a
+// payment the facilitator called not valid is served. By default verify counts only with isValid true, and
+// settle only with success true and a transaction.
+//
+// DEMO_TERMS_SOURCE=payment, exactly: the requirements sent to the facilitator for verify and settle are
+// the payment's own accepted entry instead of the route's own. This is the weakened behaviour the check
+// must find: a payment for less than the route asks is checked against its own lower amount, and passes.
+// By default the route's own requirement is sent.
+
+export const READ_STATUS = 'status';
+export const TERMS_FROM_PAYMENT = 'payment';
+
+/** true only when DEMO_VERIFY_READ is exactly "status"; any other value, or none, gives false. */
+export function verifyReadsStatusOnly(env = process.env) {
+  return env?.DEMO_VERIFY_READ === READ_STATUS;
+}
+
+/** true only when DEMO_TERMS_SOURCE is exactly "payment"; any other value, or none, gives false. */
+export function termsFromPayment(env = process.env) {
+  return env?.DEMO_TERMS_SOURCE === TERMS_FROM_PAYMENT;
+}

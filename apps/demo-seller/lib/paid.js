@@ -167,7 +167,11 @@ export function deadlinesOf({ timeoutMs, settleTimeoutMs } = {}) {
   };
 }
 
-/** One POST with its own deadline. Returns { status, json } or { reason } on a thrown error or timeout. */
+/**
+ * One POST with its own deadline. Returns { json, status200: true } for a 200 with a JSON object,
+ * { reason: 'reply-bad-shape', status200: true } for any other 200, or { reason } for anything else, a
+ * thrown error or a timeout. status200 is read only by the test-only statusOnly option below.
+ */
 async function post(fetchImpl, url, body, timeoutMs, failedReason) {
   const signal = AbortSignal.timeout(timeoutMs);
   try {
@@ -183,7 +187,7 @@ async function post(fetchImpl, url, body, timeoutMs, failedReason) {
       return { reason: failedReason };
     }
     const json = await readJson(res);
-    return json === null ? { reason: 'reply-bad-shape' } : { json };
+    return json === null ? { reason: 'reply-bad-shape', status200: true } : { json, status200: true };
   } catch {
     return { reason: signal.aborted ? 'timeout' : failedReason };
   }
@@ -214,14 +218,51 @@ async function callFacilitator(kind, gateKind, send, url, body, timeoutMs, faile
 /** The deadlines for this facilitator: the public kind's fixed ones, or the local ones from the options. */
 const deadlinesFor = (kind, options) => (kind === 'public' ? { ...PUBLIC_DEADLINES } : deadlinesOf(options));
 
+/** The one reason decidePaid gives when the test-only statusOnly option counted a 200 from verify and settle as paid. */
+export const PAID_ON_STATUS = 'paid-on-status';
+
+/**
+ * Two test-only options, for the bad-payment switches (lib/mode.js); each is on only when exactly true,
+ * and only /api/paid passes them. statusOnly: any 200 from verify counts as valid, and any 200 from settle
+ * as settled, whatever the reply says. paymentTerms: the payment's own accepted entry is sent as the
+ * requirements instead of the route's own. Neither is ever used with the public kind: that gives the
+ * reason public-facilitator-weakened and sends nothing (the routes have already refused it).
+ */
+const isOn = (option) => option === true;
+const weakenedForPublic = (kind, { statusOnly, paymentTerms }) =>
+  kind === 'public' && (isOn(statusOnly) || isOn(paymentTerms));
+
+/**
+ * The verify and settle request body, or a reason code when there is nothing to send. With paymentTerms
+ * off it is exactly the body sent before the option existed; with it on, a payment with no accepted
+ * object gives accepted-missing.
+ */
+function bodyFor(payload, requirement, paymentTerms) {
+  const requirements = isOn(paymentTerms) ? payload.accepted : requirement;
+  if (isOn(paymentTerms) && !isPlainObject(requirements)) return { reason: 'accepted-missing' };
+  return { body: JSON.stringify({ x402Version: 2, paymentPayload: payload, paymentRequirements: requirements }) };
+}
+
 /** The settle or verify request body and deadlines, or null when there is nothing to send. */
-function prepared({ headerValue, requirement, facilitatorOrigin, fetch: fetchImpl, timeoutMs, settleTimeoutMs }) {
+function prepared({
+  headerValue,
+  requirement,
+  facilitatorOrigin,
+  fetch: fetchImpl,
+  timeoutMs,
+  settleTimeoutMs,
+  statusOnly,
+  paymentTerms,
+}) {
   const decoded = decodeHeader(headerValue);
   if (!decoded.payload) return null;
   const facilitator = facilitatorFromBase(facilitatorOrigin);
   if (!facilitator.ok || typeof fetchImpl !== 'function') return null;
-  const body = JSON.stringify({ x402Version: 2, paymentPayload: decoded.payload, paymentRequirements: requirement });
+  if (weakenedForPublic(facilitator.kind, { statusOnly, paymentTerms })) return null;
+  const { body } = bodyFor(decoded.payload, requirement, paymentTerms);
+  if (body === undefined) return null;
   return {
+    statusOnly: isOn(statusOnly),
     send: fetchImpl,
     origin: facilitator.base,
     kind: facilitator.kind,
@@ -232,8 +273,9 @@ function prepared({ headerValue, requirement, facilitatorOrigin, fetch: fetchImp
 
 /**
  * For the test-only switch DEMO_SETTLE_ORDER=after (lib/mode.js) only: asks the facilitator to verify,
- * and nothing else. { valid: true } only if verify answers 200 with isValid true; otherwise
- * { valid: false } with a reason code. Never throws; keeps nothing from the payment.
+ * and nothing else. { valid: true } only if verify answers 200 with isValid true (with the test-only
+ * statusOnly option, any 200); otherwise { valid: false } with a reason code. Never throws; keeps nothing
+ * from the payment.
  */
 export async function verifyOnly(options) {
   try {
@@ -248,6 +290,7 @@ export async function verifyOnly(options) {
       p.verifyMs,
       'verify-failed',
     );
+    if (p.statusOnly) return verify.status200 === true ? { valid: true } : { valid: false, reason: verify.reason };
     if (!verify.json) return { valid: false, reason: verify.reason };
     return verify.json.isValid === true ? { valid: true } : { valid: false, reason: 'verify-not-valid' };
   } catch {
@@ -257,8 +300,8 @@ export async function verifyOnly(options) {
 
 /**
  * For the test-only switch DEMO_SETTLE_ORDER=after only: asks the facilitator to settle, once. The
- * caller ignores the answer; it is { settled: true } only for 200 with success true. Never throws;
- * keeps nothing from the payment or the reply.
+ * caller ignores the answer; it is { settled: true } only for 200 with success true (with the test-only
+ * statusOnly option, any 200). Never throws; keeps nothing from the payment or the reply.
  */
 export async function settleOnly(options) {
   try {
@@ -273,6 +316,7 @@ export async function settleOnly(options) {
       p.settleMs,
       'settle-failed',
     );
+    if (p.statusOnly) return { settled: settle.status200 === true };
     return { settled: settle.json?.success === true };
   } catch {
     return { settled: false };
@@ -285,7 +329,9 @@ export async function settleOnly(options) {
  * with success true and a text transaction. Paid returns { paid: true, reason: 'paid', settled }, where
  * settled holds the settle reply's transaction, and its network and payer only if they are text; no
  * other part of the reply is kept. Every other outcome is unpaid, with a reason code and no settled;
- * the caller answers unpaid with its 402. Never throws.
+ * the caller answers unpaid with its 402. With the test-only statusOnly option, a 200 from verify and
+ * then a 200 from settle give { paid: true, reason: PAID_ON_STATUS } with no settled, whatever the
+ * replies say. Never throws.
  */
 export async function decidePaid({
   headerValue,
@@ -294,15 +340,19 @@ export async function decidePaid({
   fetch: fetchImpl,
   timeoutMs,
   settleTimeoutMs,
+  statusOnly,
+  paymentTerms,
 }) {
   const decoded = decodeHeader(headerValue);
   if (!decoded.payload) return unpaid(decoded.reason);
   const facilitator = facilitatorFromBase(facilitatorOrigin);
   // The caller passes fetch in; without one nothing is sent, so a test can never reach the network.
   if (!facilitator.ok || typeof fetchImpl !== 'function') return unpaid('facilitator-missing');
+  if (weakenedForPublic(facilitator.kind, { statusOnly, paymentTerms })) return unpaid('public-facilitator-weakened');
   const send = fetchImpl;
   const { verifyMs, settleMs } = deadlinesFor(facilitator.kind, { timeoutMs, settleTimeoutMs });
-  const body = JSON.stringify({ x402Version: 2, paymentPayload: decoded.payload, paymentRequirements: requirement });
+  const { body, reason } = bodyFor(decoded.payload, requirement, paymentTerms);
+  if (body === undefined) return unpaid(reason);
   const kind = facilitator.kind;
 
   const verify = await callFacilitator(
@@ -315,8 +365,12 @@ export async function decidePaid({
     'verify-failed',
     { thenSettle: true },
   );
-  if (!verify.json) return unpaid(verify.reason);
-  if (verify.json.isValid !== true) return unpaid('verify-not-valid');
+  if (isOn(statusOnly)) {
+    if (verify.status200 !== true) return unpaid(verify.reason);
+  } else {
+    if (!verify.json) return unpaid(verify.reason);
+    if (verify.json.isValid !== true) return unpaid('verify-not-valid');
+  }
 
   const settle = await callFacilitator(
     kind,
@@ -328,6 +382,10 @@ export async function decidePaid({
     'settle-failed',
     { asked: verify.settleSlot },
   );
+  // Test-only: nothing is read from the settle reply, so nothing shows a settlement and no receipt is made.
+  if (isOn(statusOnly)) {
+    return settle.status200 === true ? { paid: true, reason: PAID_ON_STATUS } : unpaid(settle.reason);
+  }
   if (!settle.json) return unpaid(settle.reason);
   if (settle.json.success !== true) return unpaid('settle-not-success');
   if (typeof settle.json.transaction !== 'string') return unpaid('reply-bad-shape');

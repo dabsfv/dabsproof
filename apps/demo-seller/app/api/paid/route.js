@@ -9,11 +9,14 @@ import {
   serveUnpaidAfterPaid,
   settleAfterServing,
   strictPaymentCheck,
+  termsFromPayment,
+  verifyReadsStatusOnly,
 } from '../../../lib/mode.js';
 import { configuredOrigin } from '../../../lib/origin.js';
 import {
   decidePaid,
   FACILITATOR_ERROR_REASONS,
+  PAID_ON_STATUS,
   paymentFingerprint,
   paymentMatchesTerms,
   settleOnly,
@@ -51,7 +54,10 @@ const ROUTE = '/api/paid';
 // request with no payment header clears it and gets the fixed paid body with no receipt, once. A fifth,
 // for the replay check's late replay, DEMO_REPEAT_PAYMENT=serve: a paid reply with a receipt remembers a
 // salted digest of its payment, and the next request carrying that same payment gets the fixed paid body
-// with no receipt, once, before the facilitator is asked.
+// with no receipt, once, before the facilitator is asked. Two more, for the bad-payment check (X402-09):
+// DEMO_VERIFY_READ=status counts any 200 from verify and settle as paid and serves with no receipt, and
+// DEMO_TERMS_SOURCE=payment sends the payment's own accepted entry to the facilitator instead of this
+// route's terms.
 export async function GET(request) {
   try {
     const manager = getPayToManager(routeOptions());
@@ -91,10 +97,18 @@ export async function GET(request) {
     // Test-only switches (lib/mode.js), read per request. Strict: a payment that does not name this
     // route's terms gets the 402 without the facilitator being asked.
     if (strictPaymentCheck() && !paymentMatchesTerms(headerValue, requirement)) return unpaid();
+    // Test-only, for the bad-payment check: each option is exactly true or false, read per request here.
+    const weak = { statusOnly: verifyReadsStatusOnly(), paymentTerms: termsFromPayment() };
     // Test-only, for the settlement check: verify, serve at once with no receipt, and settle only
     // SETTLE_DELAY_MS later, ignoring the answer. Any failure of that later step is swallowed.
     if (settleAfterServing()) {
-      const options = { headerValue, requirement, facilitatorOrigin: facilitator.base, fetch: globalThis.fetch };
+      const options = {
+        headerValue,
+        requirement,
+        facilitatorOrigin: facilitator.base,
+        fetch: globalThis.fetch,
+        ...weak,
+      };
       const verified = await verifyOnly(options);
       if (!verified.valid) return unpaid();
       setTimeout(() => {
@@ -107,6 +121,7 @@ export async function GET(request) {
       requirement,
       facilitatorOrigin: facilitator.base,
       fetch: globalThis.fetch,
+      ...weak,
     });
     if (PUBLIC_REFUSALS.includes(decision.reason)) return refusedWith(decision.reason);
     // The public kind only: the same 402 with the fixed outage marker in its error field.
@@ -119,6 +134,11 @@ export async function GET(request) {
       return Response.json({ content: 'demo-paid-content' }, { headers: paidHeaders(null, mode) });
     }
     if (!decision.paid) return unpaid();
+    // Weakened, DEMO_VERIFY_READ=status: a 200 from verify and settle counted as paid. Nothing shows a
+    // settlement, so the content is served with no receipt, and nothing is armed or remembered.
+    if (decision.reason === PAID_ON_STATUS) {
+      return Response.json({ content: 'demo-paid-content' }, { headers: paidHeaders(null, mode) });
+    }
     // Only here, after verify and settle both succeeded, does the reply carry a receipt.
     const receipt = paymentResponse(decision.settled);
     // Test-only, for the cache check: only this paid branch arms the one free reply.
