@@ -5,6 +5,7 @@ import {
   demoMode,
   facilitatorErrorIsPaid,
   SETTLE_DELAY_MS,
+  serveUnpaidAfterPaid,
   settleAfterServing,
   strictPaymentCheck,
 } from '../../../lib/mode.js';
@@ -18,6 +19,7 @@ import {
 } from '../../../lib/paid.js';
 import { routeOptions } from '../../../lib/payto.js';
 import { refusal, refusedWith } from '../../../lib/respond.js';
+import { arm, takeArmed } from '../../../lib/unpaid-replay.js';
 import { paidHeaders, paymentRequired, paymentResponse } from '../../../lib/x402.js';
 
 export const dynamic = 'force-dynamic';
@@ -41,7 +43,9 @@ const ROUTE = '/api/paid';
 // facilitator check change this, each off by default (lib/mode.js): DEMO_PAYMENT_CHECK=strict compares
 // the payment with this route's terms before the facilitator is asked, and DEMO_FACILITATOR_ERROR=paid
 // serves the content when the facilitator errs or does not answer in time. A third, for the settlement
-// check, DEMO_SETTLE_ORDER=after, serves right after verify and settles a fixed delay later.
+// check, DEMO_SETTLE_ORDER=after, serves right after verify and settles a fixed delay later. A fourth,
+// for the cache check, DEMO_UNPAID_AFTER_PAID=serve: a paid reply arms a one-time flag, and the next
+// request with no payment header clears it and gets the fixed paid body with no receipt, once.
 export async function GET(request) {
   try {
     const manager = getPayToManager(routeOptions());
@@ -57,7 +61,14 @@ export async function GET(request) {
     if (!r.ok) return refusedWith(r.code);
     const unpaid = (reply = r) => new Response(reply.body, { status: reply.status, headers: reply.headers });
     const headerValue = request.headers.get('payment-signature');
-    if (headerValue === null) return unpaid();
+    if (headerValue === null) {
+      // Test-only, for the cache check: one free reply after a paid one. The flag is cleared before the
+      // reply is made, so one paid request unlocks exactly one.
+      if (serveUnpaidAfterPaid() && takeArmed()) {
+        return Response.json({ content: 'demo-paid-content' }, { headers: paidHeaders(null, mode) });
+      }
+      return unpaid();
+    }
     const facilitator = configuredFacilitator(process.env);
     if (!facilitator.ok) return refusedWith(facilitator.code);
     const requirement = JSON.parse(r.body).accepts[0];
@@ -94,6 +105,8 @@ export async function GET(request) {
     if (!decision.paid) return unpaid();
     // Only here, after verify and settle both succeeded, does the reply carry a receipt.
     const receipt = paymentResponse(decision.settled);
+    // Test-only, for the cache check: only this paid branch arms the one free reply.
+    if (serveUnpaidAfterPaid()) arm();
     return Response.json({ content: 'demo-paid-content' }, { headers: paidHeaders(receipt, mode) });
   } catch (error) {
     return refusal(error);

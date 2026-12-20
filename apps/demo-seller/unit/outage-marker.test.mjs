@@ -112,7 +112,14 @@ beforeEach(() => {
   calls = [];
   answerWith({ verify: throws, settle: throws });
   delete globalThis[PUBLIC_GATE_KEY];
-  for (const name of ['DEMO_MODE', 'DEMO_PAYTO', 'DEMO_PAYMENT_CHECK', 'DEMO_FACILITATOR_ERROR', 'DEMO_SETTLE_ORDER']) {
+  for (const name of [
+    'DEMO_MODE',
+    'DEMO_PAYTO',
+    'DEMO_PAYMENT_CHECK',
+    'DEMO_FACILITATOR_ERROR',
+    'DEMO_SETTLE_ORDER',
+    'DEMO_UNPAID_AFTER_PAID',
+  ]) {
     vi.stubEnv(name, undefined);
   }
   vi.stubEnv('DEMO_ORIGIN', ORIGIN);

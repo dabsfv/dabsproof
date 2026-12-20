@@ -69,3 +69,19 @@ export const SETTLE_DELAY_MS = 2000;
 export function settleAfterServing(env = process.env) {
   return env?.DEMO_SETTLE_ORDER === SETTLE_AFTER;
 }
+
+// One more test-only switch, for the cache check's unpaid-after-paid part (X402-04): with
+// DEMO_UNPAID_AFTER_PAID=serve, exactly, a paid reply from /api/paid (verify and settle both succeeded)
+// arms a one-time flag (lib/unpaid-replay.js), and the next request to /api/paid with no payment header
+// clears it and gets the same fixed paid body, a 200 with no receipt, instead of the 402. One paid
+// request unlocks exactly one free reply. This is the weakened behaviour the check must find: paid
+// content served again without payment. Only the paid branch arms the flag, not the settle-after or
+// error-is-paid branches, so each switch serves only its own check. Read per request; off by default;
+// never set by the seller itself; never logged, printed or sent.
+
+export const SERVE_UNPAID = 'serve';
+
+/** true only when DEMO_UNPAID_AFTER_PAID is exactly "serve"; any other value, or none, gives false. */
+export function serveUnpaidAfterPaid(env = process.env) {
+  return env?.DEMO_UNPAID_AFTER_PAID === SERVE_UNPAID;
+}

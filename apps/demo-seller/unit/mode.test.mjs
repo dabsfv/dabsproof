@@ -2,7 +2,16 @@
 // started and nothing is sent. The environment is passed in, so process.env is never changed here.
 import { decodePaymentRequiredHeader } from '@x402/core/http';
 import { describe, expect, it } from 'vitest';
-import { demoMode, WEAKENED } from '../lib/mode.js';
+import {
+  demoMode,
+  facilitatorErrorIsPaid,
+  SERVE_UNPAID,
+  serveUnpaidAfterPaid,
+  settleAfterServing,
+  sharedPayTo,
+  strictPaymentCheck,
+  WEAKENED,
+} from '../lib/mode.js';
 import { paidHeaders, paymentRequired } from '../lib/x402.js';
 
 const entry = {
@@ -30,6 +39,42 @@ describe('demoMode', () => {
 
   it('names the one value', () => {
     expect(WEAKENED).toBe('weakened');
+  });
+});
+
+describe('serveUnpaidAfterPaid', () => {
+  it.each([
+    { name: 'the exact word', env: { DEMO_UNPAID_AFTER_PAID: 'serve' }, on: true },
+    { name: 'a capital letter', env: { DEMO_UNPAID_AFTER_PAID: 'Serve' }, on: false },
+    { name: 'a leading space', env: { DEMO_UNPAID_AFTER_PAID: ' serve' }, on: false },
+    { name: 'a trailing space', env: { DEMO_UNPAID_AFTER_PAID: 'serve ' }, on: false },
+    { name: 'empty', env: { DEMO_UNPAID_AFTER_PAID: '' }, on: false },
+    { name: 'unset', env: {}, on: false },
+    { name: 'one', env: { DEMO_UNPAID_AFTER_PAID: '1' }, on: false },
+    { name: 'true', env: { DEMO_UNPAID_AFTER_PAID: 'true' }, on: false },
+    { name: 'served', env: { DEMO_UNPAID_AFTER_PAID: 'served' }, on: false },
+  ])('$name gives $on', ({ env, on }) => {
+    expect(serveUnpaidAfterPaid(env)).toBe(on);
+  });
+
+  it('names the one value, and reads only its own variable', () => {
+    expect(SERVE_UNPAID).toBe('serve');
+    const others = {
+      DEMO_MODE: 'serve',
+      DEMO_PAYTO: 'serve',
+      DEMO_PAYMENT_CHECK: 'serve',
+      DEMO_FACILITATOR_ERROR: 'serve',
+      DEMO_SETTLE_ORDER: 'serve',
+    };
+    expect(serveUnpaidAfterPaid(others)).toBe(false);
+    const only = { DEMO_UNPAID_AFTER_PAID: 'serve' };
+    expect([
+      demoMode(only),
+      sharedPayTo(only),
+      strictPaymentCheck(only),
+      facilitatorErrorIsPaid(only),
+      settleAfterServing(only),
+    ]).toEqual(['default', false, false, false, false]);
   });
 });
 
