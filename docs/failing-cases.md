@@ -29,6 +29,9 @@ Read this first:
 - **Seller setting:** the switch that plants the fault.
 - **Not covered:** what the failing case does not show.
 
+A test in this repository reads this table and fails if a yes row names a file that is missing or does not
+hold the expected result, so the table and the tests stay in step.
+
 Test files whose names end in `.fork.test.mjs` run only when the owner of this repository asks for them. The
 automatic checks on each change to the repository do not run them. The X402-06 tests run on every change.
 

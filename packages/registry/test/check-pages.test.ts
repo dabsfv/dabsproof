@@ -93,6 +93,7 @@ describe('check pages', () => {
       'docs/checks/index.md',
       'docs/threat-model.md',
       'docs/public-run-2026-12-07.md',
+      'docs/failing-cases.md',
       'packages/runner/docs/public-run.md',
       'SECURITY.md',
       'CONTRIBUTING.md',
