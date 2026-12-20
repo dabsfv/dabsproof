@@ -1,5 +1,8 @@
 // judgeInvalidSignature, refusedCleanly and notRun on hand-built facts: every verdict branch, the rule
-// that a 402 counts only after a paid ordinary payment, and input of the wrong shape.
+// that a 402 counts only after a paid ordinary payment, and input of the wrong shape. Last, a real result of
+// each verdict passes core's live result schema, which checks the sub-check against the registry.
+import { LiveCheckResultSchema } from '@dabsproof/core';
+import { getCheck } from '@dabsproof/registry';
 import { describe, expect, it } from 'vitest';
 import { type BadPaymentFacts, judgeInvalidSignature, notRun, refusedCleanly } from '../src/live-x402-09.js';
 
@@ -214,5 +217,23 @@ describe('refusedCleanly and notRun', () => {
     ]);
     expect(r.counts).toEqual({ copies: 0, sent: 0, delivered: 0, refused: 0, unclear: 0 });
     expect([notRun('x', 'y').checkVersion, notRun('x', 'y').settlementPath]).toEqual([0, null]);
+  });
+});
+
+describe("judgeInvalidSignature: results pass core's live result schema", () => {
+  it.each([
+    { name: 'found-no-problem', bad: facts(), working: 'paid', outcome: 'found-no-problem' },
+    {
+      name: 'found-a-problem',
+      bad: facts({ status: 200, bodyLength: 31 }),
+      working: 'not-made',
+      outcome: 'found-a-problem',
+    },
+  ])("a $name result, with the registry's version, is accepted as it is", ({ bad, working, outcome }) => {
+    const entry = getCheck('X402-09');
+    if (entry === undefined || !('version' in entry)) throw new Error('X402-09 is not in the registry');
+    const r = judgeInvalidSignature({ checkVersion: entry.version, settlementPath: 'local-facilitator', bad, working });
+    expect(r.outcome).toBe(outcome);
+    expect(LiveCheckResultSchema.parse(r)).toEqual(r);
   });
 });

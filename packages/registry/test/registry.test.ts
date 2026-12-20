@@ -15,7 +15,7 @@ const full = checks.filter((c) => c.status === 'active' || c.status === 'experim
 const sellerText = (e: RegistryEntry): string => JSON.stringify(e);
 
 describe('registry entries', () => {
-  it('has the nine expected IDs, each once', () => {
+  it('has the ten expected IDs, each once', () => {
     const ids = checks.map((c) => c.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids).toEqual([
@@ -27,6 +27,7 @@ describe('registry entries', () => {
       'X402-06',
       'X402-07',
       'X402-08',
+      'X402-09',
       'X402-03.upstream-binding',
     ]);
   });
@@ -35,8 +36,8 @@ describe('registry entries', () => {
     expect(getCheck('X402-08')?.status).toBe('retired');
   });
 
-  it('marks 01 to 07 experimental until they have an implementation', () => {
-    expect(full.map((c) => c.status)).toEqual(Array(7).fill('experimental'));
+  it('marks 01 to 07 and 09 experimental until they have an implementation', () => {
+    expect(full.map((c) => c.status)).toEqual(Array(8).fill('experimental'));
   });
 
   it('gives the upstream-binding watch entry the status "could not verify"', () => {

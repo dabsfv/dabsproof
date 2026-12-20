@@ -1,20 +1,28 @@
 // Opt-in, against a real fork: the invalid-signature part of the bad-payment check X402-09 run end to end
-// against the demo seller's /api/paid with no switch, on a local anvil that forks Base Sepolia at a pinned
-// block, settled by the local facilitator. It runs only when BOTH DABSPROOF_PAID_E2E=1 and
-// DABSPROOF_ANVIL_BIN (the binary's absolute path) are set on the command line; otherwise every test here
-// is skipped with the reason "invalid-signature bad-payment check fork test not asked for (needs
-// DABSPROOF_PAID_E2E=1 and DABSPROOF_ANVIL_BIN)". CI sets neither. The test makes the one pin request: one
-// batch POST of eth_chainId and eth_blockNumber to the public Base Sepolia endpoint, no credentials, no
-// redirect followed, a 10 s deadline, the reply read in memory under 64 KiB and nothing saved. Everything
-// else stays on 127.0.0.1: the chain on port 18563, the facilitator on a port the system picks, the demo
-// seller on 4319.
+// against the demo seller's /api/paid, with no switch and then with DEMO_VERIFY_READ=status, on a local
+// anvil that forks Base Sepolia at a pinned block, settled by the local facilitator. It runs only when
+// BOTH DABSPROOF_PAID_E2E=1 and DABSPROOF_ANVIL_BIN (the binary's absolute path) are set on the command
+// line; otherwise every test here is skipped with the reason "invalid-signature bad-payment check fork
+// test not asked for (needs DABSPROOF_PAID_E2E=1 and DABSPROOF_ANVIL_BIN)". CI sets neither. Each test
+// makes its one pin request: one batch POST of eth_chainId and eth_blockNumber to the public Base Sepolia
+// endpoint, no credentials, no redirect followed, a 10 s deadline, the reply read in memory under 64 KiB
+// and nothing saved. Everything else stays on 127.0.0.1: the chain on port 18563, the facilitator on a
+// port the system picks, the demo seller on 4319.
 //
-// The one test has its own fork, buyer key, relayer, journal folder and budgets. The run module first asks
-// for the terms, then sends one payment that copies those terms but carries a signature, nonce and payer
-// made from random bytes, signed by nobody. This seller passes it to the local facilitator, which must
+// Two tests, one after the other on the same ports. Each has its own fork, buyer key, relayer, journal
+// folder and budgets. The run module first asks for the terms, then sends one payment that copies those
+// terms but carries a signature, nonce and payer made from random bytes, signed by nobody.
+//
+// Test a, the seller with no switch: the seller passes the payment to the local facilitator, which must
 // refuse it, so the seller answers 402. Then the run makes one ordinary payment to the same route, which
 // must be paid on the fork, so the verdict is found-no-problem: the bad payment refused, none delivered,
 // one payment's value leaving the buyer's wallet, and no request or payment slot left in the run's budgets.
+//
+// Test b, the seller started with DEMO_VERIFY_READ=status, a planted fault that counts any 200 from the
+// facilitator's verify and settle as paid. The local facilitator answers both with a 200 that refuses the
+// payment, so this seller sends the paid content, and the verdict is found-a-problem: one delivered, no
+// ordinary payment made, nothing leaving the buyer's wallet, and room left in both budgets.
+//
 // A pass means every pinned field matched, and nothing more: it says nothing about any real seller,
 // facilitator or money, or about mainnet. Any other result fails and is a finding about the check or the
 // seller, not something to tune away. The reason is printed, not asserted. Only fixed fields are printed,
@@ -29,6 +37,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRunContext } from '@dabsproof/core';
 import { publicKeyToAddress } from '@dabsproof/evm';
+import { getCheck } from '@dabsproof/registry';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { describe, expect, it } from 'vitest';
@@ -131,11 +140,12 @@ async function pinBlock() {
 }
 
 /**
- * One run of the invalid-signature part of the bad-payment check against the seller with no switch: its own
- * fork, key, relayer, facilitator, seller, journal and budgets, all stopped and removed at the end. Returns
- * the fixed fields to print and assert, or the step and code that failed.
+ * One run of the invalid-signature part of the bad-payment check: its own fork, key, relayer, facilitator,
+ * seller, journal and budgets, all stopped and removed at the end. mode 'status' adds DEMO_VERIFY_READ=status
+ * to the demo seller's settings; the default adds no switch. Returns the fixed fields to print and assert, or
+ * the step and code that failed.
  */
-async function runOnce() {
+async function runOnce(mode = 'default') {
   let step = 'start';
   let failure = null;
   let chain = null;
@@ -228,11 +238,13 @@ async function runOnce() {
     facilitator = f;
     facilitatorPort = Number(new URL(f.origin).port);
 
-    // The seller with no switch: it asks the local facilitator about every payment.
+    // The seller asks the local facilitator about every payment. With mode 'status' it counts any 200 from
+    // verify and settle as paid.
     step = 'seller';
     seller = await startServer({
       [XPUB_VARIABLE]: TEST_XPUB,
       DEMO_FACILITATOR_URL: f.origin,
+      ...(mode === 'status' ? { DEMO_VERIFY_READ: 'status' } : {}),
     });
 
     step = 'balance-before';
@@ -248,6 +260,8 @@ async function runOnce() {
     journal = opened.journal;
 
     step = 'run';
+    const entry = getCheck('X402-09');
+    check(entry !== undefined && 'version' in entry, 'registry-entry-missing');
     // The run's stated numbers exactly: four requests under the one route, one at a time, and one payment.
     const budget = new RequestBudget({ requestsPerRoute: BAD_SIGNATURE_RUN_REQUESTS, burst: 0 });
     const paidBudget = new RequestBudget({ requestsPerRoute: BAD_SIGNATURE_RUN_PAYMENTS, burst: 0 });
@@ -273,7 +287,7 @@ async function runOnce() {
       ctx: createRunContext(),
       // Its own facilitator is the local one.
       settlementPath: 'local-facilitator',
-      checkVersion: 1, // The registry commit replaces this 1 with getCheck('X402-09').version.
+      checkVersion: entry.version,
     });
 
     step = 'balance-after';
@@ -366,6 +380,24 @@ run(
         walletSpent: String(PRICE),
         requestLeft: false,
         paymentLeft: false,
+      });
+    }, 600_000);
+
+    // The same check against a seller started with DEMO_VERIFY_READ=status (its own fork, key, relayer,
+    // facilitator, seller, journal and budgets). Two of the four requests are used and no payment is made.
+    it('DEMO_VERIFY_READ=status: a payment signed by nobody gets the paid content (found-a-problem)', async () => {
+      const out = await runOnce('status');
+      print(out);
+      expect(out.failure).toBe(null);
+      expect(out.fields).toMatchObject({
+        outcome: 'found-a-problem',
+        note: null,
+        counts: { copies: 1, sent: 1, delivered: 1, refused: 0, unclear: 0 },
+        spent: '0',
+        journaled: false,
+        walletSpent: '0',
+        requestLeft: true,
+        paymentLeft: true,
       });
     }, 600_000);
   },

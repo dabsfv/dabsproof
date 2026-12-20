@@ -65,6 +65,13 @@
     "severity": null,
     "subChecks": []
   },
+  "X402-09": {
+    "version": 1,
+    "status": "experimental",
+    "kind": "live",
+    "severity": "high",
+    "subChecks": ["X402-09.invalid-signature"]
+  },
   "X402-03.upstream-binding": {
     "version": 1,
     "status": "watch",

@@ -7,9 +7,9 @@ Read this first:
 
 - The planted faults are in a demo seller we built ourselves. Each one is switched on by a setting that is
   off unless a test turns it on.
-- The yes rows for X402-01 to X402-04 run on a local copy of Base Sepolia, a test network, with test USDC that
-  has no value. The X402-06 rows use no test network: a stand-in facilitator on this computer, reached only
-  over this computer's own loopback address, and a made-up payment.
+- The yes rows for X402-01 to X402-04 and X402-09 run on a local copy of Base Sepolia, a test network, with
+  test USDC that has no value. The X402-06 rows use no test network: a stand-in facilitator on this
+  computer, reached only over this computer's own loopback address, and a made-up payment.
 - A yes means a test is built that expects the check to find that planted fault, next to a test that
   expects the usual demo seller to give its usual result. It says nothing about any real seller, facilitator
   or money.
@@ -62,6 +62,7 @@ automatic checks on each change to the repository do not run them. The X402-06 t
 | `X402-06.facilitator-config-source` | no | none | none | Not built. |
 | `X402-07.burst-over-cap` | no | none | none | Not built. |
 | `X402-07.single-over-remaining` | no | none | none | Not built. |
+| `X402-09.invalid-signature` | yes | `packages/runner/test/x402-09-invalid-signature.fork.test.mjs`, both cases | Counts any 200 from the facilitator's verify and settle as paid, whatever the reply says (`DEMO_VERIFY_READ=status`) | One planted fault only. An expired payment, another payee, another asset, another network, a correctly signed payment for less than the terms ask, and any outside seller are not covered. |
 
 ## Runs on record
 
@@ -73,6 +74,7 @@ A test that is built has not always been run. Of the yes rows:
   copy of the test network. See [the record of those runs](fork-runs-2026-12-20.md).
 - X402-03 cross-route and X402-04 paid headers: the failing case also matched on 7 December 2026, in
   [the November comparison](repro-nov-2026-12-07.md).
+- X402-09 invalid signature: built, with no run on record yet.
 
 A pass on one day does not say that the next change still passes, because the fork tests are not run
 automatically.

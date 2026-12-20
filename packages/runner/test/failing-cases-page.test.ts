@@ -154,6 +154,19 @@ const PINS: Record<string, { failing: Pin; usual: Pin }> = {
       pattern: /facts\(r\.facilitatorError\)\)\.toEqual\(\[\s+'found-no-problem'/,
     },
   },
+  'X402-09.invalid-signature': {
+    failing: {
+      file: `${T}x402-09-invalid-signature.fork.test.mjs`,
+      title: 'DEMO_VERIFY_READ=status: a payment signed by nobody gets the paid content (found-a-problem)',
+      pattern: /runOnce\('status'\)[\s\S]*outcome: 'found-a-problem'/,
+    },
+    usual: {
+      file: `${T}x402-09-invalid-signature.fork.test.mjs`,
+      title:
+        'default seller: a payment signed by nobody gets a 402, then an ordinary payment is paid (found-no-problem)',
+      pattern: /runOnce\(\)[\s\S]*outcome: 'found-no-problem'/,
+    },
+  },
 };
 // Tests that expect a found a problem somewhere in their text but are not a planted-fault case, with the reason.
 const NOT_A_PLANTED_FAULT = [

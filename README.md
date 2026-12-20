@@ -22,7 +22,7 @@ This is work in progress.
   service that checks and settles payments. The first run had 4 rows that found no problem and 5 that could
   not verify, and the second had 5 and 4. Some of those that could not verify were left out on purpose. See
   [the run record](docs/public-run-2026-12-07.md).
-- Two of the seven checks are not tested.
+- Two of the eight checks are not tested, and X402-09 has no run on record yet.
 
 ## Where to use it
 
@@ -50,6 +50,7 @@ outside site, with test USDC on Base Sepolia.
 | [X402-05](docs/checks/x402-05.md) | The payment header is read once and kept out of logs | Not tested |
 | [X402-06](docs/checks/x402-06.md) | The seller checks the facilitator's answer | Live-tested, static part not built |
 | [X402-07](docs/checks/x402-07.md) | One pay-by-use payment, one delivery, one settlement | Not tested |
+| [X402-09](docs/checks/x402-09.md) | A payment whose signature is not valid is refused | Built for the demo seller on a local fork only; no run on record yet |
 
 X402-06 found a problem in our own demo seller, as expected: by default it trusts whatever its facilitator
 approves.
