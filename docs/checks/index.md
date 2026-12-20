@@ -29,3 +29,4 @@ The runs on a public facilitator are in [the run record](../public-run-2026-12-0
 The runs on our own test seller on an outside site are in [the outside-runs record](../outside-runs-2026-12.md),
 made with [the paid command](../../packages/runner/docs/site-check.md).
 The November comparison, run on a local fork, is in [its own record](../repro-nov-2026-12-07.md).
+Which parts of each check have a planted-fault test, and which do not, is on [the failing-cases page](../failing-cases.md).

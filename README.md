@@ -16,6 +16,8 @@ This is work in progress.
   others have already published.
 - [The faulty-copy record](docs/outside-runs-faulty-copy-2026-12.md) is a record of two runs on a deliberately
   faulty copy of our own test seller.
+- [The failing-cases page](docs/failing-cases.md) lists which parts of each check have a planted-fault test
+  and which do not.
 - X402-01, X402-03 and X402-04 have been run twice with the seller using a public facilitator, the payment
   service that checks and settles payments. The first run had 4 rows that found no problem and 5 that could
   not verify, and the second had 5 and 4. Some of those that could not verify were left out on purpose. See

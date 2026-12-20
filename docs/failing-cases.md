@@ -1,0 +1,83 @@
+# Failing cases for each check
+
+This page lists every part of every check, and whether we have built a failing case for it: a demo seller
+with a fault we planted on purpose, and a test that expects the check to find that fault.
+
+Read this first:
+
+- The planted faults are in a demo seller we built ourselves. Each one is switched on by a setting that is
+  off unless a test turns it on.
+- The yes rows for X402-01 to X402-04 run on a local copy of Base Sepolia, a test network, with test USDC that
+  has no value. The X402-06 rows use no test network: a stand-in facilitator on this computer, reached only
+  over this computer's own loopback address, and a made-up payment.
+- A yes means a test is built that expects the check to find that planted fault, next to a test that
+  expects the usual demo seller to give its usual result. It says nothing about any real seller, facilitator
+  or money.
+- The cells marked sample lists only or no are the limits.
+
+## How to read the table
+
+- **Failing case built and pinned:** one of three values.
+  - **yes:** both tests exist: one that expects found a problem from the seller with the planted fault, and
+    one that expects the usual result from the seller with the setting off. If either is missing, the cell
+    is not yes.
+  - **sample lists only:** the check's logic is built and tested with a problem case and a no-problem case
+    on made-up route lists, but never against a running seller with a planted fault.
+  - **no:** not built, or no problem case exists.
+- **Tests:** for a yes, the file with the failing case, then the file with the usual seller. Sometimes they
+  are one file. For sample lists only, the files that test the logic on made-up route lists.
+- **Seller setting:** the switch that plants the fault.
+- **Not covered:** what the failing case does not show.
+
+Test files whose names end in `.fork.test.mjs` run only when the owner of this repository asks for them. The
+automatic checks on each change to the repository do not run them. The X402-06 tests run on every change.
+
+## The table
+
+| Check and part | Failing case built and pinned | Tests | Seller setting | Not covered |
+| --- | --- | --- | --- | --- |
+| `X402-01.burst` | yes | `packages/runner/test/x402-01-settle-after.fork.test.mjs`; usual seller: `packages/runner/test/x402-01.fork.test.mjs` | Serves after the facilitator's check and settles 2 seconds later (`DEMO_SETTLE_ORDER=after`) | One planted fault only. The test pins the result and its reason, not how many copies were served. A seller that settles before serving but keeps no record of used payments is not built. |
+| `X402-01.late-replay` | yes | `packages/runner/test/x402-01-repeat-payment.fork.test.mjs`; usual seller: `packages/runner/test/x402-01.fork.test.mjs` | Serves a payment it has already been paid with again (`DEMO_REPEAT_PAYMENT=serve`) | One repeat, sent straight after the paid copy. How a facilitator's settle answers a repeated payment. |
+| `X402-02.code-order` | no | none | none | Not built. Nothing reads a seller's code. |
+| `X402-02.balance-race` | yes | `packages/runner/test/x402-02.fork.test.mjs`, both cases | Serves before it settles (`DEMO_SETTLE_ORDER=after`), with a buyer wallet funded for one payment | The same planted fault as the burst row. Never run with a public facilitator. |
+| `X402-03.cross-route` | yes | `packages/runner/test/x402-03-cross.fork.test.mjs`, both cases | Two routes share one receiving address (`DEMO_PAYTO=shared`) | One pair of routes on one seller. The static half is tested on made-up route lists only, in `packages/core/test/x402-03.test.ts`. |
+| `X402-03.dup-index` | sample lists only | `packages/core/test/x402-03.test.ts`; `packages/core/test/static-1-3.test.ts` | none | No running seller was tested. |
+| `X402-03.dynamic-per-pattern` | sample lists only | `packages/core/test/static-1-3.test.ts` | none | No running seller was tested. |
+| `X402-03.query-variants` | yes | `packages/runner/test/x402-03.fork.test.mjs`, both cases | The query route ignores the query (`DEMO_QUERY_BINDING=ignore`) | The usual seller here is the query route with its binding on. On the demo seller's main paid route this part could not verify, because that route serves the same content for any query. It cannot run on an outside site. |
+| `X402-03.tiers` | sample lists only | `packages/core/test/static-1-3.test.ts` | none | No running seller was tested. |
+| `X402-03.stale-mapping` | sample lists only | `packages/core/test/static-1-3.test.ts` | none | No running seller was tested. |
+| `X402-03.unassigned-address` | no | none | none | Not built. |
+| `X402-03.index-range-overlap` | sample lists only | `packages/core/test/static-1-3.test.ts` | none | No running seller was tested. |
+| `X402-03.shared-payout` | no | none | none | Not built. |
+| `X402-04.paid-headers` | yes | `packages/runner/test/x402-04.fork.test.mjs`, both cases | Sends no cache header on a paid reply (`DEMO_MODE=weakened`) | One planted fault only: no header at all. A header that is present but lets a shared cache store the reply is not planted here. |
+| `X402-04.unpaid-after-paid` | yes | `packages/runner/test/x402-04-serve-unpaid.fork.test.mjs`; usual seller: `packages/runner/test/x402-04.fork.test.mjs` | Gives the paid content to a later request with no payment (`DEMO_UNPAID_AFTER_PAID=serve`) | One later request, sent straight after the paid one. |
+| `X402-05.duplicate-header` | no | none | none | Not built. |
+| `X402-05.legacy-header` | no | none | none | Not built. |
+| `X402-05.logging` | no | none | none | Not built. |
+| `X402-06.standin-always-valid` | yes | `packages/runner/test/probe.e2e.test.mjs`, both cases | The usual demo seller trusts whatever its facilitator approves, so here the usual seller is the one with the fault. The contrast is a seller that first checks that the payment names the route's terms (`DEMO_PAYMENT_CHECK=strict`). | A stand-in facilitator and a made-up payment only, never a real facilitator. |
+| `X402-06.facilitator-error` | yes | `packages/runner/test/probe.e2e.test.mjs`, both cases | Treats a facilitator error or no answer as paid (`DEMO_FACILITATOR_ERROR=paid`) | A stand-in only, and only an error and a timeout. Against the seller that checks terms first, the error path is never reached, so the result there is could not verify. |
+| `X402-06.facilitator-config-source` | no | none | none | Not built. |
+| `X402-07.burst-over-cap` | no | none | none | Not built. |
+| `X402-07.single-over-remaining` | no | none | none | Not built. |
+
+## Runs on record
+
+A test that is built has not always been run. Of the yes rows:
+
+- X402-06, both parts: run on every change to the repository.
+- X402-03 cross-route and X402-04 paid headers: the failing case matched on 7 December 2026, in
+  [the November comparison](repro-nov-2026-12-07.md).
+- X402-01 burst: the test file notes that its first run found a problem, with all ten copies served. There is
+  no separate record of that run.
+- X402-01 late replay, X402-02 balance race, X402-03 query variants and X402-04 unpaid after paid: no run is
+  on record here. Until one is, treat their result as could not verify.
+
+## What is not on this page
+
+- X402-08 is retired and has no row. The watch entry `X402-03.upstream-binding` gives information only and
+  never reports a problem, so it has no row either.
+- [The faulty-copy record](outside-runs-faulty-copy-2026-12.md) describes two runs on a deliberately faulty
+  copy of our own test seller on an outside site. Those were single runs, not pinned tests, so they are not
+  counted here.
+- No row says anything about a seller that is not ours. The checks and what they found on our own sellers
+  are in [the checks index](checks/index.md).
