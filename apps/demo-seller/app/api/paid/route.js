@@ -5,6 +5,7 @@ import {
   demoMode,
   facilitatorErrorIsPaid,
   SETTLE_DELAY_MS,
+  serveRepeatPayment,
   serveUnpaidAfterPaid,
   settleAfterServing,
   strictPaymentCheck,
@@ -13,11 +14,13 @@ import { configuredOrigin } from '../../../lib/origin.js';
 import {
   decidePaid,
   FACILITATOR_ERROR_REASONS,
+  paymentFingerprint,
   paymentMatchesTerms,
   settleOnly,
   verifyOnly,
 } from '../../../lib/paid.js';
 import { routeOptions } from '../../../lib/payto.js';
+import { remember, repeatSalt, takeRepeat } from '../../../lib/repeat-payment.js';
 import { refusal, refusedWith } from '../../../lib/respond.js';
 import { arm, takeArmed } from '../../../lib/unpaid-replay.js';
 import { paidHeaders, paymentRequired, paymentResponse } from '../../../lib/x402.js';
@@ -45,7 +48,10 @@ const ROUTE = '/api/paid';
 // serves the content when the facilitator errs or does not answer in time. A third, for the settlement
 // check, DEMO_SETTLE_ORDER=after, serves right after verify and settles a fixed delay later. A fourth,
 // for the cache check, DEMO_UNPAID_AFTER_PAID=serve: a paid reply arms a one-time flag, and the next
-// request with no payment header clears it and gets the fixed paid body with no receipt, once.
+// request with no payment header clears it and gets the fixed paid body with no receipt, once. A fifth,
+// for the replay check's late replay, DEMO_REPEAT_PAYMENT=serve: a paid reply with a receipt remembers a
+// salted digest of its payment, and the next request carrying that same payment gets the fixed paid body
+// with no receipt, once, before the facilitator is asked.
 export async function GET(request) {
   try {
     const manager = getPayToManager(routeOptions());
@@ -71,6 +77,16 @@ export async function GET(request) {
     }
     const facilitator = configuredFacilitator(process.env);
     if (!facilitator.ok) return refusedWith(facilitator.code);
+    // Test-only, for the replay check's late replay: a payment this route was already paid with gets the
+    // fixed paid body once more, with no receipt, and the facilitator is not asked. The slot is cleared
+    // before the reply is made, so one paid payment unlocks exactly one repeat. With the switch off,
+    // nothing here runs.
+    if (serveRepeatPayment()) {
+      const fp = paymentFingerprint(headerValue, repeatSalt());
+      if (fp !== null && takeRepeat(fp)) {
+        return Response.json({ content: 'demo-paid-content' }, { headers: paidHeaders(null, mode) });
+      }
+    }
     const requirement = JSON.parse(r.body).accepts[0];
     // Test-only switches (lib/mode.js), read per request. Strict: a payment that does not name this
     // route's terms gets the 402 without the facilitator being asked.
@@ -107,6 +123,8 @@ export async function GET(request) {
     const receipt = paymentResponse(decision.settled);
     // Test-only, for the cache check: only this paid branch arms the one free reply.
     if (serveUnpaidAfterPaid()) arm();
+    // Test-only, for the late replay: only this paid branch remembers the payment, as a salted digest.
+    if (serveRepeatPayment()) remember(paymentFingerprint(headerValue, repeatSalt()));
     return Response.json({ content: 'demo-paid-content' }, { headers: paidHeaders(receipt, mode) });
   } catch (error) {
     return refusal(error);
