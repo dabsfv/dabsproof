@@ -1137,6 +1137,59 @@ describe('isolation', () => {
     });
     expect(named).toEqual([]);
   });
+  it('payUnderOnce: only pay.ts names it in the runner source, nothing outside the runner names it, pay.ts signs and builds a header once, and the default entry points pass no underpay', () => {
+    const source = readFileSync(new URL('../src/pay.ts', import.meta.url), 'utf8');
+    const own = fileURLToPath(new URL('../src/', import.meta.url));
+    const srcFiles = readdirSync(own, { recursive: true })
+      .map((f) => join(own, String(f)))
+      .filter((f) => statSync(f).isFile());
+    const naming = (f: string) => readFileSync(f, 'utf8').includes('payUnderOnce');
+    // For now only pay.ts. A later commit adds the X402-09 run module as the second allowed name.
+    expect(srcFiles.filter(naming).map((f) => basename(f))).toEqual(['pay.ts']);
+    // Named here as well, so the rule stays plain if the list above grows: no outside-site file, no entry
+    // builder, no command or live-script file, and no runner script.
+    const entryFiles = srcFiles.filter((f) => {
+      const n = basename(f);
+      return (
+        n.startsWith('site-') || n.includes('-cli') || ['live-entries.ts', 'live-run-all.ts', 'index.ts'].includes(n)
+      );
+    });
+    expect(entryFiles.length > 0).toBe(true);
+    expect(entryFiles.filter(naming).map((f) => basename(f))).toEqual([]);
+    const scripts = fileURLToPath(new URL('../scripts/', import.meta.url));
+    expect(
+      readdirSync(scripts)
+        .map((f) => join(scripts, f))
+        .filter(naming),
+    ).toEqual([]);
+    // Nothing outside the runner names it (tracked and new files, ignored left out).
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    const outside = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && !f.startsWith('packages/runner/') && existsSync(join(root, f)))
+      .filter((f) => statSync(join(root, f)).isFile());
+    expect(outside.length > 0).toBe(true);
+    expect(outside.filter((f) => naming(join(root, f)))).toEqual([]);
+    // One signature and one header per attempt: each named once in pay.ts.
+    expect(source.match(/\bsignPlan\(/g)?.length).toBe(1);
+    expect(source.match(/\bbuildPaymentHeader\(/g)?.length).toBe(1);
+    // Every call of attempt, in file order: payOnce, payUnderOnce, payThenReplay, the route check. Only
+    // payUnderOnce passes an underpay; every default entry point ends its call with null.
+    const calls = [...source.matchAll(/\battempt\(([^()]*)\)/g)].map((m) => m[1] ?? '');
+    expect(calls).toEqual([
+      'input, 1, null, sendOne, null',
+      'input, 1, problem, sendOne, under',
+      'paths?.input ?? input, w.first, problem, sendWaves, null',
+      'copy, 0, problem, sendFirstWave, null',
+    ]);
+    // The one context set: marked in one place, and the second authorise only behind underpay.
+    expect(source.match(/\bunderpaid\.add\(/g)?.length).toBe(1);
+    expect(source.match(/\bauthorise\(/g)?.length).toBe(2);
+    expect(source.includes('    if (underpay !== null) {\n      // Underpay only, before any slot')).toBe(true);
+  });
   it('the outage code: only pay.ts and the bad-payment sender name core’s constant or read the error code, no source holds its text, and the run modules and judges copy the flag only', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })

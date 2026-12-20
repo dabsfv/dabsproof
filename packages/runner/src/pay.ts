@@ -33,8 +33,19 @@
 // A paid request answered with a 402 whose payment terms carry core's FACILITATOR_UNAVAILABLE code, exactly,
 // gets unavailable: true on its result or copy. The field is absent otherwise. It is the seller's word,
 // and it changes no outcome, spent value or journal line here.
+//
+// payUnderOnce, for the bad-payment check's own-terms part: payOnce's steps for ONE payment correctly
+// signed for less than the chosen entry asks. The amount is passed in by the caller as input.underpay, a
+// whole number of base units over 0 and at most the per-signature hard limit; a caller's fixed constant
+// is for local use only (127.0.0.1 or a local fork), like every target here. It must be strictly below
+// the chosen entry's amount, checked after the terms and before any slot, fingerprint or signature, and
+// authorise then runs again on the lower amount, so every policy check applies to the amount signed. The
+// echoed accepted entry carries the same lower amount, so the header builder's own check (the signed
+// value must equal the echoed amount) runs unchanged. One underpayment per run context; a second is
+// refused before anything is sent. payOnce, payThenReplay and the route check never sign a lower amount:
+// they pass no underpay, so they sign the chosen entry's own amount and echo that entry unchanged.
 import { FACILITATOR_UNAVAILABLE, type RequestRecord, RunContext, recordRequest } from '@dabsproof/core';
-import { authorise } from './authorise.js';
+import { authorise, MAX_PER_SIGNATURE_UNITS } from './authorise.js';
 import { HARD_LIMITS, RequestBudget } from './budget.js';
 import type { JournalHandle } from './journal.js';
 import { buildPaymentHeader } from './payment-header.js';
@@ -130,6 +141,17 @@ const PAYMENT_HEADERS = ['payment-signature', 'x-payment', 'payment-required'];
 /** sendLocal codes given before anything left the machine. */
 const NOTHING_SENT = ['path-invalid', 'host-header-not-allowed', 'route-request-limit', 'burst-limit'];
 const DECIMAL = /^(?:0|[1-9][0-9]{0,77})$/;
+/** An underpay amount's shape: digits only, no sign, point, exponent, space or leading zero, and not 0. */
+const WHOLE = /^[1-9][0-9]{0,77}$/;
+/** The run contexts that have made, or begun, their one underpayment. */
+const underpaid = new WeakSet<RunContext>();
+
+/** The underpay amount read from the caller, or null: a string over 0 and at most the per-signature hard limit. */
+function underpayOf(v: unknown): bigint | null {
+  if (typeof v !== 'string' || !WHOLE.test(v)) return null;
+  const n = BigInt(v);
+  return n > 0n && n <= MAX_PER_SIGNATURE_UNITS ? n : null;
+}
 
 const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 function deepFreeze<T>(v: T): T {
@@ -283,12 +305,14 @@ async function sendCopy(r: Ready): Promise<Judged> {
  * input, the unpaid GET, the terms, the choice, `slots` shared slots and one paid slot, the
  * fingerprint, intent, sign, signed, the header (each take() once), send-begin, then `send`, then one
  * outcome line. inputProblem, when given, refuses at stage input after the input checks pass.
+ * underpay is null for every entry point but payUnderOnce; only then is a lower amount signed.
  */
 async function attempt<T>(
   input: PayInput,
   slots: number,
   inputProblem: string | null,
   send: (ready: Ready) => Promise<{ closing: Closing; payload: T }>,
+  underpay: bigint | null,
 ): Promise<Done<T> | Failure> {
   // Read once, before anything else: every result after this check carries it.
   const declared = (() => {
@@ -302,7 +326,15 @@ async function attempt<T>(
   const checked = (() => {
     try {
       const c = checkInput(input, declared);
-      return typeof c === 'string' || inputProblem === null ? c : inputProblem;
+      if (typeof c === 'string') return c;
+      if (inputProblem !== null) return inputProblem;
+      // Underpay only: one per run context, marked here, before anything is sent and with no await before
+      // it, so two calls on one context cannot both pass.
+      if (underpay !== null) {
+        if (underpaid.has(c.ctx)) return 'underpay-already-made' as const;
+        underpaid.add(c.ctx);
+      }
+      return c;
     } catch {
       return 'pay-input-invalid' as const;
     }
@@ -398,6 +430,26 @@ async function attempt<T>(
       policyReason ??= a.reason;
     }
     if (chosen === undefined || plan === undefined) return refused('no-acceptable-entry', policyReason);
+    // The entry echoed in the header: the seller's own, unchanged, unless this is the one underpayment.
+    let accepted: unknown = chosen.e.accepted;
+    if (underpay !== null) {
+      // Underpay only, before any slot, fingerprint or signature: strictly between 0 and the chosen
+      // entry's amount, which authorise has just accepted as a whole number within the caps.
+      const asked = BigInt(chosen.e.terms.amount);
+      if (!(0n < underpay && underpay < asked)) return refused('underpay-not-below-terms');
+      // authorise again on the amount actually signed, so every policy check applies to it. The plan
+      // above is dropped unsigned: no slot, journal line or spent value was taken for it.
+      const lower = authorise({
+        requirements: { ...chosen.e.terms, amount: String(underpay) },
+        payer,
+        policy,
+        clock,
+        random,
+      });
+      if (!lower.ok) return refused('underpay-not-authorised', lower.reason);
+      plan = lower.plan;
+      accepted = isPlain(chosen.e.accepted) ? { ...chosen.e.accepted, amount: String(underpay) } : chosen.e.accepted;
+    }
 
     // The slots come before the fingerprint and the intent line, so a full budget costs no key read.
     // Every shared slot the attempt needs is taken here, or none: a refusal releases those taken.
@@ -438,7 +490,7 @@ async function attempt<T>(
         stage = 'header';
         const taken = signedPlan.payment.take();
         if (!('signature' in taken)) return refused(taken.reason);
-        const built = buildPaymentHeader({ taken, accepted: chosen.e.accepted, resource: parsed.required.resource });
+        const built = buildPaymentHeader({ taken, accepted, resource: parsed.required.resource });
         if (!built.ok) return refused(built.reason);
         const headerValue = built.header.take();
         if (typeof headerValue !== 'string') return refused(headerValue.reason);
@@ -484,12 +536,39 @@ async function attempt<T>(
   }
 }
 
+/** The send step of payOnce and payUnderOnce: one copy, judged by the paid rule. */
+async function sendOne(ready: Ready): Promise<{ closing: Closing; payload: Judged }> {
+  const j = await sendCopy(ready);
+  return { closing: { outcome: j.outcome, status: j.status, reason: j.reason }, payload: j };
+}
+
 /** Sends one paid request at most once; never retries and never throws. */
 export async function payOnce(input: PayInput): Promise<PayResult> {
-  const r = await attempt(input, 1, null, async (ready) => {
-    const j = await sendCopy(ready);
-    return { closing: { outcome: j.outcome, status: j.status, reason: j.reason }, payload: j };
-  });
+  return onceResult(await attempt(input, 1, null, sendOne, null));
+}
+
+/**
+ * payOnce for ONE payment signed for less than the chosen entry asks: input.underpay, in base units,
+ * passed in by the caller (see the top of this file). Refused at input, before anything is sent, with
+ * underpay-invalid for any other form, or underpay-already-made for a second call on the same run
+ * context; refused after the unpaid request only, with nothing signed, with underpay-not-below-terms
+ * when it is not strictly below the chosen entry's amount, or underpay-not-authorised when authorise
+ * refuses the lower amount. Every other step, guard and journal line is payOnce's. Never throws.
+ */
+export async function payUnderOnce(input: PayInput & { underpay: unknown }): Promise<PayResult> {
+  let under: bigint | null = null;
+  try {
+    // Read once; attempt checks the rest of the input as it does for payOnce.
+    under = underpayOf(isPlain(input) ? input.underpay : undefined);
+  } catch {
+    under = null;
+  }
+  const problem = under === null ? 'underpay-invalid' : null;
+  return onceResult(await attempt(input, 1, problem, sendOne, under));
+}
+
+/** The frozen result of payOnce or payUnderOnce from one attempt. */
+function onceResult(r: Done<Judged> | Failure): PayResult {
   if (!r.ok) return r;
   return deepFreeze({
     ok: true,
@@ -756,7 +835,7 @@ export async function payThenReplay(
   // With no options, the input goes to attempt exactly as given; with options, a copy read once.
   const paths = options === undefined ? { input, first: null, later: null } : pathsOf(input, options);
   const problem = waves === null ? 'copies-invalid' : paths === null ? 'path-variant-invalid' : null;
-  const r = await attempt(paths?.input ?? input, w.first, problem, async (sent) => {
+  const sendWaves = async (sent: Ready): Promise<{ closing: Closing; payload: CopyResult[] }> => {
     const ready = atPath(sent, paths?.first ?? null);
     const laterReady = atPath(sent, paths?.later ?? null);
     const firstWave = await Promise.all(ready.slots.map((slot) => copyTask(ready, 'first', slot.release)));
@@ -774,7 +853,8 @@ export async function payThenReplay(
     }
     const all = [...firstWave, ...(await Promise.all(laterWave))];
     return { closing: combine(all), payload: all };
-  });
+  };
+  const r = await attempt(paths?.input ?? input, w.first, problem, sendWaves, null);
   return replayResult(r);
 }
 
@@ -808,14 +888,15 @@ async function replayElsewhere(
     }
     // A refusal here frees the slots taken above at once; their counts stay, as nothing was sent.
     if (problem !== null) for (const slot of held.splice(0)) slot.release();
-    const r = await attempt(copy, 0, problem, async (sent) => {
+    const sendFirstWave = async (sent: Ready): Promise<{ closing: Closing; payload: CopyResult[] }> => {
       const ready =
         cross !== null && cross !== 'unchecked'
           ? { ...sent, route: cross.route, path: cross.path, url: `${sent.target.origin}${cross.path}` }
           : sent;
       const firstWave = await Promise.all(held.map((slot) => copyTask(ready, 'first', slot.release)));
       return { closing: combine(firstWave), payload: firstWave };
-    });
+    };
+    const r = await attempt(copy, 0, problem, sendFirstWave, null);
     return replayResult(r);
   } finally {
     for (const slot of held) slot.release();
