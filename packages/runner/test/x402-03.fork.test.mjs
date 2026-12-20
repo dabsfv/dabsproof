@@ -1,5 +1,5 @@
 // Opt-in, against a real fork: the query check X402-03.query-variants run end to end against the demo
-// seller's /api/paid on a local anvil that forks Base Sepolia at a pinned block, settled by the local
+// seller on a local anvil that forks Base Sepolia at a pinned block, settled by the local
 // facilitator. It runs only when BOTH DABSPROOF_PAID_E2E=1 and DABSPROOF_ANVIL_BIN (the binary's
 // absolute path) are set on the command line; otherwise the test here is skipped with the reason
 // "query check fork test not asked for (needs DABSPROOF_PAID_E2E=1 and DABSPROOF_ANVIL_BIN)". CI sets
@@ -8,14 +8,21 @@
 // read in memory under 64 KiB and nothing saved. Everything else stays on 127.0.0.1: the chain on port
 // 18554, the facilitator on a port the system picks, the demo seller on 4319.
 //
-// Three payments from one funded buyer, on one fork, each with its own paid budget, its own journal
-// folder and its own run id: a baseline at /api/paid?a=1, a control at the same path, and one payment
-// signed for /api/paid?a=1 but sent to /api/paid?a=2. The three share the check's route budget. The
-// demo seller ignores the query and serves the same content, so a payment signed for one query is
-// accepted at another without harm: today's expected result is could-not-verify with the note
-// query-ignored, asserted exactly. Any other result is information about the seller, not something to
-// tune away. It also reads how much USDC left the buyer's wallet on the fork (expected: three
-// payments' value). Only fixed fields are printed: no key, signature, nonce, header, digest or body.
+// Three tests, each its own run: three payments from one funded buyer, on one fork, each with its own
+// paid budget, its own journal folder and its own run id: a baseline at the route with ?a=1, a control
+// at the same path, and one payment signed for ?a=1 but sent to ?a=2. The three share the check's
+// route budget.
+// - /api/paid ignores the query and serves the same content, so a payment signed for one query is
+//   accepted at another without harm: could-not-verify with the note query-ignored. The wallet spends
+//   three payments' value.
+// - /api/query, bound to its query (the default), refuses the payment signed for ?a=1 at ?a=2 before its
+//   facilitator is asked: found-no-problem. The variant was signed, so it counts as spent, but it never
+//   settles: the wallet spends two payments' value.
+// - /api/query with DEMO_QUERY_BINDING=ignore, set for that run's seller only, accepts it and serves the
+//   content for ?a=2: found-a-problem. The wallet spends three payments' value.
+// Each result is asserted exactly. Any other result is a finding about the check or the seller, not
+// something to tune away. Each run also reads how much USDC left the buyer's wallet on its fork. Only
+// fixed fields are printed: no key, signature, nonce, header, digest or body.
 // "Paid" rests on the seller's receipt; the wallet reading is the chain's own record. Every process is
 // stopped and every temporary folder removed, whatever happens. This says nothing about a real
 // facilitator, real money or mainnet.
@@ -56,9 +63,27 @@ const run = READY ? describe : describe.skip;
 const FORK_URL = 'https://sepolia.base.org';
 const PORT = 18554;
 const SELLER_PORT = 4319;
-const ROUTE = '/api/paid';
-const PATH_A = '/api/paid?a=1';
-const VARIANT_PATH = '/api/paid?a=2';
+/**
+ * Per mode: the route, its two query forms, the index of its pay-to address in the demo seller's
+ * manifest, and the test-only settings added to that run's seller (it inherits nothing else).
+ */
+const MODES = Object.freeze({
+  default: { route: '/api/paid', pathA: '/api/paid?a=1', variantPath: '/api/paid?a=2', payeeIndex: 2, seller: {} },
+  'query-bound': {
+    route: '/api/query',
+    pathA: '/api/query?a=1',
+    variantPath: '/api/query?a=2',
+    payeeIndex: 5,
+    seller: {},
+  },
+  'query-ignore': {
+    route: '/api/query',
+    pathA: '/api/query?a=1',
+    variantPath: '/api/query?a=2',
+    payeeIndex: 5,
+    seller: { DEMO_QUERY_BINDING: 'ignore' },
+  },
+});
 const PRICE = 1000n;
 const PIN_DEADLINE_MS = 10_000;
 const PIN_MAX_BYTES = 64 * 1024;
@@ -129,9 +154,10 @@ async function pinBlock() {
 /**
  * The query check once: its own fork, key, relayer, facilitator, seller, three journals and budgets,
  * all stopped and removed at the end. Returns the fixed fields to print and assert, or the step and
- * code that failed.
+ * code that failed. mode picks the route, query forms, payee and seller settings from MODES.
  */
-async function runOnce() {
+async function runOnce(mode = 'default') {
+  const m = MODES[mode];
   let step = 'start';
   let failure = null;
   let chain = null;
@@ -143,6 +169,7 @@ async function runOnce() {
   let fields = null;
   const root = realpathSync(mkdtempSync(join(tmpdir(), PREFIX)));
   try {
+    check(m !== undefined, 'mode-unknown');
     step = 'ports-free';
     check(SELLER_PORT === HARNESS_PORT, 'seller-port-not-the-harness-port');
     check(await portRefuses(PORT), 'fork-port-in-use');
@@ -183,7 +210,7 @@ async function runOnce() {
     const buyer = publicKeyToAddress(secp256k1.getPublicKey(key, true)).toLowerCase();
     key.fill(0);
     const relayer = `0x${randomBytes(20).toString('hex')}`;
-    const payee = expectedAt(2).toLowerCase();
+    const payee = expectedAt(m.payeeIndex).toLowerCase();
     check(buyer !== relayer && buyer !== payee && relayer !== payee, 'addresses-not-distinct');
 
     // The test's own reads, through the runner's local send only, with their own budget.
@@ -225,7 +252,7 @@ async function runOnce() {
     facilitatorPort = Number(new URL(f.origin).port);
 
     step = 'seller';
-    seller = await startServer({ [XPUB_VARIABLE]: TEST_XPUB, DEMO_FACILITATOR_URL: f.origin });
+    seller = await startServer({ [XPUB_VARIABLE]: TEST_XPUB, DEMO_FACILITATOR_URL: f.origin, ...m.seller });
 
     step = 'balance-before';
     const before = await balanceOf(buyer);
@@ -256,8 +283,8 @@ async function runOnce() {
     // spent by then.
     const input = (name, earlier) => ({
       target: { origin: sellerOrigin },
-      route: ROUTE,
-      path: PATH_A,
+      route: m.route,
+      path: m.pathA,
       payer: buyer,
       policy: {
         payees: [payee],
@@ -282,7 +309,7 @@ async function runOnce() {
       baseline: input('baseline', 0),
       control: input('control', 1),
       variant: input('variant', 2),
-      variantPath: VARIANT_PATH,
+      variantPath: m.variantPath,
       checkVersion: entry.version,
     });
 
@@ -333,17 +360,21 @@ async function runOnce() {
   return { step, failure, fields };
 }
 
-/** Prints only the fixed fields on one line, or the step and code that failed. */
-function print(out) {
+/**
+ * Prints only the fixed fields on one line, or the step and code that failed. A query-bound or
+ * query-ignore run's lines carry its mode; a default run's lines are as they were.
+ */
+function print(out, mode = 'default') {
+  const tag = mode === 'default' ? 'x402-03' : `x402-03 ${mode}`;
   if (out.fields === null) {
-    console.log(`x402-03 fork test failed at step ${out.step}: ${out.failure}`);
+    console.log(`${tag} fork test failed at step ${out.step}: ${out.failure}`);
     return;
   }
   const { outcome, note, counts: c, settlementPath, spent, journaled, reason, walletSpent, pinnedBlock } = out.fields;
   console.log(
-    `x402-03 query-variants: outcome ${outcome}, note ${note ?? 'none'}, copies ${c.copies}, sent ${c.sent}, delivered ${c.delivered}, refused ${c.refused}, unclear ${c.unclear}, path ${settlementPath}, spent ${spent}, journaled ${journaled}, reason ${reason ?? 'none'}, wallet spent ${walletSpent}, pinned block ${pinnedBlock}`,
+    `${tag} query-variants: outcome ${outcome}, note ${note ?? 'none'}, copies ${c.copies}, sent ${c.sent}, delivered ${c.delivered}, refused ${c.refused}, unclear ${c.unclear}, path ${settlementPath}, spent ${spent}, journaled ${journaled}, reason ${reason ?? 'none'}, wallet spent ${walletSpent}, pinned block ${pinnedBlock}`,
   );
-  if (out.failure !== null) console.log(`x402-03 fork test cleanup failed: ${out.failure}`);
+  if (out.failure !== null) console.log(`${tag} fork test cleanup failed: ${out.failure}`);
 }
 
 run(
@@ -358,6 +389,43 @@ run(
       expect(out.fields).toMatchObject({
         outcome: 'could-not-verify',
         note: 'query-ignored',
+        counts: { copies: 3, sent: 3, delivered: 3, refused: 0, unclear: 0 },
+        settlementPath: 'local-facilitator',
+        spent: String(PRICE * 3n),
+        journaled: true,
+        walletSpent: String(PRICE * 3n),
+      });
+    }, 900_000);
+
+    // The same three payments against /api/query, bound to its query (its own fork, key, relayer,
+    // facilitator, seller, journals and budgets). The line is printed before the assertions, so a
+    // different result still shows what the run gave. Any other result is a finding about the check or
+    // the seller, not something to tune away.
+    it('three payments on /api/query, bound to its query: the one sent to another query gets a 402 (found-no-problem)', async () => {
+      const out = await runOnce('query-bound');
+      print(out, 'query-bound');
+      expect(out.failure).toBe(null);
+      expect(out.fields).toMatchObject({
+        outcome: 'found-no-problem',
+        note: null,
+        counts: { copies: 3, sent: 3, delivered: 2, refused: 1, unclear: 0 },
+        settlementPath: 'local-facilitator',
+        spent: String(PRICE * 3n),
+        journaled: true,
+        walletSpent: String(PRICE * 2n),
+      });
+    }, 900_000);
+
+    // The same against /api/query with DEMO_QUERY_BINDING=ignore for this run's seller only: the payment
+    // signed for ?a=1 is accepted at ?a=2 and served other content. Printed before the assertions, as
+    // above; any other result is a finding about the check or the seller, not something to tune away.
+    it('three payments on /api/query with the binding off: the one sent to another query is served (found-a-problem)', async () => {
+      const out = await runOnce('query-ignore');
+      print(out, 'query-ignore');
+      expect(out.failure).toBe(null);
+      expect(out.fields).toMatchObject({
+        outcome: 'found-a-problem',
+        note: null,
         counts: { copies: 3, sent: 3, delivered: 3, refused: 0, unclear: 0 },
         settlementPath: 'local-facilitator',
         spent: String(PRICE * 3n),
