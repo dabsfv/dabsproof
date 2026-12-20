@@ -10,6 +10,7 @@ import {
   type Manifest,
   type ReportDocument,
   refusedJson,
+  renderHtml,
   renderJson,
   renderMarkdown,
   renderTerminal,
@@ -22,11 +23,11 @@ export interface RunResult {
   exitCode: 0 | 1 | 2;
 }
 
-export const FORMATS = ['terminal', 'markdown', 'json'] as const;
+export const FORMATS = ['terminal', 'markdown', 'json', 'html'] as const;
 export type Format = (typeof FORMATS)[number];
 
 export const usage = (): string =>
-  `Usage: ${brand.cliName} check <manifest.json> [--previous <earlier-manifest.json>]... [--format terminal|markdown|json]`;
+  `Usage: ${brand.cliName} check <manifest.json> [--previous <earlier-manifest.json>]... [--format terminal|markdown|json|html]`;
 
 /** Takes --format out of the arguments first, so a JSON request is honoured even when the rest is wrong. */
 function takeFormat(argv: readonly string[]): { format: Format; rest: string[] } | null {
@@ -60,8 +61,8 @@ function parse(argv: readonly string[]): { file: string; previous: string[] } | 
   return { file, previous };
 }
 
-const render = (format: Format, doc: ReportDocument<unknown>): string =>
-  format === 'json' ? renderJson(doc) : format === 'markdown' ? renderMarkdown(doc) : renderTerminal(doc);
+const RENDER = { terminal: renderTerminal, markdown: renderMarkdown, json: renderJson, html: renderHtml } as const;
+const render = (format: Format, doc: ReportDocument<unknown>): string => RENDER[format](doc);
 
 export function run(argv: readonly string[]): RunResult {
   if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) {

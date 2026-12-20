@@ -1,7 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brand } from '@dabsproof/brand';
+import { analyse, buildStaticReportDocument, loadManifest, renderHtml } from '@dabsproof/core';
 import { describe, expect, it } from 'vitest';
 import { run } from '../src/index.js';
 
@@ -135,22 +137,49 @@ describe('step 1.4: --format', () => {
     expect(r.stdout).not.toMatch(/`|\*\*|^#|^\|/m);
     expect(r.stdout).toBe(spawn('check', 'fixtures/manifests/shared.json', '--format', 'terminal').stdout);
   });
-  it('markdown and json give the same exit codes as terminal', () => {
+  it('markdown, json and html give the same exit codes as terminal', () => {
     for (const [f, code] of [
       ['shared', 1],
       ['hd-per-resource', 0],
       ['not-exported', 2],
     ] as const) {
-      for (const format of ['terminal', 'markdown', 'json']) {
+      for (const format of ['terminal', 'markdown', 'json', 'html']) {
         expect(spawn('check', `fixtures/manifests/${f}.json`, '--format', format).status, `${f} ${format}`).toBe(code);
       }
     }
   });
   it('an unknown or repeated --format is a usage error', () => {
-    expect(run(['check', 'a.json', '--format', 'html']).exitCode).toBe(2);
+    expect(run(['check', 'a.json', '--format', 'pdf']).exitCode).toBe(2);
     expect(run(['check', 'a.json', '--format']).exitCode).toBe(2);
     expect(run(['check', 'a.json', '--format', 'json', '--format', 'json']).exitCode).toBe(2);
   });
+  it('the usage line names all four formats', () => {
+    expect(run(['--help']).stdout).toContain('[--format terminal|markdown|json|html]');
+  });
+});
+
+describe('--format html: the page renderHtml makes from the same document', () => {
+  /** The page checks of core's html test: nothing loaded, and exactly one style element. */
+  const pageProblems = (html: string) => [
+    ...['<script', '<link', '<img', 'src=', 'href='].filter((t) => html.toLowerCase().includes(t)),
+    ...(html.match(/<style>/g)?.length === 1 ? [] : ['style elements']),
+  ];
+  for (const [f, code] of [
+    ['shared', 1],
+    ['hd-per-resource', 0],
+  ] as const) {
+    it(`${f}.json: standard output is the page only, exit ${code}`, () => {
+      const file = `fixtures/manifests/${f}.json`;
+      const r = spawn('check', file, '--format', 'html');
+      expect([r.status, r.stderr]).toEqual([code, '']);
+      const loaded = loadManifest(join(root, file));
+      if (!loaded.ok) throw new Error(`${f} did not load`);
+      const report = analyse(loaded.manifest, { previous: [], previousUnreadable: 0 });
+      const doc = buildStaticReportDocument(brand.productName, file, report, { read: [], unreadable: [] });
+      expect(r.stdout).toBe(renderHtml(doc));
+      expect(pageProblems(r.stdout)).toEqual([]);
+    });
+  }
 });
 
 describe('step 1.4: with --format json, standard output holds only the JSON document', () => {
@@ -181,7 +210,7 @@ describe('step 1.4: with --format json, standard output holds only the JSON docu
 
 describe('step 1.4: the CLI names manifests by file name only', () => {
   it('the main manifest, an earlier one and a refused one, in every format', () => {
-    for (const format of ['terminal', 'markdown', 'json']) {
+    for (const format of ['terminal', 'markdown', 'json', 'html']) {
       const r = spawn(
         'check',
         './fixtures/manifests/stale-reuse.json',

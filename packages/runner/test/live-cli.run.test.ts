@@ -8,7 +8,8 @@ import { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LIVE_NOTE_TEXT, ReportJsonSchema } from '@dabsproof/core';
+import { brand } from '@dabsproof/brand';
+import { buildLiveReportDocument, LIVE_NOTE_TEXT, ReportJsonSchema, renderHtml } from '@dabsproof/core';
 import { getCheck } from '@dabsproof/registry';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RequestBudget } from '../src/budget.js';
@@ -155,6 +156,19 @@ const jsonOf = (stdout: string): LiveJson => {
   return value as LiveJson;
 };
 const SECRET_LIKE = [/0x[0-9a-fA-F]{40}/, /[0-9a-fA-F]{64}/, /\/nowhere/, /\/Users\//, /\/home\//];
+/** The five entities the HTML page writes, turned back into their characters (&amp; last). */
+const decode = (s: string) =>
+  s
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replaceAll('&amp;', '&');
+/** The page checks of core's html test: nothing loaded, and exactly one style element. */
+const pageProblems = (html: string) => [
+  ...['<script', '<link', '<img', 'src=', 'href='].filter((t) => html.toLowerCase().includes(t)),
+  ...(html.match(/<style>/g)?.length === 1 ? [] : ['style elements']),
+];
 
 describe('liveRunEntries: which checks are left out', () => {
   it('no race trio: X402-02 left out, the chain never asked, X402-06 appended last', async () => {
@@ -246,32 +260,53 @@ describe('runPreparedEntries: the report', () => {
     expect((await runPreparedEntries(withFormat('json'), stubPrepared(), entries)).exitCode).toBe(2);
   });
 
-  it.each(['terminal', 'markdown', 'json'])('the %s format: stdout is the report only, stderr empty', async (f) => {
-    const out = await runPreparedEntries(withFormat(f), stubPrepared(), [
-      standIn('X402-04', [row('found-no-problem')]),
-    ]);
-    expect([out.stderr, out.exitCode]).toEqual(['', 0]);
-    // The coverage line, as the JSON report gives it, ends the terminal and markdown reports.
-    const json = await runPreparedEntries(withFormat('json'), stubPrepared(), [
-      standIn('X402-04', [row('found-no-problem')]),
-    ]);
-    const coverage = jsonOf(json.stdout).coverage;
-    expect(coverage.length > 0).toBe(true);
-    if (f === 'json') expect(jsonOf(out.stdout).kind).toBe('live-report');
-    else expect(out.stdout.endsWith(`${coverage}\n`)).toBe(true);
-    expect(out.stdout.includes('127.0.0.1:4319')).toBe(true);
+  it.each(['terminal', 'markdown', 'json', 'html'])(
+    'the %s format: stdout is the report only, stderr empty',
+    async (f) => {
+      const out = await runPreparedEntries(withFormat(f), stubPrepared(), [
+        standIn('X402-04', [row('found-no-problem')]),
+      ]);
+      expect([out.stderr, out.exitCode]).toEqual(['', 0]);
+      // The coverage line, as the JSON report gives it, ends the terminal and markdown reports.
+      const json = await runPreparedEntries(withFormat('json'), stubPrepared(), [
+        standIn('X402-04', [row('found-no-problem')]),
+      ]);
+      const coverage = jsonOf(json.stdout).coverage;
+      expect(coverage.length > 0).toBe(true);
+      if (f === 'json') expect(jsonOf(out.stdout).kind).toBe('live-report');
+      else if (f === 'html') expect(decode(out.stdout).endsWith(`<p>${coverage}</p>\n</body>\n</html>\n`)).toBe(true);
+      else expect(out.stdout.endsWith(`${coverage}\n`)).toBe(true);
+      expect(out.stdout.includes('127.0.0.1:4319')).toBe(true);
+    },
+  );
+
+  it('the html format is the page renderHtml makes from the same document', async () => {
+    const entries = () => [standIn('X402-04', [row('found-a-problem')], 2)];
+    const out = await runPreparedEntries(withFormat('html'), stubPrepared(), entries());
+    const json = jsonOf((await runPreparedEntries(withFormat('json'), stubPrepared(), entries())).stdout);
+    const doc = buildLiveReportDocument(
+      brand.productName,
+      '127.0.0.1:4319',
+      [row('found-a-problem')] as Parameters<typeof buildLiveReportDocument>[2],
+      json.requestsCounted ?? undefined,
+    );
+    expect([out.stderr, out.exitCode]).toEqual(['', 1]);
+    expect(out.stdout).toBe(renderHtml(doc));
+    expect(pageProblems(out.stdout)).toEqual([]);
   });
 
   it('the requests counted equals the figure printed, in every format', async () => {
     const END = 'This is an upper bound on the requests that were sent.';
-    for (const f of ['terminal', 'markdown', 'json']) {
+    for (const f of ['terminal', 'markdown', 'json', 'html']) {
       const entries = [standIn('X402-04', [row('found-no-problem')], 3), standIn('X402-01', [], 2)];
       const out = await runPreparedEntries(withFormat(f), stubPrepared(), entries);
+      // The page holds the same line as an element of its own.
+      const end = f === 'html' ? `${END}</p>` : END;
       if (f === 'json') expect(jsonOf(out.stdout).requestsCounted).toBe(5);
       else {
-        const lines = out.stdout.split('\n').filter((l) => l.endsWith(END));
+        const lines = out.stdout.split('\n').filter((l) => l.endsWith(end));
         expect(lines.length).toBe(1);
-        expect(lines[0]?.endsWith(` 5. ${END}`)).toBe(true);
+        expect(lines[0]?.endsWith(` 5. ${end}`)).toBe(true);
       }
     }
   });
@@ -295,12 +330,13 @@ describe('runPreparedEntries: the report', () => {
     const built = await liveRunEntries(parsed([...VALID, ...RACE]), stubPrepared(), runDeps, stubReader(false).reader);
     if (!built.ok) throw new Error(built.code);
     const leftOnly = built.entries.filter((e) => e.checkId === 'X402-02' || e.checkId === 'X402-06');
-    for (const f of ['terminal', 'markdown', 'json']) {
+    for (const f of ['terminal', 'markdown', 'json', 'html']) {
       const out = await runPreparedEntries(withFormat(f, RACE), stubPrepared(), [
         ...leftOnly,
         standIn('X402-04', [row('found-a-problem')], 1),
       ]);
-      const all = `${out.stdout}\n${out.stderr}`;
+      const text = `${out.stdout}\n${out.stderr}`;
+      const all = f === 'html' ? decode(text) : text;
       expect(SECRET_LIKE.filter((re) => re.test(all)).map(String)).toEqual([]);
       expect(all.includes(LIVE_NOTE_TEXT['left-out'])).toBe(true);
     }

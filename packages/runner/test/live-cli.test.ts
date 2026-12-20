@@ -119,8 +119,8 @@ describe('parseLiveArgs: accepted', () => {
     });
   });
 
-  it('each of the three formats, and the largest caps', () => {
-    for (const f of ['terminal', 'markdown', 'json']) expect(codeOf(setting('--format', f))).toBe('ok');
+  it('each of the four formats, and the largest caps', () => {
+    for (const f of ['terminal', 'markdown', 'json', 'html']) expect(codeOf(setting('--format', f))).toBe('ok');
     const largest = setting('--max-price', '100000');
     largest[largest.indexOf('--max-spend') + 1] = '1000000';
     expect(codeOf(largest)).toBe('ok');
@@ -175,7 +175,7 @@ describe('parseLiveArgs: refused, each with its own code', () => {
       code: 'settlement-not-supported',
     },
     { name: 'an unknown label', args: setting('--settlement', 'mainnet'), code: 'settlement-invalid' },
-    { name: 'an unknown format', args: setting('--format', 'html'), code: 'format-invalid' },
+    { name: 'an unknown format', args: setting('--format', 'pdf'), code: 'format-invalid' },
     { name: 'a relative home', args: setting('--home', 'home/someone'), code: 'home-not-absolute' },
     { name: 'a home with ..', args: setting('--home', '/nowhere/../home'), code: 'home-not-absolute' },
     { name: 'a short payer', args: setting('--payer', '0x1234'), code: 'payer-invalid' },

@@ -18,7 +18,7 @@
 // id. A left-out check shows as could-not-verify rows with the note left-out, so such a run never exits 0.
 import { join } from 'node:path';
 import { brand } from '@dabsproof/brand';
-import { buildLiveReportDocument, renderJson, renderMarkdown, renderTerminal } from '@dabsproof/core';
+import { buildLiveReportDocument, renderHtml, renderJson, renderMarkdown, renderTerminal } from '@dabsproof/core';
 import { ACK_COMMAND } from './ack-cli.js';
 import { MAX_PER_RUN_UNITS, MAX_PER_SIGNATURE_UNITS } from './authorise.js';
 import { RequestBudget } from './budget.js';
@@ -36,7 +36,7 @@ import { type LiveRunEntry, runLiveChecks } from './live-run-all.js';
 import { sendLocalJson } from './send.js';
 import { checkTarget, type LocalTarget } from './target.js';
 
-export const LIVE_FORMATS = ['terminal', 'markdown', 'json'] as const;
+export const LIVE_FORMATS = ['terminal', 'markdown', 'json', 'html'] as const;
 export type LiveFormat = (typeof LIVE_FORMATS)[number];
 
 /** The settlement label for a seller on a local facilitator. */
@@ -637,7 +637,7 @@ export async function liveRunEntries(
   };
 }
 
-const RENDER = { terminal: renderTerminal, markdown: renderMarkdown, json: renderJson } as const;
+const RENDER = { terminal: renderTerminal, markdown: renderMarkdown, json: renderJson, html: renderHtml } as const;
 
 /**
  * Runs already-built entries and gives back the report in the chosen format, with the report's own exit
