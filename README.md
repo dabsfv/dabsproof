@@ -50,7 +50,7 @@ outside site, with test USDC on Base Sepolia.
 | [X402-05](docs/checks/x402-05.md) | The payment header is read once and kept out of logs | Not tested |
 | [X402-06](docs/checks/x402-06.md) | The seller checks the facilitator's answer | Live-tested, static part not built |
 | [X402-07](docs/checks/x402-07.md) | One pay-by-use payment, one delivery, one settlement | Not tested |
-| [X402-09](docs/checks/x402-09.md) | A payment with a bad signature, or for too little, is refused | Invalid-signature part live-tested on the demo seller on a local fork only; lower-payment part built, with no run on record yet; never on an outside seller |
+| [X402-09](docs/checks/x402-09.md) | A payment with a bad signature, or for too little, is refused | Live-tested on the demo seller on a local fork only; never on an outside seller |
 
 X402-06 found a problem in our own demo seller, as expected: by default it trusts whatever its facilitator
 approves.

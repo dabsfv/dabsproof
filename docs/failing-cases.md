@@ -78,8 +78,11 @@ A test that is built has not always been run. Of the yes rows:
   [the November comparison](repro-nov-2026-12-07.md).
 - X402-09 invalid signature: both tests for this row ran and passed on 20 December 2026, on a local copy of
   the test network. See [the record of those runs](fork-runs-2026-12-20.md). Those runs were made when
-  X402-09 was at version 1; this part is unchanged in version 2.
-- X402-09 own terms: built, with no run on record yet.
+  X402-09 was at version 1; this part is unchanged in version 2. Both tests ran and passed again on
+  21 December 2026, at version 2, with the same results. See
+  [the record of the 21 December runs](fork-runs-2026-12-21.md).
+- X402-09 own terms: both tests for this row ran and passed on 21 December 2026, on a local copy of the test
+  network. See [the record of those runs](fork-runs-2026-12-21.md).
 
 A pass on one day does not say that the next change still passes, because the fork tests are not run
 automatically.
