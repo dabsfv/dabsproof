@@ -167,6 +167,20 @@ const PINS: Record<string, { failing: Pin; usual: Pin }> = {
       pattern: /runOnce\(\)[\s\S]*outcome: 'found-no-problem'/,
     },
   },
+  'X402-09.own-terms': {
+    failing: {
+      file: `${T}x402-09-own-terms.fork.test.mjs`,
+      title:
+        'DEMO_TERMS_SOURCE=payment: a payment for less than the route asks gets the paid content (found-a-problem)',
+      pattern: /runOnce\('payment'\)[\s\S]*ownTerms: \{\s+outcome: 'found-a-problem'/,
+    },
+    usual: {
+      file: `${T}x402-09-own-terms.fork.test.mjs`,
+      title:
+        'default seller: a payment signed by nobody and a payment for less than the route asks each get a 402, then an ordinary payment is paid (found-no-problem)',
+      pattern: /runOnce\(\)[\s\S]*ownTerms: \{\s+outcome: 'found-no-problem'/,
+    },
+  },
 };
 // Tests that expect a found a problem somewhere in their text but are not a planted-fault case, with the reason.
 const NOT_A_PLANTED_FAULT = [

@@ -119,6 +119,8 @@ describe('live texts across the registry', () => {
       'X402-04.unpaid-after-paid',
       'X402-06.standin-always-valid',
       'X402-06.facilitator-error',
+      'X402-09.invalid-signature',
+      'X402-09.own-terms',
     ]);
     for (const s of full) if (s.live) expect(['live', 'both']).toContain(s.kind);
   });

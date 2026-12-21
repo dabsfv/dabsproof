@@ -1321,8 +1321,8 @@ exports[`snapshots > registry 1`] = `
     "budget": {
       "burst": 0,
       "draft": true,
-      "payments": 1,
-      "requestsPerRoute": 4,
+      "payments": 2,
+      "requestsPerRoute": 6,
       "routes": 1,
     },
     "changelog": [
@@ -1330,6 +1330,11 @@ exports[`snapshots > registry 1`] = `
         "change": "First version. The severity is a starting point and will be reviewed after real runs.",
         "date": "2026-12-20",
         "version": 1,
+      },
+      {
+        "change": "Adds the own-terms part: a correctly signed payment for less than the route asks, which the seller should refuse. The budget is now 6 requests and 2 payments. The invalid-signature part is unchanged; its texts for found a problem and found no problem are the version 1 texts, now kept on that part. The entry title now names both parts.",
+        "date": "2026-12-21",
+        "version": 2,
       },
     ],
     "evidence": [
@@ -1339,9 +1344,9 @@ exports[`snapshots > registry 1`] = `
     "id": "X402-09",
     "kind": "live",
     "outcomes": {
-      "could-not-verify": "The check could not finish, for example because a service it depends on did not answer. This is not a finding about your service. Here that also covers a route that gave no payment terms at first, a server error or no answer, a reply saying the seller's facilitator (the payment service that checks and settles payments) was not available, an ordinary payment afterwards that was not accepted, and a reply that could not be read. A refusal counts only if the route still takes an ordinary payment.",
-      "found-a-problem": "The seller returned the paid content for a payment whose signature was not valid.",
-      "found-no-problem": "The seller refused one payment whose signature was not valid, and then took one ordinary payment. This covers only what this check tried.",
+      "could-not-verify": "The check could not finish, for example because a service it depends on did not answer. This is not a finding about your service. Here that also covers a route that gave no payment terms at first, a payment that could not be sent, a server error or no answer, a reply saying the seller's facilitator (the payment service that checks and settles payments) was not available, an ordinary payment afterwards that was not accepted, and a reply that could not be read. A refusal counts only if the route still takes an ordinary payment.",
+      "found-a-problem": "The seller returned the paid content for a payment whose signature was not valid, or for a correctly signed payment for less than the route asks.",
+      "found-no-problem": "The seller refused a payment whose signature was not valid and a correctly signed payment for less than the route asks, and then took one ordinary payment. This covers only what this check tried.",
       "not-applicable": "This route does not take payments.",
     },
     "preconditions": [
@@ -1352,6 +1357,7 @@ exports[`snapshots > registry 1`] = `
       "generalGuidance": "General guidance. It has not been tested on your service.",
       "steps": [
         "Read what the facilitator's answer says, not only whether the request to it succeeded: it must say the payment is valid, and then that the settlement succeeded.",
+        "Ask the facilitator about the payment against your route's own terms, never against the terms the payment itself carries, so that a payment for less than the route asks is refused.",
         "Treat any other answer, an error or no answer as unpaid, and reply with a 402.",
       ],
       "summary": "Send paid content only after your facilitator has said that the payment is valid and that it has settled.",
@@ -1362,13 +1368,26 @@ exports[`snapshots > registry 1`] = `
       {
         "id": "X402-09.invalid-signature",
         "kind": "live",
+        "live": {
+          "found-a-problem": "The seller returned the paid content for a payment whose signature was not valid.",
+          "found-no-problem": "The seller refused one payment whose signature was not valid, and then took one ordinary payment. This covers only what this check tried.",
+        },
         "title": "A payment whose signature is not valid is refused",
       },
+      {
+        "id": "X402-09.own-terms",
+        "kind": "live",
+        "live": {
+          "found-a-problem": "The seller returned the paid content for a correctly signed payment for less than the route asks.",
+          "found-no-problem": "The seller refused one correctly signed payment for less than the route asks, and then took one ordinary payment. This covers only what this check tried.",
+        },
+        "title": "A payment for less than the route asks is refused",
+      },
     ],
-    "title": "A payment whose signature is not valid is refused",
-    "version": 1,
-    "whatItTests": "Whether your service refuses a payment whose signature is not valid: a payment that copies the route's own terms but was signed by no one.",
-    "whatSomeoneCouldDo": "Get paid content without paying, by sending a payment whose signature is not valid.",
+    "title": "A payment with a bad signature, or for too little, is refused",
+    "version": 2,
+    "whatItTests": "Whether your service refuses two bad payments: a payment that copies the route's own terms but was signed by no one, and a correctly signed payment for less than the route asks.",
+    "whatSomeoneCouldDo": "Get paid content without paying, by sending a payment whose signature is not valid, or pay less than the route asks, by sending a correctly signed payment for a lower amount.",
   },
   {
     "changelog": [

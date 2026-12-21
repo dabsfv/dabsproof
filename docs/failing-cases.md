@@ -7,9 +7,10 @@ Read this first:
 
 - The planted faults are in a demo seller we built ourselves. Each one is switched on by a setting that is
   off unless a test turns it on.
-- The yes rows for X402-01 to X402-04 and X402-09 run on a local copy of Base Sepolia, a test network, with
-  test USDC that has no value. The X402-06 rows use no test network: a stand-in facilitator on this
-  computer, reached only over this computer's own loopback address, and a made-up payment.
+- The yes rows for X402-01 to X402-04 and for both parts of X402-09 run on a local copy of Base Sepolia, a
+  test network, with test USDC that has no value. The X402-06 rows use no test network: a stand-in
+  facilitator on this computer, reached only over this computer's own loopback address, and a made-up
+  payment.
 - A yes means a test is built that expects the check to find that planted fault, next to a test that
   expects the usual demo seller to give its usual result. It says nothing about any real seller, facilitator
   or money.
@@ -62,7 +63,8 @@ automatic checks on each change to the repository do not run them. The X402-06 t
 | `X402-06.facilitator-config-source` | no | none | none | Not built. |
 | `X402-07.burst-over-cap` | no | none | none | Not built. |
 | `X402-07.single-over-remaining` | no | none | none | Not built. |
-| `X402-09.invalid-signature` | yes | `packages/runner/test/x402-09-invalid-signature.fork.test.mjs`, both cases | Counts any 200 from the facilitator's verify and settle as paid, whatever the reply says (`DEMO_VERIFY_READ=status`) | One planted fault only. An expired payment, another payee, another asset, another network, a correctly signed payment for less than the terms ask, and any outside seller are not covered. |
+| `X402-09.invalid-signature` | yes | `packages/runner/test/x402-09-invalid-signature.fork.test.mjs`, both cases | Counts any 200 from the facilitator's verify and settle as paid, whatever the reply says (`DEMO_VERIFY_READ=status`) | One planted fault only. An expired payment, another payee, another asset, another network, and any outside seller are not covered. A payment for less than the terms ask has its own row, the next one. |
+| `X402-09.own-terms` | yes | `packages/runner/test/x402-09-own-terms.fork.test.mjs`, both cases | Asks its facilitator about a payment against the terms the payment carries, not the route's own (`DEMO_TERMS_SOURCE=payment`) | One planted fault only. An expired payment, another payee, another asset, another network, a payment for more than the terms ask, any amount other than the fixed 500 base units (which only works against a route priced above that), and any outside seller are not covered. |
 
 ## Runs on record
 
@@ -75,7 +77,9 @@ A test that is built has not always been run. Of the yes rows:
 - X402-03 cross-route and X402-04 paid headers: the failing case also matched on 7 December 2026, in
   [the November comparison](repro-nov-2026-12-07.md).
 - X402-09 invalid signature: both tests for this row ran and passed on 20 December 2026, on a local copy of
-  the test network. See [the record of those runs](fork-runs-2026-12-20.md).
+  the test network. See [the record of those runs](fork-runs-2026-12-20.md). Those runs were made when
+  X402-09 was at version 1; this part is unchanged in version 2.
+- X402-09 own terms: built, with no run on record yet.
 
 A pass on one day does not say that the next change still passes, because the fork tests are not run
 automatically.

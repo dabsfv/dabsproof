@@ -66,11 +66,11 @@
     "subChecks": []
   },
   "X402-09": {
-    "version": 1,
+    "version": 2,
     "status": "experimental",
     "kind": "live",
     "severity": "high",
-    "subChecks": ["X402-09.invalid-signature"]
+    "subChecks": ["X402-09.invalid-signature", "X402-09.own-terms"]
   },
   "X402-03.upstream-binding": {
     "version": 1,

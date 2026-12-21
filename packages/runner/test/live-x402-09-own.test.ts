@@ -1,7 +1,9 @@
 // judgeOwnTerms, underpaymentRefusedCleanly and notRun for the own-terms part on hand-built facts: every
 // verdict branch, the rule that a 402 counts only after a paid ordinary payment, the counts, and input of
-// the wrong shape. Core's live result schema checks the sub-check against the registry, which does not
-// name the own-terms part yet, so no schema case is here; the registry change adds it.
+// the wrong shape. Last, a real result of each verdict passes core's live result schema, which checks the
+// sub-check against the registry: version 2 of X402-09 names the own-terms part.
+import { LiveCheckResultSchema } from '@dabsproof/core';
+import { getCheck } from '@dabsproof/registry';
 import { describe, expect, it } from 'vitest';
 import {
   judgeInvalidSignature,
@@ -268,5 +270,23 @@ describe('underpaymentRefusedCleanly and notRun for the own-terms part', () => {
     expect(notRun(1, 'local-facilitator', 'other' as never).subCheckId).toBe('X402-09.invalid-signature');
     const bad = notRun(0, 'x', 'X402-09.own-terms');
     expect([bad.checkVersion, bad.settlementPath, bad.subCheckId]).toEqual([0, null, 'X402-09.own-terms']);
+  });
+});
+
+describe("judgeOwnTerms: results pass core's live result schema", () => {
+  it.each([
+    { name: 'found-no-problem', under: facts(), working: 'paid', outcome: 'found-no-problem' },
+    {
+      name: 'found-a-problem',
+      under: facts({ status: 200, bodyLength: 31 }),
+      working: 'paid',
+      outcome: 'found-a-problem',
+    },
+  ])("a $name result, with the registry's version, is accepted as it is", ({ under, working, outcome }) => {
+    const entry = getCheck('X402-09');
+    if (entry === undefined || !('version' in entry)) throw new Error('X402-09 is not in the registry');
+    const r = judgeOwnTerms({ checkVersion: entry.version, settlementPath: 'local-facilitator', under, working });
+    expect([r.outcome, r.subCheckId, r.checkVersion]).toEqual([outcome, 'X402-09.own-terms', entry.version]);
+    expect(LiveCheckResultSchema.parse(r)).toEqual(r);
   });
 });
