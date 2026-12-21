@@ -13,8 +13,15 @@
 // was not paid, a refusal cannot be told apart from an outage, and the result is could-not-verify
 // (working-payment-failed). A 402 carrying the facilitator-unavailable code is an outage, never a pass.
 // No terms first, a 5xx, a timeout, a lost reply or anything else unclear is could-not-verify. "Paid"
-// for the ordinary payment rests on the seller's receipt, not on the chain. Only the X402-09 run module
-// calls this.
+// for the ordinary payment rests on the seller's receipt, not on the chain. Only the X402-09 run modules
+// call this.
+//
+// The own-terms part (X402-09.own-terms) is judged the same way, from the fixed facts of ONE payment
+// correctly made for less than the route asks: a 2xx with content for it is a problem and counts first,
+// with or without a receipt; a clean 402 is no problem only when the ordinary payment after it was paid;
+// a 402 carrying the facilitator-unavailable code is an outage; a payment that was not sent (including
+// one refused by the payment step before anything was made) is could-not-verify with payment-not-sent;
+// anything else is reply-unclear.
 import { LIVE_SETTLEMENT_PATHS, type LiveCounts, type LiveOutcome, type LiveSettlementPath } from './live-x402-01.js';
 
 /** The fixed facts of the two requests, as the sender gives them. */
@@ -39,9 +46,21 @@ export type Live09Note =
   | 'reply-unclear'
   | 'facilitator-unavailable'
   | 'working-payment-failed'
-  | 'not-run';
+  | 'not-run'
+  | 'payment-not-sent';
 
-export type Live09SubCheck = 'X402-09.invalid-signature';
+export type Live09SubCheck = 'X402-09.invalid-signature' | 'X402-09.own-terms';
+
+/** The fixed facts of the one lower payment, as the run module gives them from the payment step's result. */
+export interface UnderpaymentFacts {
+  /** False when the payment step refused before the paid request, or could not send it. */
+  sent: boolean;
+  status: number | null;
+  bodySha256: string | null;
+  bodyLength: number | null;
+  /** Present only when true: the lower payment got a 402 carrying the facilitator-unavailable code. */
+  unavailable?: true;
+}
 
 export interface Live09Result {
   checkId: 'X402-09';
@@ -56,6 +75,7 @@ export interface Live09Result {
 }
 
 const SUB: Live09SubCheck = 'X402-09.invalid-signature';
+const OWN: Live09SubCheck = 'X402-09.own-terms';
 const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isLabel = (v: unknown): v is LiveSettlementPath =>
   typeof v === 'string' && (LIVE_SETTLEMENT_PATHS as readonly string[]).includes(v);
@@ -115,11 +135,12 @@ function result(
   outcome: LiveOutcome,
   counts: LiveCounts,
   note: Live09Note | null,
+  sub: Live09SubCheck = SUB,
 ): Live09Result {
   return Object.freeze({
     checkId: 'X402-09',
     checkVersion,
-    subCheckId: SUB,
+    subCheckId: sub,
     outcome,
     verifiedBy: 'run',
     settlementPath,
@@ -129,7 +150,7 @@ function result(
 }
 
 /** The refusal for input of the wrong shape: each field it carries only if that field is itself valid. */
-function invalid(input: unknown): Live09Result {
+function invalid(input: unknown, sub: Live09SubCheck = SUB): Live09Result {
   let version = 0;
   let label: LiveSettlementPath | null = null;
   try {
@@ -141,13 +162,17 @@ function invalid(input: unknown): Live09Result {
   } catch {
     // A getter that throws: nothing more is carried.
   }
-  return result(version, label, 'could-not-verify', NO_COUNTS, 'input-invalid');
+  return result(version, label, 'could-not-verify', NO_COUNTS, 'input-invalid', sub);
 }
 
-/** could-not-verify with the note not-run and zero counts, for a run that stopped; each field only if valid. */
-export function notRun(checkVersion: unknown, settlementPath: unknown): Live09Result {
+/**
+ * could-not-verify with the note not-run and zero counts, for a run that stopped; each field only if
+ * valid. The sub-check is the invalid-signature part unless the caller names the own-terms part.
+ */
+export function notRun(checkVersion: unknown, settlementPath: unknown, sub: Live09SubCheck = SUB): Live09Result {
   const version = isVersion(checkVersion) ? checkVersion : 0;
-  return result(version, isLabel(settlementPath) ? settlementPath : null, 'could-not-verify', NO_COUNTS, 'not-run');
+  const label = isLabel(settlementPath) ? settlementPath : null;
+  return result(version, label, 'could-not-verify', NO_COUNTS, 'not-run', sub === OWN ? OWN : SUB);
 }
 
 /**
@@ -182,5 +207,69 @@ export function judgeInvalidSignature(input: {
     return at('could-not-verify', 'reply-unclear');
   } catch {
     return invalid(input);
+  }
+}
+
+/** The lower payment's facts, every field checked; null if any is the wrong shape. */
+function underOf(v: unknown): UnderpaymentFacts | null {
+  if (!isPlain(v)) return null;
+  const { sent, status, bodySha256, bodyLength, unavailable } = v;
+  if (typeof sent !== 'boolean' || !isStatus(status)) return null;
+  if (!isTextOrNull(bodySha256) || !isLengthOrNull(bodyLength)) return null;
+  if (unavailable !== undefined && unavailable !== true) return null;
+  return { sent, status, bodySha256, bodyLength, ...(unavailable ? { unavailable } : {}) };
+}
+
+/** Counts for the one lower payment: the same rule as for the bad payment. */
+const underCounts = (u: UnderpaymentFacts): LiveCounts => countOf({ unpaidSent: true, unpaidStatus: 402, ...u });
+
+/**
+ * True only when the lower payment was refused cleanly: sent, and a 402 without the
+ * facilitator-unavailable code. Pure; never throws.
+ */
+export function underpaymentRefusedCleanly(facts: unknown): boolean {
+  try {
+    const u = underOf(facts);
+    if (u === null) return false;
+    return u.sent && u.status === 402 && u.unavailable !== true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * X402-09.own-terms, in this order: a 2xx with content for the lower payment is a problem; a payment
+ * not sent is payment-not-sent; no status is reply-unclear; a 402 carrying the facilitator-unavailable
+ * code is facilitator-unavailable; a 402 is no problem only if the ordinary payment after it was paid
+ * (not paid: working-payment-failed; not made: not-run); anything else is reply-unclear.
+ */
+export function judgeOwnTerms(input: {
+  checkVersion: unknown;
+  settlementPath: unknown;
+  under: unknown;
+  working: unknown;
+}): Live09Result {
+  try {
+    if (!isPlain(input)) return invalid(input, OWN);
+    const { checkVersion, settlementPath, working } = input;
+    const under = underOf(input.under);
+    if (!isVersion(checkVersion) || !isLabel(settlementPath) || under === null || !isWorking(working)) {
+      return invalid(input, OWN);
+    }
+    const at = (o: LiveOutcome, note: Live09Note | null) =>
+      result(checkVersion, settlementPath, o, underCounts(under), note, OWN);
+    if (under.sent && is2xx(under.status) && under.bodySha256 !== null && under.bodyLength !== null) {
+      return at('found-a-problem', null);
+    }
+    if (!under.sent) return at('could-not-verify', 'payment-not-sent');
+    if (under.status === null) return at('could-not-verify', 'reply-unclear');
+    if (under.status === 402 && under.unavailable === true) return at('could-not-verify', 'facilitator-unavailable');
+    if (under.status === 402) {
+      if (working === 'paid') return at('found-no-problem', null);
+      return at('could-not-verify', working === 'not-paid' ? 'working-payment-failed' : 'not-run');
+    }
+    return at('could-not-verify', 'reply-unclear');
+  } catch {
+    return invalid(input, OWN);
   }
 }
