@@ -13,7 +13,11 @@ const exists = (path: string) => existsSync(new URL(path, ROOT));
 const brand: { productName: string; slug: string } = JSON.parse(read('brand.config.json'));
 const page = read('docs/failing-cases.md');
 const RECORD = 'fork-runs-2026-12-20.md';
-const record = read(`docs/${RECORD}`);
+// Every fork-run record in docs, found when the test runs, so a new record is scanned with no change here.
+const RECORDS = readdirSync(new URL('docs/', ROOT))
+  .filter((f) => /^fork-runs-.+\.md$/.test(f))
+  .sort();
+const KNOWN_RECORDS = [RECORD, 'fork-runs-2026-12-21.md'];
 
 // Built from parts so that this file does not hold the texts it looks for.
 const copyName = ['pay', '402', 'faulty'].join('-');
@@ -224,11 +228,14 @@ const isPin = (file: string, title: string) =>
   Object.values(PINS).some((p) => [p.failing, p.usual].some((x) => x.file === file && x.title === title));
 
 describe('the failing-cases page', () => {
-  it('the page and its run record hold nothing that does not belong on a public page; the page says this test keeps it true and links the record', () => {
-    for (const [label, doc] of [
+  it('the page and every fork-run record hold nothing that does not belong on a public page; the page says this test keeps it true and links every record', () => {
+    // The list cannot be empty: the records known today must be in it.
+    for (const known of KNOWN_RECORDS) expect(RECORDS, known).toContain(known);
+    const docs: [string, string][] = [
       ['the page', page],
-      ['the run record', record],
-    ] as const) {
+      ...RECORDS.map((f): [string, string] => [`the run record ${f}`, read(`docs/${f}`)]),
+    ];
+    for (const [label, doc] of docs) {
       for (const { name, text } of NOT_ON_THE_PAGE) {
         expect(text.length > 0 && doc.toLowerCase().includes(text.toLowerCase()), `${label}: ${name}`).toBe(false);
       }
@@ -239,6 +246,7 @@ describe('the failing-cases page', () => {
       expect(lintWording(doc), label).toEqual([]);
     }
     expect(page.includes(`](${RECORD})`)).toBe(true);
+    for (const f of RECORDS) expect(page.includes(`](${f})`), f).toBe(true);
     expect(page.replace(/\s+/g, ' ')).toContain(KEEPING_TRUE);
   });
 
