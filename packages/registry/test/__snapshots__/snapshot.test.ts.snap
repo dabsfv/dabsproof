@@ -1056,8 +1056,8 @@ exports[`snapshots > registry 1`] = `
     "budget": {
       "burst": 0,
       "draft": true,
-      "payments": 3,
-      "requestsPerRoute": 6,
+      "payments": 5,
+      "requestsPerRoute": 4,
       "routes": 1,
     },
     "changelog": [
@@ -1065,6 +1065,11 @@ exports[`snapshots > registry 1`] = `
         "change": "First version. The severity is a starting point and will be reviewed after real runs.",
         "date": "2026-11-18",
         "version": 1,
+      },
+      {
+        "change": "The live parts .duplicate-header and .legacy-header now judge what happens to two different payments sent in one request, not whether the request is refused: a problem is more than one settlement, or a settlement of a payment other than the one checked. Each live part now has its own texts for found a problem and found no problem. The fix advice no longer asks for a refusal; refusing is one way to use one payment for every step. The seller must use our stand-in facilitator. The budget is now 4 requests and 5 payments. The static logging part is unchanged.",
+        "date": "2026-12-29",
+        "version": 2,
       },
     ],
     "evidence": [
@@ -1076,23 +1081,24 @@ exports[`snapshots > registry 1`] = `
     "kind": "both",
     "outcomes": {
       "could-not-verify": "The check could not finish, for example because a service it depends on did not answer. This is not a finding about your service.",
-      "found-a-problem": "Your service accepted more than one payment header, read different headers in different places, or wrote a signed payment to a log.",
-      "found-no-problem": "Your service read one payment header, and the logs checked held no signed payments. This covers only what this check tried.",
+      "found-a-problem": "For one request carrying two payments, your service settled more than one, or settled a different payment from the one it checked. Or it wrote a signed payment to a log.",
+      "found-no-problem": "For one request carrying two payments, your service refused the request, or checked, settled and delivered for exactly one of them, and the logs checked held no signed payments. This covers only what this check tried.",
       "not-applicable": "This route does not take payments.",
     },
     "preconditions": [
       "ownership-verified",
+      "seller-uses-our-standin-facilitator",
       "code-access",
     ],
     "references": [],
     "remediation": {
       "generalGuidance": "General guidance. It has not been tested on your service.",
       "steps": [
-        "Refuse a request that has the payment header twice, or both \`PAYMENT-SIGNATURE\` and \`X-PAYMENT\`.",
-        "Pass the decoded payment from that one place to every later step.",
+        "Read the payment in one place, and pass that one decoded payment to every later step.",
+        "Never check one payment and settle another, and never settle two payments for one request.",
         "Never log the payment header, its signature or its nonce. Log only that a payment was present.",
       ],
-      "summary": "Read the payment from one header, in one place, and refuse requests that carry more than one.",
+      "summary": "Use one payment for every step: check, settle and deliver for the same one. Refusing a request with two payments is one way to do that.",
     },
     "severity": "medium",
     "status": "experimental",
@@ -1100,11 +1106,19 @@ exports[`snapshots > registry 1`] = `
       {
         "id": "X402-05.duplicate-header",
         "kind": "live",
+        "live": {
+          "found-a-problem": "For one request carrying two payments, your service settled more than one, or settled a different payment from the one it checked.",
+          "found-no-problem": "Your service refused the request, or checked, settled and delivered for exactly one of the two payments. This covers only what this check tried.",
+        },
         "title": "A request carrying the payment header twice",
       },
       {
         "id": "X402-05.legacy-header",
         "kind": "live",
+        "live": {
+          "found-a-problem": "For one request carrying two payments, your service settled more than one, or settled a different payment from the one it checked.",
+          "found-no-problem": "Your service refused the request, or checked, settled and delivered for exactly one of the two payments. This covers only what this check tried.",
+        },
         "title": "A request carrying both the current header (\`PAYMENT-SIGNATURE\`) and the older header (\`X-PAYMENT\`)",
       },
       {
@@ -1114,8 +1128,8 @@ exports[`snapshots > registry 1`] = `
       },
     ],
     "title": "The payment header is read once and kept out of logs",
-    "version": 1,
-    "whatItTests": "Whether your service reads exactly one payment header, in one place, and keeps signed payments out of logs.",
+    "version": 2,
+    "whatItTests": "Whether your service, given one request that carries two different payments, checks, settles and delivers for one of them only, and whether it keeps signed payments out of logs. The two payments are different payments: one under each header name (\`PAYMENT-SIGNATURE\` and \`X-PAYMENT\`), or one on each of two lines of the same header.",
     "whatSomeoneCouldDo": "Send two different payments in one request, so that one part of your service checks one payment and another part settles the other. Or take a signed payment from a log and use it before it is settled.",
   },
   {

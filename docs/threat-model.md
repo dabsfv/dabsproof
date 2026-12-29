@@ -32,7 +32,7 @@ test seller on an outside site.
 | Get content before the payment settles, with a payment that never does | [X402-02](checks/x402-02.md) | Live-tested on the demo seller; static part not built |
 | Pay for one route, or one query string, and use the payment on another | [X402-03](checks/x402-03.md) | Live-tested on the demo seller; cross-route also on our own outside test seller; six static parts built, two not built |
 | Get a paid reply from a shared cache without paying | [X402-04](checks/x402-04.md) | Live-tested on the demo seller and on our own outside test seller, with no real cache |
-| Send two payment headers in one request, or use a payment taken from a log | [X402-05](checks/x402-05.md) | Not tested |
+| Send two different payments in one request, or use a payment taken from a log | [X402-05](checks/x402-05.md) | Not tested |
 | Get content from a seller that trusts whatever its facilitator says, or that treats a facilitator error as paid | [X402-06](checks/x402-06.md) | Live-tested on the demo seller; static part not built |
 | Go over a pay-by-use cap | [X402-07](checks/x402-07.md) | Not tested |
 | Get content with a payment whose signature is not valid, or with a correctly signed payment for less than the route asks | [X402-09](checks/x402-09.md) | Live-tested on the demo seller on a local fork only; never on an outside seller |

@@ -38,7 +38,7 @@
     "subChecks": ["X402-04.paid-headers", "X402-04.unpaid-after-paid"]
   },
   "X402-05": {
-    "version": 1,
+    "version": 2,
     "status": "experimental",
     "kind": "both",
     "severity": "medium",

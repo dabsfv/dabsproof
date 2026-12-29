@@ -117,6 +117,8 @@ describe('live texts across the registry', () => {
       'X402-03.query-variants',
       'X402-04.paid-headers',
       'X402-04.unpaid-after-paid',
+      'X402-05.duplicate-header',
+      'X402-05.legacy-header',
       'X402-06.standin-always-valid',
       'X402-06.facilitator-error',
       'X402-09.invalid-signature',
