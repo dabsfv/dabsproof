@@ -5,6 +5,7 @@ import { demoMode, sharedPayTo } from '../../../lib/mode.js';
 import { configuredOrigin } from '../../../lib/origin.js';
 import { decidePaid } from '../../../lib/paid.js';
 import { routeOptions } from '../../../lib/payto.js';
+import { readPaymentHeader } from '../../../lib/read-payment-header.js';
 import { refusal, refusedWith } from '../../../lib/respond.js';
 import { paidHeaders, paymentRequired, paymentResponse } from '../../../lib/x402.js';
 
@@ -20,7 +21,9 @@ const PAID_ROUTE = '/api/paid';
 // pay-to address is its own (index 3 in the mapping, from the same test xpub as every route), so the
 // facilitator's recipient check refuses a payment made for /api/paid. With the test-only switch
 // DEMO_PAYTO=shared (lib/mode.js), read per request, it uses /api/paid's address instead, so a payment
-// made for /api/paid carries this route's terms too. Fix kit refusals stay 503 and come first.
+// made for /api/paid carries this route's terms too. The payment header is read through the shared
+// lib/read-payment-header.js, with its two test-only switches for X402-05. Fix kit refusals stay 503 and come
+// first.
 export async function GET(request) {
   try {
     const manager = getPayToManager(routeOptions());
@@ -35,7 +38,11 @@ export async function GET(request) {
     const r = paymentRequired(terms);
     if (!r.ok) return refusedWith(r.code);
     const unpaid = (reply = r) => new Response(reply.body, { status: reply.status, headers: reply.headers });
-    const headerValue = request.headers.get('payment-signature');
+    // The one shared reading of the payment header (lib/read-payment-header.js): both header names at once get
+    // the 402 before any facilitator call, unless a test-only switch for X402-05 says otherwise.
+    const header = readPaymentHeader(request.headers);
+    if (header.refused) return unpaid();
+    const headerValue = header.value;
     if (headerValue === null) return unpaid();
     const facilitator = configuredFacilitator(process.env);
     if (!facilitator.ok) return refusedWith(facilitator.code);

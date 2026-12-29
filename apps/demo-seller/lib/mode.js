@@ -145,3 +145,32 @@ export function verifyReadsStatusOnly(env = process.env) {
 export function termsFromPayment(env = process.env) {
   return env?.DEMO_TERMS_SOURCE === TERMS_FROM_PAYMENT;
 }
+
+// Two more test-only switches, for the payment header check (X402-05). Only lib/read-payment-header.js reads
+// them, per request, for /api/paid, /api/beta and /api/query; off by default; never set by the seller
+// itself; never logged, printed or sent. Neither is allowed with the public facilitator (lib/facilitator.js
+// refuses that, as public-facilitator-weakened). By default a request that carries both the
+// payment-signature header and an x-payment header gets the route's 402 before any facilitator call, and a
+// payment-signature value that two header lines were joined into (with a comma and a space) is refused as
+// not base64 JSON, also before any facilitator call.
+//
+// DEMO_LEGACY_HEADER=ignore, exactly: the x-payment header is ignored and the request goes on with
+// payment-signature, as the seller did before. This is the weakened behaviour the check must find: a
+// request with two payment headers is accepted.
+//
+// DEMO_DUPLICATE_HEADER=first, exactly: when the payment-signature value holds a comma and a space, the
+// part before the first comma is used, so of two payment-signature lines the first is read. This is the
+// weakened behaviour the check must find: a request with the payment header twice is accepted.
+
+export const IGNORE_LEGACY = 'ignore';
+export const FIRST_OF_JOINED = 'first';
+
+/** true only when DEMO_LEGACY_HEADER is exactly "ignore"; any other value, or none, gives false. */
+export function ignoreLegacyHeader(env = process.env) {
+  return env?.DEMO_LEGACY_HEADER === IGNORE_LEGACY;
+}
+
+/** true only when DEMO_DUPLICATE_HEADER is exactly "first"; any other value, or none, gives false. */
+export function firstOfJoinedHeader(env = process.env) {
+  return env?.DEMO_DUPLICATE_HEADER === FIRST_OF_JOINED;
+}

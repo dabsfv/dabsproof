@@ -6,6 +6,7 @@ import { ignoreQueryBinding } from '../../../lib/mode.js';
 import { configuredOrigin } from '../../../lib/origin.js';
 import { decidePaid, paymentResourceProblem } from '../../../lib/paid.js';
 import { routeOptions } from '../../../lib/payto.js';
+import { readPaymentHeader } from '../../../lib/read-payment-header.js';
 import { refusal, refusedWith } from '../../../lib/respond.js';
 import { paidHeaders, paymentRequired, paymentResponse } from '../../../lib/x402.js';
 
@@ -25,7 +26,8 @@ const contentFor = (search) => `${CONTENT}-${createHash('sha256').update(search,
 // switch DEMO_QUERY_BINDING=ignore (lib/mode.js), read per request, that comparison is skipped, so a
 // payment made at one query is accepted at another. Like /api/paid it otherwise trusts whatever the
 // configured facilitator approves; it never logs or stores the payment header or its payload, and it
-// says nothing about real facilitators, buyers or settlement. It reads no other test-only switch. It
+// says nothing about real facilitators, buyers or settlement. It reads no other test-only switch except
+// the two for the payment header (X402-05), through the shared reading in lib/read-payment-header.js. It
 // works with a facilitator set in DEMO_FACILITATOR_URL (a literal 127.0.0.1 origin) only: the public
 // facilitator setting, or none, gives 503 with a refusal code and calls nothing. Paid gives 200 with
 // Cache-Control: private, no-store and a PAYMENT-RESPONSE receipt; every unpaid outcome gives the 402
@@ -46,7 +48,11 @@ export async function GET(request) {
     const required = JSON.parse(r.body);
     const expectedUrl = required.resource.url;
     const unpaid = () => new Response(r.body, { status: r.status, headers: r.headers });
-    const headerValue = request.headers.get('payment-signature');
+    // The one shared reading of the payment header (lib/read-payment-header.js): both header names at once get
+    // the 402 before any facilitator call, unless a test-only switch for X402-05 says otherwise.
+    const header = readPaymentHeader(request.headers);
+    if (header.refused) return unpaid();
+    const headerValue = header.value;
     if (headerValue === null) return unpaid();
     const facilitator = configuredFacilitator(process.env);
     if (!facilitator.ok) return refusedWith(facilitator.code);

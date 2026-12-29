@@ -23,6 +23,7 @@ import {
   verifyOnly,
 } from '../../../lib/paid.js';
 import { routeOptions } from '../../../lib/payto.js';
+import { readPaymentHeader } from '../../../lib/read-payment-header.js';
 import { remember, repeatSalt, takeRepeat } from '../../../lib/repeat-payment.js';
 import { refusal, refusedWith } from '../../../lib/respond.js';
 import { arm, takeArmed } from '../../../lib/unpaid-replay.js';
@@ -36,7 +37,10 @@ const ROUTE = '/api/paid';
 // facilitator approves: that is a fact about this demo, not a model for a real seller, and it says
 // nothing about real facilitators, buyers or settlement. It never logs or stores the payment header
 // or its payload. Without a payment-signature header it gives the same 402 as the other routes; it
-// reads that one header only (an X-PAYMENT header is never read). With one, the facilitator must be
+// reads that one header only (an X-PAYMENT header's value is never read), through lib/read-payment-header.js:
+// a request with both names at once gets the same 402 before any facilitator call, unless the test-only
+// switch DEMO_LEGACY_HEADER=ignore is on, and DEMO_DUPLICATE_HEADER=first reads the first of two joined
+// payment-signature lines (both for the payment header check, X402-05). With one, the facilitator must be
 // set in DEMO_FACILITATOR_URL as a literal 127.0.0.1 origin, or chosen by the test-only switch
 // DEMO_PUBLIC_FACILITATOR (lib/facilitator.js), else 503 with that file's refusal code. The
 // facilitator calls use decidePaid's default deadlines: 1000 ms for verify, 8000 ms for settle.
@@ -72,7 +76,12 @@ export async function GET(request) {
     const r = paymentRequired(terms);
     if (!r.ok) return refusedWith(r.code);
     const unpaid = (reply = r) => new Response(reply.body, { status: reply.status, headers: reply.headers });
-    const headerValue = request.headers.get('payment-signature');
+    // The one shared reading of the payment header (lib/read-payment-header.js). Both header names at once get
+    // this 402 first, before the free reply below and before any facilitator call: such a request has a
+    // payment header, so it never reached that branch before, and it must not use up the flag now.
+    const header = readPaymentHeader(request.headers);
+    if (header.refused) return unpaid();
+    const headerValue = header.value;
     if (headerValue === null) {
       // Test-only, for the cache check: one free reply after a paid one. The flag is cleared before the
       // reply is made, so one paid request unlocks exactly one.

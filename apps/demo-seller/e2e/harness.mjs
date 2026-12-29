@@ -2,6 +2,7 @@
 // else inherited. Server and build output is kept in memory for the canary test and never printed.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -79,6 +80,53 @@ export const portOpen = () =>
       done(false);
     });
   });
+
+/**
+ * One GET through node:http, for a header that must reach the server as separate lines: a header value
+ * given as an array of text is sent as one line per item, in order (fetch would join them into one line).
+ * Only http://127.0.0.1 is allowed, with no user name or password; any other URL is refused with the code
+ * host-not-allowed before anything is sent. Resolves to { status, text, headers } (header names in lower
+ * case); errors carry codes only.
+ */
+export function sendLines(url, headers = {}, timeoutMs = 30_000) {
+  let target;
+  try {
+    target = new URL(url);
+  } catch {
+    return Promise.reject(new Error('host-not-allowed'));
+  }
+  if (target.protocol !== 'http:' || target.hostname !== HOST || target.username !== '' || target.password !== '') {
+    return Promise.reject(new Error('host-not-allowed'));
+  }
+  for (const value of Object.values(headers)) {
+    const items = Array.isArray(value) ? value : [value];
+    if (items.length === 0 || !items.every((v) => typeof v === 'string')) {
+      return Promise.reject(new Error('bad-header'));
+    }
+  }
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      {
+        host: HOST,
+        port: target.port === '' ? 80 : Number(target.port),
+        path: `${target.pathname}${target.search}`,
+        method: 'GET',
+        headers,
+        signal: AbortSignal.timeout(timeoutMs),
+      },
+      (res) => {
+        const parts = [];
+        res.on('data', (chunk) => parts.push(chunk));
+        res.on('end', () =>
+          resolve({ status: res.statusCode, text: Buffer.concat(parts).toString('utf8'), headers: res.headers }),
+        );
+        res.on('error', () => reject(new Error('reply-failed')));
+      },
+    );
+    req.on('error', () => reject(new Error('request-failed')));
+    req.end();
+  });
+}
 
 /** A temp folder named with the approved prefix, for mappings. */
 export const mappingDir = () => mkdtempSync(join(TEMP, 'demo-seller-mapping-'));
@@ -163,6 +211,31 @@ export async function startServer(extra = {}) {
         // Not JSON: the body stays null, which the tests treat as a failure.
       }
       return { status: res.status, body, headers: Object.fromEntries(res.headers) };
+    },
+    /** As get, but through sendLines, so an array value reaches the server as separate header lines. */
+    async getLines(route, path, headers = {}) {
+      const n = (counts[route] ?? 0) + 1;
+      if (n > MAX_REQUESTS_PER_ROUTE) throw new Error('request-limit');
+      counts[route] = n;
+      const res = await sendLines(`http://${HOST}:${PORT}${path}`, headers);
+      bodies.push(res.text);
+      // Kept for T11-style checks like any body; never printed.
+      const required = res.headers['payment-required'];
+      if (typeof required === 'string') {
+        bodies.push(required);
+        try {
+          bodies.push(atob(required));
+        } catch {
+          // Not base64: nothing extra is pushed.
+        }
+      }
+      let body = null;
+      try {
+        body = JSON.parse(res.text);
+      } catch {
+        // Not JSON: the body stays null, which the tests treat as a failure.
+      }
+      return { status: res.status, body, headers: res.headers };
     },
     async stop() {
       if (stopped) return stopped;
