@@ -36,28 +36,38 @@ if (HOOKS_DIR.includes("'")) throw new Error('the repo path contains a quote; mo
 
 const pick = (alphabet, n) => Array.from(crypto.randomBytes(n), (b) => alphabet[b % alphabet.length]).join('');
 const hex = (bytes) => crypto.randomBytes(bytes).toString('hex');
-const alnum = (n) => pick('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', n);
-const word = () => pick('abcdefghijklmnopqrstuvwxyz', 3 + (crypto.randomBytes(1)[0] % 6));
+// Planted fakes use only characters that cannot turn up by chance in what the scanner or git
+// prints: letters from "jqxz", and hex that is always 7d7d7d...
+const fakeText = (n) => pick('jqxzJQXZ', n);
+const fakeHex = (bytes) => '7d'.repeat(bytes);
+const word = () => pick('jqxz', 3 + (crypto.randomBytes(1)[0] % 6));
 const words = (n) => Array.from({ length: n }, word).join(' ');
 const b64url = (s) => Buffer.from(s).toString('base64url');
 const HARDHAT = Array(11).fill('test').concat('junk').join(' ');
 
-const SECRETS = [];
-const secret = (s) => (SECRETS.push(s), s);
+// Every run of 4 characters in a planted fake, in lower case. The only runs left out are those in
+// "test" and "secret": two key prefixes hold these words, and the scanner prints them itself.
+const RUN_LENGTH = 4;
+const OWN_RUNS = new Set(['test', 'secr', 'ecre', 'cret']);
+const RUNS = new Set();
+function secret(s) {
+  for (let i = 0; i + RUN_LENGTH <= s.length; i++) {
+    const run = s.slice(i, i + RUN_LENGTH).toLowerCase();
+    if (!OWN_RUNS.has(run)) RUNS.add(run);
+  }
+  return s;
+}
 const FAKE = {
-  key: secret(`0x${hex(32)}`),
-  token: secret(`fk${alnum(30)}`),
-  deny: secret(`zqdeny${pick('abcdefghijklmnopqrstuvwxyz', 8)}`),
+  key: secret(`0x${fakeHex(32)}`),
+  token: secret(`fk${fakeText(30)}`),
+  deny: secret(`zq${pick('jqxz', 12)}`),
 };
 
-// True if any 5 characters in a row of a fake secret appear in the output
-// (secret values may show their first 4). Commit ids and temp paths are removed first.
+// True if any 4 characters in a row of a planted fake appear in the output, in any case.
+// Commit ids and temp paths are removed first.
 function leaked(out) {
-  const text = out.split(TMP).join('').replace(/commit [0-9a-f]{7,40}/g, '');
-  return SECRETS.some((s) => {
-    for (let i = 0; i + 5 <= s.length; i++) if (text.includes(s.slice(i, i + 5))) return true;
-    return false;
-  });
+  const text = out.split(TMP).join('').replace(/commit [0-9a-f]{7,40}/g, '').toLowerCase();
+  return [...RUNS].some((run) => text.includes(run));
 }
 const tail = (r) => (leaked(r.out) ? '(output withheld: it contained fake secret text)' : r.out.trim().split('\n').slice(-5).join(' | '));
 
@@ -299,9 +309,11 @@ test('fake-key: a planted fake private key is blocked and no key text is printed
   check(r.count() === 0, 'a commit was created');
 });
 
-test('secret-value: a value from the secret sources is blocked, showing at most 4 characters', () => {
+test('secret-value: a value from the secret sources is blocked, showing only the type, the location and the entry number', () => {
   const r = makeRepo(CFG);
-  blocked(r.commit('notes.md', `token is ${FAKE.token} here\n`), 'secret-value', 'secret value');
+  const res = r.commit('notes.md', `token is ${FAKE.token} here\n`);
+  blocked(res, 'secret-value', 'secret value');
+  check(/^ {2}secret-value +notes\.md:1 {2}\(secret-sources entry 2\)$/m.test(res.out), 'the hit line shows something else, or lacks one of them');
   check(r.count() === 0, 'a commit was created');
 });
 
@@ -397,25 +409,23 @@ test('file-names: forbidden file names are refused even with git add -f; others 
 // ---------- detection rules (scanner files mode) ----------
 
 test('patterns: each pattern type is detected without printing it; hash-labelled hex passes', () => {
-  const base58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
   const payment = Buffer.from(JSON.stringify({
     x402Version: 1, scheme: 'exact', network: 'base-sepolia',
-    payload: { signature: `0x${hex(65)}`, authorization: { nonce: `0x${hex(32)}` } },
+    payload: { signature: `0x${fakeHex(65)}`, authorization: { nonce: `0x${fakeHex(32)}` } },
   })).toString('base64');
   const cases = [
-    ['private-key-hex', `PRIVATE_KEY=${hex(32)}`],
-    ['signature-hex', `sig: 0x${hex(65)}`],
-    ['pem-private-key', `${'-----BEGIN '}EC PRIVATE KEY-----\n${alnum(40)}`],
-    ['extended-private-key', `root = ${'xp'}rv${pick(base58, 107)}`],
-    ['stripe-secret-key', `${'sk_'}${'test_'}${alnum(24)}`],
-    ['stripe-webhook-secret', `${'wh'}sec_${alnum(32)}`],
-    ['supabase-secret-key', `${'sb_'}secret_${alnum(32)}`],
-    ['supabase-access-token', `${'sb'}p_${hex(20)}`],
-    ['jwt', `${b64url('{"alg":"HS256"}')}.${b64url(`{"role":"service_role","n":"${alnum(10)}"}`)}.${alnum(43)}`],
-    ['base64-json-with-signature', `X-PAYMENT: ${payment}`],
+    ['private-key-hex', `PRIVATE_KEY=${secret(fakeHex(32))}`],
+    ['signature-hex', `sig: ${secret(`0x${fakeHex(65)}`)}`],
+    ['pem-private-key', `${'-----BEGIN '}EC PRIVATE KEY-----\n${secret(fakeText(40))}`],
+    ['extended-private-key', `root = ${secret(`${'xp'}rv${fakeText(107)}`)}`],
+    ['stripe-secret-key', secret(`${'sk_'}${'test_'}${fakeText(24)}`)],
+    ['stripe-webhook-secret', secret(`${'wh'}sec_${fakeText(32)}`)],
+    ['supabase-secret-key', secret(`${'sb_'}secret_${fakeText(32)}`)],
+    ['supabase-access-token', secret(`${'sb'}p_${fakeHex(20)}`)],
+    ['jwt', secret(`${b64url('{"alg":"HS256"}')}.${b64url(`{"role":"service_role","n":"${fakeHex(5)}"}`)}.${fakeText(43)}`)],
+    ['base64-json-with-signature', `X-PAYMENT: ${secret(payment)}`],
   ];
   for (const [type, content] of cases) {
-    SECRETS.push(content.slice(-20));
     blocked(scanFile(CFG, 'sample.txt', `${content}\n`), type, type);
   }
   passed(scanFile(CFG, 'hashes.json', `{"bodySha256": "${hex(32)}",\n "fingerprint": "0x${hex(32)}"}\nsha256: ${hex(32)}\n`), 'hash-labelled hex');
@@ -423,11 +433,11 @@ test('patterns: each pattern type is detected without printing it; hash-labelled
 
 test('mnemonic-shape: whole quoted string, whole value and whole line are blocked; the rest passes', () => {
   const blockedCases = [
-    `const phrase = "${words(12)}";`,
-    `SEED_WORDS=${words(15)}`,
-    `phrase: ${words(18)}`,
-    `  ${words(24)}`,
-    `x = '${words(21)}'`,
+    `const phrase = "${secret(words(12))}";`,
+    `SEED_WORDS=${secret(words(15))}`,
+    `phrase: ${secret(words(18))}`,
+    `  ${secret(words(24))}`,
+    `x = '${secret(words(21))}'`,
   ];
   for (const c of blockedCases) blocked(scanFile(CFG, 'm.txt', `${c}\n`), 'mnemonic-like-word-run', c.slice(0, 18));
   const passing = [

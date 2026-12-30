@@ -20,9 +20,9 @@
 // DABSPROOF_CONFIG_DIR points at another config folder; the self-tests use it, and the scanner
 // says so whenever it is set.
 //
-// Output never shows matched text:
+// Output never shows matched text, not even its first characters:
 //   deny-list hit     the entry number and the location (a file name that matches is withheld)
-//   secret-value hit  the type, the location and at most the first 4 characters
+//   secret-value hit  the type, the location and the entry number in secret-sources.txt
 //   pattern hit       the type and the location
 // Exit codes: 0 no problem found, 1 problem found, 2 refused (configuration or scanner error).
 
@@ -116,7 +116,7 @@ function valuesFromFile(text) {
     const m = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*)$/.exec(line);
     const name = m ? m[1] : `line ${i + 1}`;
     const value = m ? unquote(m[2]) : line;
-    for (const v of candidates(name, value)) out.push({ name, value: v });
+    out.push(...candidates(name, value));
   });
   return out;
 }
@@ -139,8 +139,8 @@ export function loadSecretValues(dir = CONFIG_DIR) {
       throw new Refusal(`the file on line ${i + 1} of secret-sources.txt could not be read.`);
     }
     files++;
-    for (const c of valuesFromFile(text)) {
-      if (!values.has(c.value)) values.set(c.value, `source line ${i + 1}, ${c.name}`);
+    for (const v of valuesFromFile(text)) {
+      if (!values.has(v)) values.set(v, `secret-sources entry ${i + 1}`);
     }
   }
   if (files === 0) throw new Refusal('secret-sources.txt lists no files. The by-value secret scan is required.');
@@ -227,7 +227,7 @@ export function scanText(text, cfg) {
   });
   for (const s of cfg.values) {
     for (const i of occurrences(text, s.value)) {
-      hits.push({ type: 'secret-value', line: at(i), note: `${s.label}, starts "${s.value.slice(0, 4)}"` });
+      hits.push({ type: 'secret-value', line: at(i), note: s.label });
     }
   }
   if (cfg.deny.length) {
