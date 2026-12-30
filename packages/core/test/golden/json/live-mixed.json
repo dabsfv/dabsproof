@@ -20,7 +20,7 @@
     {
       "checkId": "X402-06",
       "title": "The seller checks the facilitator's answer",
-      "version": 2,
+      "version": 3,
       "status": "experimental",
       "results": [
         {

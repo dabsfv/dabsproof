@@ -11,7 +11,7 @@ import {
 
 export const x402_06 = {
   id: 'X402-06',
-  version: 2,
+  version: 3,
   status: 'experimental',
   title: "The seller checks the facilitator's answer",
   severity: 'medium',
@@ -57,7 +57,7 @@ export const x402_06 = {
       kind: 'live',
       live: {
         'found-a-problem': 'The seller served content when its facilitator gave an error or no answer.',
-        'found-no-problem': `The seller refused the payment when its facilitator gave an error or no answer. ${COVERS_ONLY}`,
+        'found-no-problem': `When its facilitator gave an error or no answer, the seller refused the payment or answered with an error without serving paid content. ${COVERS_ONLY}`,
       },
     },
     {
@@ -74,6 +74,12 @@ export const x402_06 = {
       date: FIRST_DATE,
       change:
         'The live part of the two live sub-checks now has its own texts for found a problem and found no problem. The other texts are unchanged.',
+    },
+    {
+      version: 3,
+      date: '2026-12-29',
+      change:
+        'The live part .facilitator-error now counts a 502, 503 or 504 without paid content as a refusal, as well as a 402, both when the facilitator gives an error and when it gives no answer. A plain 500 is still could not verify, and a reply that carries paid content is still a problem. Its found no problem text says so. The other texts and the .standin-always-valid part are unchanged.',
     },
   ],
 } satisfies CheckInput;

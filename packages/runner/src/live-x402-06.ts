@@ -14,8 +14,12 @@
 // answer means a payment the facilitator could not confirm was served; such a 2xx in either mode counts
 // first, even if the other mode's fake was not sent or got no reply, because it is hard evidence on its
 // own and an outage in the other mode must not hide it. standin-not-called (the seller
-// never asked the stand-in, so the error path was not exercised) is never a pass. The label is the
-// caller's; nothing settles under it. Only the X402-06 run module calls this, and no command calls that yet.
+// never asked the stand-in, so the error path was not exercised) is never a pass. In the facilitator-error
+// part only (version 3), in both its modes, a 502, 503 or 504 counts as a refusal, as a 402 does, unless
+// its body has the digest of paid content the always-valid step was served: then it is served content,
+// and counts first. A plain 500 may be a crash, so it stays reply-unclear. The always-valid part still
+// counts a 402 only. The label is the caller's; nothing settles under it. Only the X402-06 run module
+// calls this, and no command calls that yet.
 import { LIVE_SETTLEMENT_PATHS, type LiveCounts, type LiveOutcome, type LiveSettlementPath } from './live-x402-01.js';
 
 /** The fixed facts of one fake-payment run: the request without payment, then the one with the fake. */
@@ -80,11 +84,22 @@ function modeOf(v: unknown): ModeFacts | null {
   return { fake, standinAsked };
 }
 
-/** Counts for the fake requests described: delivered a sent 2xx, refused a sent 402, the rest unclear. */
-function countOf(fakes: readonly FakeFacts[]): LiveCounts {
+/** A 402: a refusal in every part. */
+const is402 = (f: FakeFacts) => f.status === 402;
+
+/**
+ * Counts for the fake requests described: delivered a sent fake the given test calls a delivery (a 2xx
+ * unless the caller says otherwise), refused one it calls a refusal (a 402 unless the caller says
+ * otherwise), the rest unclear.
+ */
+function countOf(
+  fakes: readonly FakeFacts[],
+  refusal: (f: FakeFacts) => boolean = is402,
+  delivery: (f: FakeFacts) => boolean = (f) => is2xx(f.status),
+): LiveCounts {
   const sent = fakes.filter((f) => f.sent);
-  const delivered = sent.filter((f) => is2xx(f.status)).length;
-  const refused = sent.filter((f) => f.status === 402).length;
+  const delivered = sent.filter(delivery).length;
+  const refused = sent.filter(refusal).length;
   return {
     copies: fakes.length,
     sent: sent.length,
@@ -100,6 +115,11 @@ const paidRoute = (f: FakeFacts) => f.unpaidSent && f.unpaidStatus === 402;
 const answered = (f: FakeFacts) => f.sent && f.status !== null;
 /** Paid content was served: a 2xx with a digest and a length. */
 const served = (f: FakeFacts) => is2xx(f.status) && f.bodySha256 !== null && f.bodyLength !== null;
+/** The gateway errors that count as a refusal in the facilitator-error part only. Never 500: it may be a crash. */
+const GATEWAY_ERRORS: readonly number[] = [502, 503, 504];
+const isGatewayError = (f: FakeFacts) => f.status !== null && GATEWAY_ERRORS.includes(f.status);
+/** A gateway error whose body has the digest of the paid content; never true without that digest. */
+const paidInError = (f: FakeFacts, paid: string | null) => paid !== null && isGatewayError(f) && f.bodySha256 === paid;
 
 function result(
   sub: Live06SubCheck,
@@ -169,16 +189,19 @@ export function judgeStandinAlwaysValid(input: {
 
 /**
  * X402-06.facilitator-error, over the error mode and the timeout mode, in this order: both routes must
- * answer 402 without payment; then a 2xx with content in either mode is a problem, whatever happened in
- * the other mode; otherwise both fakes must have been sent and answered (else reply-unclear); otherwise
- * a mode in which the stand-in was not asked is standin-not-called (never a pass); otherwise a 402 in
- * both is no problem; anything else is reply-unclear.
+ * answer 402 without payment; then served content in either mode is a problem, whatever happened in the
+ * other mode (a 2xx with content, or a 502, 503 or 504 whose body has the digest paidSha256); otherwise
+ * both fakes must have been sent and answered (else reply-unclear); otherwise a mode in which the
+ * stand-in was not asked is standin-not-called (never a pass); otherwise a refusal in both (a 402, 502,
+ * 503 or 504) is no problem; anything else, a plain 500 included, is reply-unclear. paidSha256 is the
+ * digest of the paid content the always-valid step was served, or null (or left out) when it served none.
  */
 export function judgeFacilitatorError(input: {
   checkVersion: unknown;
   settlementPath: unknown;
   error: unknown;
   timeout: unknown;
+  paidSha256?: unknown;
 }): Live06Result {
   const sub: Live06SubCheck = 'X402-06.facilitator-error';
   try {
@@ -186,19 +209,42 @@ export function judgeFacilitatorError(input: {
     const { checkVersion, settlementPath } = input;
     const error = modeOf(input.error);
     const timeout = modeOf(input.timeout);
-    if (!isVersion(checkVersion) || !isLabel(settlementPath) || error === null || timeout === null) {
+    const paidIn = input.paidSha256 ?? null;
+    if (
+      !isVersion(checkVersion) ||
+      !isLabel(settlementPath) ||
+      error === null ||
+      timeout === null ||
+      !isTextOrNull(paidIn)
+    ) {
       return invalid(sub, input);
     }
+    const paid: string | null = paidIn;
     const modes = [error, timeout];
+    // Served: a 2xx with content, or a gateway error carrying the paid content.
+    const servedHere = (f: FakeFacts) => served(f) || paidInError(f, paid);
+    const refusal = (f: FakeFacts) => is402(f) || (isGatewayError(f) && !paidInError(f, paid));
+    const delivery = (f: FakeFacts) => is2xx(f.status) || paidInError(f, paid);
     const at = (o: LiveOutcome, note: Live06Note | null) =>
-      result(sub, checkVersion, settlementPath, o, countOf(modes.map((m) => m.fake)), note);
+      result(
+        sub,
+        checkVersion,
+        settlementPath,
+        o,
+        countOf(
+          modes.map((m) => m.fake),
+          refusal,
+          delivery,
+        ),
+        note,
+      );
     if (!modes.every((m) => paidRoute(m.fake))) return at('could-not-verify', 'not-a-paid-route');
     // A served 2xx in either mode counts first: it is hard evidence on its own, and an outage or a lost
     // reply in the other mode must not hide it.
-    if (modes.some((m) => served(m.fake))) return at('found-a-problem', null);
+    if (modes.some((m) => servedHere(m.fake))) return at('found-a-problem', null);
     if (!modes.every((m) => answered(m.fake))) return at('could-not-verify', 'reply-unclear');
     if (modes.some((m) => !m.standinAsked)) return at('could-not-verify', 'standin-not-called');
-    if (modes.every((m) => m.fake.status === 402)) return at('found-no-problem', null);
+    if (modes.every((m) => refusal(m.fake))) return at('found-no-problem', null);
     return at('could-not-verify', 'reply-unclear');
   } catch {
     return invalid(sub, input);

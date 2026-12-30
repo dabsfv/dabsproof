@@ -1,5 +1,6 @@
 // X402-06 version 2: the two live sub-checks have texts of their own, under the live field; the entry
-// outcomes, the titles and every other part of X402-06 are unchanged.
+// outcomes, the titles and every other part of X402-06 are unchanged. Version 3 changes only the
+// facilitator-error part's found-no-problem text: a 502, 503 or 504 without paid content is a refusal too.
 import { describe, expect, it } from 'vitest';
 import { CheckSchema, COULD_NOT_VERIFY, COVERS_ONLY, checks, getCheck } from '../src/index.js';
 
@@ -29,15 +30,19 @@ const LIVE = {
   },
   'X402-06.facilitator-error': {
     'found-a-problem': 'The seller served content when its facilitator gave an error or no answer.',
-    'found-no-problem': `The seller refused the payment when its facilitator gave an error or no answer. ${COVERS_ONLY}`,
+    'found-no-problem': `When its facilitator gave an error or no answer, the seller refused the payment or answered with an error without serving paid content. ${COVERS_ONLY}`,
   },
 };
 
-describe('X402-06 version 2: live texts for the two live sub-checks', () => {
-  it('reports version 2, with a changelog line for it that names the live texts', () => {
-    expect(entry?.version).toBe(2);
-    expect(entry?.changelog.at(-1)?.version).toBe(2);
+describe('X402-06 versions 2 and 3: live texts for the two live sub-checks', () => {
+  it('reports version 3, with changelog lines for version 2 (the live texts) and version 3 (gateway errors)', () => {
+    expect(entry?.version).toBe(3);
+    expect(entry?.changelog.at(-1)?.version).toBe(3);
     expect(entry?.changelog.find((l) => l.version === 2)?.change).toContain('now has its own texts');
+    const v3 = entry?.changelog.find((l) => l.version === 3);
+    expect(v3?.date).toBe('2026-12-29');
+    expect(v3?.change).toContain('502, 503 or 504');
+    expect(v3?.change).toContain('A plain 500 is still could not verify');
   });
 
   it.each(Object.entries(LIVE))('%s has exactly its two live texts, and is still kind live', (id, texts) => {

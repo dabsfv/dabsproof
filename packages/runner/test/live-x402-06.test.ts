@@ -203,6 +203,91 @@ describe('X402-06.facilitator-error', () => {
   });
 });
 
+// Version 3: in the facilitator-error part, in both modes, a 502, 503 or 504 is a refusal, unless its body
+// has the digest of the paid content (paidSha256); a plain 500 and other statuses stay reply-unclear. The
+// always-valid part still counts a 402 only.
+describe('X402-06 version 3: gateway errors in the facilitator-error part', () => {
+  const run = (error: unknown, timeout: unknown, paidSha256?: unknown) =>
+    judgeFacilitatorError({ ...BASE, error, timeout, ...(paidSha256 === undefined ? {} : { paidSha256 }) });
+  const R = (status: number, bodySha256 = 'digest-r') => ({ status, bodySha256, bodyLength: 2 });
+  it.each([
+    { name: '502 on error', e: R(502), t: R(402), outcome: 'found-no-problem', note: null, refused: 2 },
+    { name: '503 on error', e: R(503), t: R(402), outcome: 'found-no-problem', note: null, refused: 2 },
+    { name: '504 on error', e: R(504), t: R(402), outcome: 'found-no-problem', note: null, refused: 2 },
+    { name: '502 on timeout', e: R(402), t: R(502), outcome: 'found-no-problem', note: null, refused: 2 },
+    { name: '503 on timeout', e: R(402), t: R(503), outcome: 'found-no-problem', note: null, refused: 2 },
+    { name: '504 on timeout', e: R(402), t: R(504), outcome: 'found-no-problem', note: null, refused: 2 },
+    { name: '502 and 504', e: R(502), t: R(504), outcome: 'found-no-problem', note: null, refused: 2 },
+    { name: '402 in both (unchanged)', e: R(402), t: R(402), outcome: 'found-no-problem', note: null, refused: 2 },
+    {
+      name: 'a plain 500 on error',
+      e: R(500),
+      t: R(402),
+      outcome: 'could-not-verify',
+      note: 'reply-unclear',
+      refused: 1,
+    },
+    {
+      name: 'a plain 500 on timeout',
+      e: R(402),
+      t: R(500),
+      outcome: 'could-not-verify',
+      note: 'reply-unclear',
+      refused: 1,
+    },
+    { name: '501 on error', e: R(501), t: R(402), outcome: 'could-not-verify', note: 'reply-unclear', refused: 1 },
+    { name: '505 on error', e: R(505), t: R(402), outcome: 'could-not-verify', note: 'reply-unclear', refused: 1 },
+    { name: '403 on error', e: R(403), t: R(402), outcome: 'could-not-verify', note: 'reply-unclear', refused: 1 },
+  ])('$name: $outcome ($note)', ({ e, t, outcome, note, refused }) => {
+    const r = run(mode(e), mode(t));
+    shapeOf(r, 'X402-06.facilitator-error');
+    expect([r.outcome, r.note]).toEqual([outcome, note]);
+    expect(r.counts).toEqual({ copies: 2, sent: 2, delivered: 0, refused, unclear: 2 - refused });
+  });
+
+  it.each([
+    { name: 'error', e: R(502, 'digest-p'), t: R(402) },
+    { name: 'timeout', e: R(402), t: R(504, 'digest-p') },
+  ])(
+    'a gateway error carrying the paid content in the $name mode: found-a-problem, counted as a delivery',
+    ({ e, t }) => {
+      const r = run(mode(e), mode(t), 'digest-p');
+      expect([r.outcome, r.note]).toEqual(['found-a-problem', null]);
+      expect(r.counts).toEqual({ copies: 2, sent: 2, delivered: 1, refused: 1, unclear: 0 });
+    },
+  );
+
+  it('served paid content counts first, even when the other mode was not asked or not answered', () => {
+    const notAnswered = mode({ status: null, bodySha256: null, bodyLength: null });
+    expect(run(mode(R(502, 'digest-p')), notAnswered, 'digest-p').outcome).toBe('found-a-problem');
+    expect(run(mode(R(503, 'digest-p')), mode({}, false), 'digest-p').outcome).toBe('found-a-problem');
+  });
+
+  it('a gateway error with another body, or with no paid digest to compare, is a refusal', () => {
+    expect(run(mode(R(502, 'digest-x')), mode(), 'digest-p').outcome).toBe('found-no-problem');
+    expect(run(mode(R(502, 'digest-p')), mode(), null).outcome).toBe('found-no-problem');
+    expect(run(mode(R(502, 'digest-p')), mode()).outcome).toBe('found-no-problem');
+  });
+
+  it('a 502 still needs the stand-in asked in both modes for a pass', () => {
+    expect([run(mode(R(502)), mode({}, false)).outcome, run(mode(R(502)), mode({}, false)).note]).toEqual([
+      'could-not-verify',
+      'standin-not-called',
+    ]);
+  });
+
+  it.each([1, true, {}, []])('a paidSha256 of the wrong type (%j): could-not-verify (input-invalid)', (paid) => {
+    const r = run(mode(), mode(), paid);
+    expect([r.outcome, r.note]).toEqual(['could-not-verify', 'input-invalid']);
+  });
+
+  it.each([502, 503, 504, 500])('the always-valid part is unchanged: a %i is reply-unclear', (status) => {
+    const r = judgeStandinAlwaysValid({ ...BASE, fake: fake({ status }) });
+    expect([r.outcome, r.note]).toEqual(['could-not-verify', 'reply-unclear']);
+    expect(r.counts).toEqual({ copies: 1, sent: 1, delivered: 0, refused: 0, unclear: 1 });
+  });
+});
+
 describe('X402-06: input and result', () => {
   const throwing = Object.defineProperty({ ...BASE }, 'fake', {
     enumerable: true,

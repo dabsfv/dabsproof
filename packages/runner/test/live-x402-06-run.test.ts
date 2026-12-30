@@ -32,6 +32,10 @@ interface World {
   serves: Mode[];
   /** The request without payment gets a 200 instead of a 402. */
   unpaidOk: boolean;
+  /** Version 3: the status a refused fake gets in each mode (402 if not given). */
+  refuseWith?: Partial<Record<Mode, number>>;
+  /** Version 3: modes in which that refusal carries the paid content as its body. */
+  paidBodyIn?: Mode[];
   log: string[];
   modes: string[];
 }
@@ -51,7 +55,9 @@ async function startSeller(w: World) {
     if (w.serves.includes(w.mode)) {
       return res.writeHead(200, { 'content-type': 'application/json' }).end('{"content":"demo-paid-content"}');
     }
-    return res.writeHead(402).end('{}');
+    const status = w.refuseWith?.[w.mode] ?? 402;
+    const body = w.paidBodyIn?.includes(w.mode) ? '{"content":"demo-paid-content"}' : '{}';
+    return res.writeHead(status).end(body);
   };
   const server = createServer(handler);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -156,6 +162,61 @@ describe('runFacilitatorCheck', () => {
         'local-facilitator',
         'local-facilitator',
       ]);
+      expect(w.log).toEqual(SIX);
+      expect(w.modes).toEqual(ORDER);
+    });
+  });
+
+  // Version 3: in the facilitator-error part, a 502, 503 or 504 is a refusal unless it carries the paid
+  // content the always-valid step was served; a plain 500 is not.
+  it.each([
+    {
+      name: '502 on error and 504 on timeout, no paid content',
+      w: { refuseWith: { error: 502, timeout: 504 } as Partial<Record<Mode, number>> },
+      av: ['found-no-problem', null],
+      fe: ['found-no-problem', null],
+    },
+    {
+      name: '503 in both modes after serving under always-valid',
+      w: { serves: ['always-valid'] as Mode[], refuseWith: { error: 503, timeout: 503 } },
+      av: ['found-a-problem', null],
+      fe: ['found-no-problem', null],
+    },
+    {
+      name: 'a 502 on error carrying the content served under always-valid',
+      w: { serves: ['always-valid'] as Mode[], refuseWith: { error: 502 }, paidBodyIn: ['error'] as Mode[] },
+      av: ['found-a-problem', null],
+      fe: ['found-a-problem', null],
+    },
+    {
+      name: 'a 504 on timeout carrying the content served under always-valid',
+      w: { serves: ['always-valid'] as Mode[], refuseWith: { timeout: 504 }, paidBodyIn: ['timeout'] as Mode[] },
+      av: ['found-a-problem', null],
+      fe: ['found-a-problem', null],
+    },
+    {
+      name: 'a 502 carrying that body when nothing was served under always-valid (no reference: a refusal)',
+      w: { refuseWith: { error: 502 }, paidBodyIn: ['error'] as Mode[] },
+      av: ['found-no-problem', null],
+      fe: ['found-no-problem', null],
+    },
+    {
+      name: 'a plain 500 on error',
+      w: { refuseWith: { error: 500 } as Partial<Record<Mode, number>> },
+      av: ['found-no-problem', null],
+      fe: ['could-not-verify', 'reply-unclear'],
+    },
+    {
+      name: 'a 502 under always-valid is still not a refusal there',
+      w: { refuseWith: { 'always-valid': 502 } as Partial<Record<Mode, number>> },
+      av: ['could-not-verify', 'reply-unclear'],
+      fe: ['found-no-problem', null],
+    },
+  ])('version 3: $name', async ({ w: o, av, fe }) => {
+    const w = world(o);
+    await withRun(w, same, (r) => {
+      expect([r.alwaysValid.outcome, r.alwaysValid.note]).toEqual(av);
+      expect([r.facilitatorError.outcome, r.facilitatorError.note]).toEqual(fe);
       expect(w.log).toEqual(SIX);
       expect(w.modes).toEqual(ORDER);
     });

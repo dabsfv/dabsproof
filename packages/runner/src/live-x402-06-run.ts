@@ -5,7 +5,9 @@
 // requestCount }), so this file names no facilitator package. Order: the stand-in approving everything,
 // then answering with an error, then not answering in time; for the last two, whether the stand-in was
 // asked is read from its request count before and after. The judges in live-x402-06.ts give the two
-// results, by their own rules only. The stand-in is always set back to approving everything at the end.
+// results, by their own rules only; the facilitator-error judge is also given the digest of any content
+// served in the always-valid step, so that it can tell that content in a gateway error. The stand-in is
+// always set back to approving everything at the end.
 //
 // RequestBudget cannot say whether it has room without taking it, so the six requests are first counted
 // against the caller's budget under the route (each begun and released at once); if any cannot be, the
@@ -140,12 +142,18 @@ export async function runFacilitatorCheck(input: FacilitatorRunInput): Promise<F
     };
 
     setMode('always-valid');
-    const alwaysValid = judgeStandinAlwaysValid({ checkVersion, settlementPath, fake: await step() });
+    const avFake = await step();
+    const alwaysValid = judgeStandinAlwaysValid({ checkVersion, settlementPath, fake: avFake });
+    // The paid content's digest: only from a 2xx with content in the always-valid step, else null.
+    const paidSha256 =
+      avFake.status !== null && avFake.status >= 200 && avFake.status <= 299 && avFake.bodyLength !== null
+        ? avFake.bodySha256
+        : null;
     setMode('error');
     const error = await asked();
     setMode('timeout');
     const timeout = await asked();
-    const facilitatorError = judgeFacilitatorError({ checkVersion, settlementPath, error, timeout });
+    const facilitatorError = judgeFacilitatorError({ checkVersion, settlementPath, error, timeout, paidSha256 });
     return run({ alwaysValid, facilitatorError });
   } catch {
     // Not expected: every step above returns a value. Neither result is known.
