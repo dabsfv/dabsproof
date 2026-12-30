@@ -2,10 +2,14 @@
 // the literal 127.0.0.1 only, and says nothing about how any real facilitator behaves or what the
 // real client's reply schemas accept. Its paths and shapes copy what the installed @x402/core
 // 2.31.0 client calls (POST /verify, POST /settle, GET /supported), as read from that package's
-// types; nothing more is claimed. It records counts and shapes only: never a body, never any part
-// of a payment, never a header value, never a reply. Nothing is logged or printed. The mode can be
-// changed while it runs (setMode); a change applies to later requests only, and the counts and the
-// log are never reset.
+// types; nothing more is claimed. It records counts and shapes only: never a body, never a header
+// value, never a reply. Of a payment it records one value only, for each /verify and /settle call: the
+// payment's validBefore, a public term that the runner chooses when it builds its fake payment, so that a
+// judge can tell two payments apart. It never records the nonce, the signature, the payer or any header.
+// Nothing is logged or printed. The mode can be changed while it runs (setMode); a change applies to later
+// requests only, and the counts and the log are never reset. Each /settle reply carries its own made-up
+// transaction value, stand-in-<random>-<n>: the random part is fixed per stand-in, and n counts the
+// settle replies from 1.
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
@@ -49,9 +53,20 @@ export interface StandInRequest {
   headerNames: string[];
 }
 
+/**
+ * One per /verify and /settle call that was answered, in order: the path, and the payment's
+ * paymentPayload.payload.authorization.validBefore when it is a plain number string (1 to 78 digits),
+ * else null. Nothing else of the payment is kept.
+ */
+export interface StandInMark {
+  path: '/verify' | '/settle';
+  validBefore: string | null;
+}
+
 export interface StandInLog {
   counts: Record<StandInPath | 'refused', number>;
   requests: StandInRequest[];
+  marks: StandInMark[];
 }
 
 export interface StandIn {
@@ -72,6 +87,7 @@ const KEY = /^[A-Za-z][A-Za-z0-9_]{0,40}$/;
 const SCHEME = /^[a-z0-9-]{1,32}$/;
 const NETWORK = /^[a-z0-9-]{1,32}:[A-Za-z0-9-]{1,64}$/;
 const HEADER = /^[a-z0-9-]{1,64}$/;
+const PLAIN_NUMBER = /^[0-9]{1,78}$/;
 const kept = (v: unknown, pattern: RegExp): string | null => (typeof v === 'string' && pattern.test(v) ? v : null);
 
 const pathOf = (req: IncomingMessage): StandInPath => {
@@ -81,6 +97,21 @@ const pathOf = (req: IncomingMessage): StandInPath => {
   if (req.method === 'GET' && p === '/supported') return 'supported';
   return 'other';
 };
+
+/**
+ * The body's paymentPayload.payload.authorization.validBefore if it is a plain number string, else null
+ * (also for a body that is not JSON). Nothing else of the body is read or kept.
+ */
+function validBeforeOf(body: Buffer): string | null {
+  const at = (v: unknown, key: string): unknown =>
+    v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>)[key] : undefined;
+  try {
+    const v: unknown = JSON.parse(body.toString('utf8'));
+    return kept(at(at(at(at(v, 'paymentPayload'), 'payload'), 'authorization'), 'validBefore'), PLAIN_NUMBER);
+  } catch {
+    return null;
+  }
+}
 
 /** The shape of a request: names, lengths and short public fields only. */
 function shapeOf(req: IncomingMessage, body: Buffer): StandInRequest {
@@ -128,7 +159,7 @@ const send = (res: ServerResponse, status: number, body: unknown, close = false)
 /** The replies of the always-valid mode. A fake for tests only. */
 function alwaysValid(path: StandInPath, fakeTransaction: string): [number, unknown] {
   if (path === 'verify') return [200, { isValid: true }];
-  // transaction is a made-up value with a stand-in- prefix, made at run time: not a real transaction.
+  // transaction is a made-up value, stand-in-<random>-<n>, made at run time: not a real transaction.
   // Whether the real client's schema accepts it could not be verified here.
   if (path === 'settle') return [200, { success: true, transaction: fakeTransaction, network: 'eip155:84532' }];
   return [
@@ -159,9 +190,16 @@ export async function startStandIn(
       : MAX_REQUESTS;
   // Read when each request has finished arriving, so setMode() affects later requests only.
   let mode: StandInMode = options.mode;
+  // The random part of every made-up transaction value, fixed for this stand-in; settled counts the
+  // settle replies, so each gets its own value.
   const fakeTransaction = `stand-in-${randomBytes(4).toString('hex')}`;
+  let settled = 0;
 
-  const log: StandInLog = { counts: { verify: 0, settle: 0, supported: 0, other: 0, refused: 0 }, requests: [] };
+  const log: StandInLog = {
+    counts: { verify: 0, settle: 0, supported: 0, other: 0, refused: 0 },
+    requests: [],
+    marks: [],
+  };
   const sockets = new Set<Socket>();
   const timers = new Set<NodeJS.Timeout>();
   let received = 0;
@@ -195,7 +233,11 @@ export async function startStandIn(
       }
       const path = pathOf(req);
       log.counts[path]++;
-      log.requests.push(shapeOf(req, Buffer.concat(chunks)));
+      const requestBody = Buffer.concat(chunks);
+      log.requests.push(shapeOf(req, requestBody));
+      // One mark per /verify and /settle call: its validBefore only.
+      if (path === 'verify' || path === 'settle')
+        log.marks.push({ path: `/${path}`, validBefore: validBeforeOf(requestBody) });
       if (path === 'other') {
         send(res, 404, { error: 'not-found' });
         return;
@@ -215,7 +257,8 @@ export async function startStandIn(
         timers.add(t);
         return;
       }
-      const [status, body] = alwaysValid(path, fakeTransaction);
+      if (path === 'settle') settled++;
+      const [status, body] = alwaysValid(path, `${fakeTransaction}-${settled}`);
       send(res, status, body);
     });
   });

@@ -218,3 +218,144 @@ describe('the stand-in facilitator (a fake for tests only)', () => {
     expect(s.setMode('error')).toEqual({ ok: false, code: 'stopped' });
   });
 });
+
+// validBefore marks and per-settle transaction values. A payment here is a plain object made in the test;
+// it is not signed and is not a payment.
+const paymentWith = (authorization: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+  ...request,
+  paymentPayload: { x402Version: 2, payload: { authorization, ...extra } },
+});
+const marksOf = (s: StandIn) => s.seen().marks.map((m) => [m.path, m.validBefore]);
+
+describe('the stand-in: validBefore marks and transaction values', () => {
+  it('records the validBefore of each /verify and /settle call, distinct for distinct payments; the shapes are unchanged', async () => {
+    const s = await start({ mode: 'always-valid' });
+    await post(s, '/verify', paymentWith({ validBefore: '1000' }));
+    await post(s, '/settle', paymentWith({ validBefore: '2000' }));
+    await post(s, '/verify', paymentWith({ validBefore: '2000' }));
+    await post(s, '/settle', paymentWith({ validBefore: '1000' }));
+    await fetch(`${s.origin}/supported`);
+    expect(marksOf(s)).toEqual([
+      ['/verify', '1000'],
+      ['/settle', '2000'],
+      ['/verify', '2000'],
+      ['/settle', '1000'],
+    ]);
+    expect(s.seen().counts).toEqual({ verify: 2, settle: 2, supported: 1, other: 0, refused: 0 });
+    for (const r of s.seen().requests) {
+      expect(Object.keys(r).sort()).toEqual(
+        ['bodyLength', 'headerNames', 'json', 'method', 'network', 'path', 'scheme', 'topKeys', 'x402Version'].sort(),
+      );
+    }
+  });
+
+  it.each([
+    { name: 'missing', body: paymentWith({}) },
+    { name: 'a number, not a string', body: paymentWith({ validBefore: 1000 }) },
+    { name: 'a decimal', body: paymentWith({ validBefore: '10.5' }) },
+    { name: 'negative', body: paymentWith({ validBefore: '-1' }) },
+    { name: 'hex', body: paymentWith({ validBefore: '0x10' }) },
+    { name: 'empty', body: paymentWith({ validBefore: '' }) },
+    { name: 'a leading space', body: paymentWith({ validBefore: ' 100' }) },
+    { name: 'longer than 78 digits', body: paymentWith({ validBefore: '9'.repeat(79) }) },
+    { name: 'an array', body: paymentWith({ validBefore: ['1000'] }) },
+    { name: 'no authorization', body: { ...request, paymentPayload: { payload: {} } } },
+    { name: 'no paymentPayload', body: { x402Version: 2 } },
+    { name: 'a body that is not JSON', body: null },
+  ])('validBefore $name: null', async ({ body }) => {
+    const s = await start({ mode: 'always-valid' });
+    if (body === null) {
+      await fetch(`${s.origin}/verify`, { method: 'POST', body: 'not json {' });
+    } else {
+      await post(s, '/verify', body);
+    }
+    expect(marksOf(s)).toEqual([['/verify', null]]);
+  });
+
+  it('records validBefore in the error and timeout modes too, and only on /verify and /settle', async () => {
+    const s = await start({ mode: 'error', holdMs: 50 });
+    await post(s, '/settle', paymentWith({ validBefore: '3000' }));
+    await post(s, '/other', paymentWith({ validBefore: '4000' }));
+    s.setMode('timeout');
+    await post(s, '/verify', paymentWith({ validBefore: '5000' })).catch(() => null);
+    expect(marksOf(s)).toEqual([
+      ['/settle', '3000'],
+      ['/verify', '5000'],
+    ]);
+    expect(s.seen().counts).toMatchObject({ settle: 1, other: 1, verify: 1 });
+  });
+
+  it('gives each /settle reply its own transaction value, stand-in-<random>-<n>, with one random part per stand-in', async () => {
+    const s = await start({ mode: 'always-valid' });
+    const tx: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      tx.push(((await (await post(s, '/settle', request)).json()) as { transaction: string }).transaction);
+    }
+    expect(tx.every((t) => /^stand-in-[0-9a-f]{8}-[1-3]$/.test(t))).toBe(true);
+    expect(new Set(tx).size).toBe(3);
+    expect(tx.map((t) => t.slice(-1))).toEqual(['1', '2', '3']);
+    expect(new Set(tx.map((t) => t.slice(0, -2))).size).toBe(1);
+    const other = await start({ mode: 'always-valid' });
+    const first = ((await (await post(other, '/settle', request)).json()) as { transaction: string }).transaction;
+    expect(first.endsWith('-1')).toBe(true);
+    expect(first.slice(0, -2)).not.toBe(tx[0]?.slice(0, -2));
+  });
+
+  it('CANARY: nothing from the nonce, signature, payer or an extra header reaches the log, a reply or an error text', async () => {
+    const tag = randomBytes(6).toString('hex');
+    const canary = {
+      nonce: `CANARY-nonce-${tag}`,
+      signature: `CANARY-signature-${tag}`,
+      payer: `CANARY-payer-${tag}`,
+      header: `CANARY-header-${tag}`,
+      validBefore: `CANARY-validBefore-${tag}`,
+    };
+    const good = paymentWith(
+      { from: canary.payer, nonce: canary.nonce, validBefore: '6000' },
+      { signature: canary.signature },
+    );
+    const bad = paymentWith(
+      { from: canary.payer, nonce: canary.nonce, validBefore: canary.validBefore },
+      { signature: canary.signature },
+    );
+    const headers = { 'x-extra': canary.header, 'payment-signature': canary.header };
+    const s = await start({ mode: 'always-valid', holdMs: 50, maxRequests: 8 });
+    const texts: string[] = [];
+    const keep = async (r: Promise<Response>) => {
+      try {
+        const res = await r;
+        texts.push(await res.text(), JSON.stringify([...res.headers]));
+      } catch (e) {
+        texts.push(String(e));
+      }
+    };
+    for (const path of ['/verify', '/settle', '/other']) {
+      await keep(post(s, path, good, headers));
+      await keep(post(s, path, bad, headers));
+    }
+    texts.push(JSON.stringify(s.setMode('error')));
+    await keep(post(s, '/verify', good, headers));
+    texts.push(JSON.stringify(s.setMode('timeout')));
+    await keep(post(s, '/settle', good, headers));
+    texts.push(JSON.stringify(s.setMode('always-valid')));
+    // Past the limit, and a body past the cap: both refused, with their error texts kept.
+    await keep(post(s, '/verify', good, headers));
+    await keep(
+      fetch(`${s.origin}/verify`, {
+        method: 'POST',
+        headers,
+        body: `${JSON.stringify(good)}${' '.repeat(MAX_STANDIN_BODY_BYTES)}`,
+      }),
+    );
+    const log = s.seen();
+    const all = [JSON.stringify(log), ...texts].join('\n');
+    for (const value of Object.values(canary)) expect(all.includes(value)).toBe(false);
+    expect(all.includes('CANARY')).toBe(false);
+    expect(log.marks.filter((m) => m.validBefore !== null).map((m) => [m.path, m.validBefore])).toEqual([
+      ['/verify', '6000'],
+      ['/settle', '6000'],
+      ['/verify', '6000'],
+      ['/settle', '6000'],
+    ]);
+  });
+});
