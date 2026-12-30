@@ -17,6 +17,7 @@ import { judgeBalanceRace, type Live02Note } from '../src/live-x402-02.js';
 import { judgeQueryVariant, type Live03Note } from '../src/live-x402-03.js';
 import { judgeCrossRoute, type Live03CrossNote } from '../src/live-x402-03-cross.js';
 import { judgePaidHeaders, judgeUnpaidAfterPaid, type Live04Note } from '../src/live-x402-04.js';
+import type { Live05Note } from '../src/live-x402-05.js';
 import { judgeFacilitatorError, judgeStandinAlwaysValid, type Live06Note } from '../src/live-x402-06.js';
 
 const LABEL = 'local-facilitator';
@@ -353,7 +354,15 @@ describe('labels, rejects and hostile input', () => {
 describe('note codes: the runner and core stay in step', () => {
   // Compile time: every note code any runner judge can give must be one of core's codes. If one is
   // missing, the type below is false and assigning true to it fails the typecheck.
-  type RunnerNote = LiveNote | Live02Note | Live03Note | Live03CrossNote | Live04Note | Live06Note | LeftOutNote;
+  type RunnerNote =
+    | LiveNote
+    | Live02Note
+    | Live03Note
+    | Live03CrossNote
+    | Live04Note
+    | Live05Note
+    | Live06Note
+    | LeftOutNote;
   const inCore: [Exclude<RunnerNote, LiveNoteCode>] extends [never] ? true : false = true;
   // The same check with a made-up code must fail, which shows the check works.
   // @ts-expect-error: 'made-up-code' is not one of core's codes, so the type is false.
@@ -392,6 +401,7 @@ describe('note codes: the runner and core stay in step', () => {
     'not-a-paid-route',
     'standin-not-called',
     'facilitator-unavailable',
+    'served-without-settlement',
     'left-out',
   ] as const satisfies readonly RunnerNote[];
 
@@ -399,8 +409,8 @@ describe('note codes: the runner and core stay in step', () => {
     expect([inCore, madeUpFails]).toEqual([true, true]);
   });
 
-  it("core's codes are exactly the runner's 32, the three for outside sites and its own result-unreadable, each with a sentence", () => {
-    expect(new Set(RUNNER_CODES).size).toBe(32);
+  it("core's codes are exactly the runner's 33, the three for outside sites and its own result-unreadable, each with a sentence", () => {
+    expect(new Set(RUNNER_CODES).size).toBe(33);
     // Core adds one code of its own, which no runner module gives: result-unreadable. The three for outside sites
     // are given by the outside run modules and the outside results collector, not by the loopback judges.
     const OUTSIDE_CODES = ['outside-no-query', 'working-payment-failed', 'other-part-ran'];

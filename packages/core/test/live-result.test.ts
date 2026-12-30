@@ -156,8 +156,8 @@ describe('the note code left-out', () => {
     );
   });
 
-  it('is one of core’s 36 note codes', () => {
-    expect(LIVE_NOTE_CODES.length).toBe(36);
+  it('is one of core’s 37 note codes', () => {
+    expect(LIVE_NOTE_CODES.length).toBe(37);
     expect(LIVE_NOTE_CODES.includes('left-out')).toBe(true);
   });
 });
@@ -181,6 +181,32 @@ describe('the note codes for outside sites', () => {
     expect(ok(result({ outcome: 'could-not-verify', note }))).toBe(true);
     for (const outcome of ['found-a-problem', 'found-no-problem', 'not-applicable']) {
       expect(ok(result({ outcome, note })), outcome).toBe(false);
+    }
+  });
+});
+
+describe('the note code served-without-settlement', () => {
+  const note = 'served-without-settlement';
+
+  it('has exactly its fixed sentence', () => {
+    expect(LIVE_NOTE_TEXT[note]).toBe(
+      'Content came back, but our test facilitator settled no payment for that request, so this check cannot judge it. This is not a finding about your service.',
+    );
+  });
+
+  it('is accepted with could-not-verify only, on an X402-05 live part', () => {
+    const r = (outcome: string) =>
+      result({
+        checkId: 'X402-05',
+        checkVersion: 2,
+        subCheckId: 'X402-05.legacy-header',
+        outcome,
+        counts: counts(1, 1, 1, 0, 0),
+        note,
+      });
+    expect(ok(r('could-not-verify'))).toBe(true);
+    for (const outcome of ['found-a-problem', 'found-no-problem', 'not-applicable']) {
+      expect(ok(r(outcome)), outcome).toBe(false);
     }
   });
 });

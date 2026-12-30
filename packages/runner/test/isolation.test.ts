@@ -1585,6 +1585,7 @@ describe('isolation', () => {
       'fund.ts',
       'index.ts',
       'live-cli.ts',
+      'live-x402-05-run.ts',
       'pay.ts',
       'probe.ts',
       'unpaid-get.ts',
@@ -1597,6 +1598,7 @@ describe('isolation', () => {
     ).toEqual([
       'bad-signature-get.ts',
       'fake-payment-get.ts',
+      'live-x402-05-run.ts',
       'pay.ts',
       'payment-header.ts',
       'probe.ts',
@@ -2517,7 +2519,13 @@ describe('isolation', () => {
         .sort();
     const NETWORK =
       /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)['"`](?:node:)?(?:http|https|http2|net|tls|dns|dgram)(?:\/promises)?['"`]/;
-    expect(naming(NETWORK)).toEqual(['chain-process.ts', 'site-parts.ts', 'site-send.ts', 'standin.ts']);
+    expect(naming(NETWORK)).toEqual([
+      'chain-process.ts',
+      'send-lines.ts',
+      'site-parts.ts',
+      'site-send.ts',
+      'standin.ts',
+    ]);
     expect(naming(/\bfetch\s*\(/)).toEqual(['send.ts']);
     expect(naming(/site-send|sendSiteGet/)).toEqual(['site-gate.ts', 'site-send.ts']);
     expect(naming(/site-parts|realParts/)).toEqual(['site-gate.ts', 'site-parts.ts']);

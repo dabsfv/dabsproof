@@ -17,7 +17,7 @@ export const LIVE_SETTLEMENT_LABELS = [
 export type LiveSettlementLabel = (typeof LIVE_SETTLEMENT_LABELS)[number];
 
 /**
- * Every note code the runner's live judges give, from all six live modules, and core's own two:
+ * Every note code the runner's live judges give, from all seven live modules, and core's own two:
  * result-unreadable for a result the report could not read, and left-out for a check the caller left
  * out of a run. A note comes only with could-not-verify.
  */
@@ -53,6 +53,7 @@ export const LIVE_NOTE_CODES = [
   'not-a-paid-route',
   'standin-not-called',
   'facilitator-unavailable',
+  'served-without-settlement',
   // Core's own: given by the report to a result it could not read, never by a check.
   'result-unreadable',
   // Core's own: for a check the caller left out of a run, so nothing was sent for it.
@@ -99,6 +100,7 @@ export const LIVE_NOTE_TEXT: Readonly<Record<LiveNoteCode, string>> = Object.fre
   'not-a-paid-route': `The route did not ask for payment, so this check could not run on it. ${NOT_A_FINDING}`,
   'standin-not-called': `The test copy of your service never asked our test facilitator, so the error case was not tried. ${NOT_A_FINDING}`,
   'facilitator-unavailable': `The seller said its payment service gave no usable answer, so a refusal could not be told apart from an outage. ${NOT_A_FINDING}`,
+  'served-without-settlement': `Content came back, but our test facilitator settled no payment for that request, so this check cannot judge it. ${NOT_A_FINDING}`,
   'result-unreadable': `A result from a check could not be read, so nothing is known about it. ${NOT_A_FINDING}`,
   'left-out': `This check was left out of this run, so this report says nothing about it. ${NOT_A_FINDING}`,
   'outside-no-query': `This part cannot run on an outside site, so this report says nothing about it. ${NOT_A_FINDING}`,
