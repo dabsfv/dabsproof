@@ -8,9 +8,9 @@ Read this first:
 - The planted faults are in a demo seller we built ourselves. Each one is switched on by a setting that is
   off unless a test turns it on.
 - The yes rows for X402-01 to X402-04 and for both parts of X402-09 run on a local copy of Base Sepolia, a
-  test network, with test USDC that has no value. The X402-06 rows use no test network: a stand-in
-  facilitator on this computer, reached only over this computer's own loopback address, and a made-up
-  payment.
+  test network, with test USDC that has no value. The X402-05 and X402-06 rows use no test network: a
+  stand-in facilitator on this computer, reached only over this computer's own loopback address, and made-up
+  payments.
 - A yes means a test is built that expects the check to find that planted fault, next to a test that
   expects the usual demo seller to give its usual result. It says nothing about any real seller, facilitator
   or money.
@@ -34,7 +34,8 @@ A test in this repository reads this table and fails if a yes row names a file t
 hold the expected result, so the table and the tests stay in step.
 
 Test files whose names end in `.fork.test.mjs` run only when the owner of this repository asks for them. The
-automatic checks on each change to the repository do not run them. The X402-06 tests run on every change.
+automatic checks on each change to the repository do not run them. The X402-05 and X402-06 tests run on every
+change.
 
 ## The table
 
@@ -70,7 +71,7 @@ automatic checks on each change to the repository do not run them. The X402-06 t
 
 A test that is built has not always been run. Of the yes rows:
 
-- X402-06, both parts: run on every change to the repository.
+- X402-05 duplicate header and legacy header, and X402-06, both parts: run on every change to the repository.
 - X402-01 burst and late replay, X402-02 balance race, X402-03 cross-route and query variants, and X402-04
   paid headers and unpaid after paid: the tests for these rows ran and passed on 20 December 2026, on a local
   copy of the test network. See [the record of those runs](fork-runs-2026-12-20.md).
