@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
-import { createRunContext, LiveCheckResultSchema } from '@dabsproof/core';
+import { createRunContext, LiveCheckResultSchema, SETTLEMENT_PENDING } from '@dabsproof/core';
 import { publicKeyToAddress } from '@dabsproof/evm';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -21,7 +21,7 @@ import type { SitePayResult } from '../src/site-pay.js';
 import { planRequests } from '../src/site-plan.js';
 import { preflightSite } from '../src/site-preflight.js';
 import { sendSiteGetVia } from '../src/site-send.js';
-import { crossOf, runSiteRouteCheck, type SiteRouteRun } from '../src/site-x402-03-run.js';
+import { crossOf, paidOf, runSiteRouteCheck, type SiteRouteRun } from '../src/site-x402-03-run.js';
 import { walletFolderParts } from '../src/wallet-path.js';
 import { loopbackOnly, startLocalHttps, throwawayCertificate } from './local-https.js';
 import { NOW, PROOF_PATH, signedFiles } from './site-files.js';
@@ -419,5 +419,60 @@ describe('no header text, body or payment header', () => {
     expect(s.payments.length).toBe(4);
     // The end of each header holds its signature; every header starts with the same JSON, so the start proves nothing.
     for (const header of s.payments) expect(shown.includes(header.slice(-32))).toBe(false);
+  });
+});
+
+describe('a pending settlement', () => {
+  const pending = (status: number): Reply => ({
+    status,
+    headers: {
+      'PAYMENT-RESPONSE': b64({
+        success: false,
+        errorReason: SETTLEMENT_PENDING,
+        transaction: TX,
+        network: 'eip155:84532',
+      }),
+    },
+    body: 'content',
+  });
+  const PENDING = ['could-not-verify', 'settlement-pending'];
+  const STATUSES = [200, 402, 500];
+  const first = paid('first content');
+  /** Payment n is pending; the ones before it are as in a pass. What was sent, up to that payment. */
+  const CASES = [
+    { name: '(a)', before: [], sent: [...A] },
+    { name: '(b)', before: [first], sent: [...A, ...A] },
+    { name: '(c)', before: [first, first], sent: [...A, ...A, ...C] },
+    { name: 'the ordinary payment (d)', before: [first, first, refused], sent: [...A, ...A, ...C, ...D] },
+  ];
+  it.each(CASES.flatMap((c) => STATUSES.map((status) => ({ ...c, status }))))(
+    '$name is pending with a $status: settlement-pending, its price counted, and nothing after it',
+    async ({ before, sent, status }) => {
+      const s = await setUp();
+      s.state.paid = (n) => before[n] ?? pending(status);
+      const r = await runSiteRouteCheck(s.input);
+      const made = before.length + 1;
+      expect([crossOutcome(r), queryRow(r)]).toEqual([PENDING, LEFT_OUT]);
+      expect([r.values, r.signed, r.reason]).toEqual([
+        Array.from({ length: made }, () => '1000'),
+        made,
+        'settlement-pending',
+      ]);
+      expect([s.sentSince(), s.payments.length]).toEqual([sent, made]);
+    },
+  );
+  it('the flag is handed to the judge only when true', () => {
+    const copy = { outcome: 'could-not-verify', status: 402, code: 'settlement-pending', bodySha256: null } as const;
+    const result = (change: object) =>
+      ({
+        ok: true,
+        fp: 'fp1:x',
+        value: '1000',
+        journaled: true,
+        copies: [{ ...copy, ...change }],
+      }) as unknown as SitePayResult;
+    for (const of of [paidOf, (r: SitePayResult) => crossOf(r, true)]) {
+      expect(['pending' in of(result({})), of(result({ pending: true })).pending]).toEqual([false, true]);
+    }
   });
 });

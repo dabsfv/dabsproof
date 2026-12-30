@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
-import { createRunContext } from '@dabsproof/core';
+import { createRunContext, SETTLEMENT_PENDING } from '@dabsproof/core';
 import { publicKeyToAddress } from '@dabsproof/evm';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -403,5 +403,55 @@ describe('no header text and no body', () => {
     for (const marker of ['zqheadermarker', 'zqvarymarker', 'zqbodymarker', 'private,', 'paid content']) {
       expect(shown.includes(marker), marker).toBe(false);
     }
+  });
+});
+
+describe('a pending settlement', () => {
+  const pending = (status: number): Reply => ({
+    status,
+    headers: {
+      'PAYMENT-RESPONSE': b64({
+        success: false,
+        errorReason: SETTLEMENT_PENDING,
+        transaction: TX,
+        network: 'eip155:84532',
+      }),
+    },
+    body: 'content',
+  });
+
+  it.each([200, 402, 500])(
+    'the payment is pending with a %i: both rows say so, and nothing more is sent',
+    async (status) => {
+      const s = await setUp();
+      s.state.paid = () => pending(status);
+      const r = await runSiteCacheCheck(s.input);
+      expect(rows(r)).toEqual([
+        ['could-not-verify', 'settlement-pending'],
+        ['could-not-verify', 'settlement-pending'],
+      ]);
+      expect([labels(r), r.value, r.signed, r.reason]).toEqual([
+        ['seller-facilitator', 'seller-facilitator'],
+        '1000',
+        true,
+        'settlement-pending',
+      ]);
+      expect([s.sentSince(), s.payments.length]).toEqual([['/api/paid', PROOF_PATH, '/api/paid'], 1]);
+    },
+  );
+  it('the flag is handed to the judge only when true', () => {
+    const copy: SiteCopyResult = {
+      outcome: 'could-not-verify',
+      status: 402,
+      code: 'settlement-pending',
+      bodySha256: null,
+      bodyLength: null,
+      cache: 'none',
+      settlementPath: SITE_SETTLEMENT,
+    };
+    expect(['pending' in paidSummaryOf(copy), paidSummaryOf({ ...copy, pending: true }).pending]).toEqual([
+      false,
+      true,
+    ]);
   });
 });

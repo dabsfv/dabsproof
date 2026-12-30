@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
-import { createRunContext, LiveCheckResultSchema } from '@dabsproof/core';
+import { createRunContext, LiveCheckResultSchema, SETTLEMENT_PENDING } from '@dabsproof/core';
 import { publicKeyToAddress } from '@dabsproof/evm';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -20,6 +20,7 @@ import { getFromSite, openSiteWith, requestsSent, type SiteTarget, stopSite } fr
 import type { SiteCopyResult } from '../src/site-pay.js';
 import { planRequests } from '../src/site-plan.js';
 import { preflightSite } from '../src/site-preflight.js';
+import { collectSiteResults } from '../src/site-results.js';
 import { sendSiteGetVia } from '../src/site-send.js';
 import { copiesOf, runSiteReplayCheck, type SiteReplayRun } from '../src/site-x402-01-run.js';
 import { walletFolderParts } from '../src/wallet-path.js';
@@ -420,5 +421,71 @@ describe('no header text, body or payment header', () => {
     expect(s.headers.length).toBe(2);
     // The end of each header holds its signature; every header starts with the same JSON, so the start proves nothing.
     for (const header of s.headers) expect(shown.includes(header.slice(-32))).toBe(false);
+  });
+});
+
+describe('a pending settlement', () => {
+  const pending = (status: number): Reply => ({
+    status,
+    headers: {
+      'PAYMENT-RESPONSE': b64({
+        success: false,
+        errorReason: SETTLEMENT_PENDING,
+        transaction: TX,
+        network: 'eip155:84532',
+      }),
+    },
+    body: 'content',
+  });
+  const PENDING = ['could-not-verify', 'settlement-pending'];
+  const STATUSES = [200, 402, 500];
+
+  it.each(STATUSES)('the first copy is pending with a %i: no later copy and no ordinary payment', async (status) => {
+    const s = await setUp();
+    s.state.answer = () => pending(status);
+    const r = await runSiteReplayCheck(s.input);
+    expect([outcome(r, LATE), r.values, r.signed, r.reason]).toEqual([PENDING, ['1000'], 1, 'settlement-pending']);
+    expect([s.sentSince(), s.headers.length]).toEqual([[ROUTE, PROOF_PATH, ROUTE], 1]);
+  });
+  it.each(STATUSES)('the later copy is pending with a %i: not a refusal, so no ordinary payment', async (status) => {
+    const s = await setUp();
+    s.state.answer = (k, n) => (k === 0 && n === 0 ? paid('content') : pending(status));
+    const r = await runSiteReplayCheck(s.input);
+    expect([outcome(r, LATE), r.values, r.signed]).toEqual([PENDING, ['1000'], 1]);
+    expect([s.sentSince(), s.headers.length]).toEqual([REPLAYED, 1]);
+  });
+  it.each(STATUSES)(
+    'the ordinary payment after a pass is pending with a %i: settlement-pending, and both prices counted',
+    async (status) => {
+      const s = await setUp();
+      s.state.answer = (k, n) => (k === 0 ? (n === 0 ? paid('content') : refused) : pending(status));
+      const r = await runSiteReplayCheck(s.input);
+      expect([outcome(r, LATE), r.values, r.signed]).toEqual([PENDING, ['1000', '1000'], 2]);
+      expect([s.sentSince(), s.headers.length]).toEqual([[...REPLAYED, ...ORDINARY], 2]);
+      // The collector keeps the row and adds up both prices.
+      const collected = collectSiteResults({ replay: { run: r, burst: false } });
+      expect(collected.results.find((x) => x.subCheckId === LATE)).toEqual(r.result);
+      expect([collected.payments, collected.unreadable]).toEqual([{ count: 2, spent: '2000' }, 0]);
+    },
+  );
+  it('a burst with one pending copy among the refusals is not a pass', async () => {
+    const s = await setUp({ checks: ['X402-01'], ...BURST });
+    s.state.answer = (k, n) => (k === 0 && n === 0 ? paid('content') : n === 1 ? pending(402) : refused);
+    const r = await runSiteReplayCheck({ ...s.input, burst: true });
+    expect([outcome(r, BURST_SUB), r.signed]).toEqual([PENDING, 1]);
+    expect([s.sentSince(), s.headers.length]).toEqual([BURSTED, 1]);
+  });
+  it('the flag is handed to the judge only when true', () => {
+    const copy: SiteCopyResult = {
+      outcome: 'could-not-verify',
+      status: 402,
+      code: 'settlement-pending',
+      bodySha256: null,
+      bodyLength: null,
+      cache: 'none',
+      settlementPath: 'seller-facilitator',
+    };
+    const [plain, flagged] = copiesOf([copy, { ...copy, pending: true }], 2, 2);
+    expect([plain !== undefined && 'pending' in plain, flagged?.pending]).toEqual([false, true]);
   });
 });

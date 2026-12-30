@@ -10,9 +10,9 @@
 // proof. A payment that was not paid has no request without payment after it, so that run sends one fewer.
 //
 // It judges with the loopback check's own judge, from what the payment step's copy result already holds: the
-// status, the body's SHA-256 and length, and the cache word. No header is read here, and the unpaid reply's body
-// goes only to core's digest. A refusal, a payment that was not paid, an outage or anything unclear is
-// could-not-verify with a code, never found-no-problem. Every row carries SITE_SETTLEMENT.
+// status, the body's SHA-256 and length, the cache word and, only when true, the pending flag. No header is read
+// here, and the unpaid reply's body goes only to core's digest. A refusal, a payment that was not paid, an outage
+// or anything unclear is could-not-verify with a code, never found-no-problem. Every row carries SITE_SETTLEMENT.
 //
 // Only the paid run calls this, and only the paid command reaches it.
 import { bodyDigest, type RunContext } from '@dabsproof/core';
@@ -70,6 +70,7 @@ export function paidSummaryOf(copy: SiteCopyResult | undefined): PaidSummary {
     cacheUnreadable: cache === 'unreadable',
     bodySha256: copy.bodySha256,
     bodyLength: copy.bodyLength,
+    ...(copy.pending === true ? { pending: copy.pending } : {}),
   };
 }
 

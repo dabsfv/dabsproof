@@ -10,7 +10,8 @@
 // the proof URL and is never given out.
 //
 // Any reply or failure that is not ordinary stops the run for good. Requests already in flight finish, and
-// nothing new starts. A refusal is a fixed code and sentence, and never shows a host, an address or a reply.
+// nothing new starts. A refusal is a fixed code and sentence, and never shows a host, an address or a reply. The
+// one exception is for the payment step only: see StoppedReply.
 import { brand } from '@dabsproof/brand';
 import { RunBudget } from './run-budget.js';
 import { readSiteAuthorisation, SITE_CHECKS, SITE_SENTENCES, type SiteAuthorisation } from './site-authorisation.js';
@@ -310,7 +311,17 @@ export async function getFromSite(
   return isStopStatus(reply.status) ? stop(run, no(stopCode(reply.status))) : reply;
 }
 
-export type SiteReply = Extract<SiteSendResult, { ok: true }> | GateRefusal;
+/**
+ * A reply to a paid request that stopped the run: its status and headers, so that the payment step can read the
+ * receipt. Its body was never read. The payment step passes on neither the headers nor this.
+ */
+export type StoppedReply = Pick<Extract<SiteSendResult, { ok: true }>, 'status' | 'headers'>;
+export type SiteReply =
+  | Extract<SiteSendResult, { ok: true }>
+  | (GateRefusal & {
+      /** Only when a reply came and its status stopped the run. */
+      readonly stopped?: StoppedReply;
+    });
 /**
  * The same GET, carrying a sealed payment. It is never sent without one. Any refusal stops the run, an address
  * that is not listed and a full request count included. For the payment step only. Never throws.
@@ -327,5 +338,7 @@ export async function sendPayment(
   if (payment === undefined) return stop(run, no('no-payment'));
   const reply = await send(run, route.path, 'page', new AbortController().signal, payment);
   if (!reply.ok) return stop(run, no(reply.code));
-  return isStopStatus(reply.status) ? stop(run, no(stopCode(reply.status))) : reply;
+  const { status, headers } = reply;
+  if (!isStopStatus(status)) return reply;
+  return Object.freeze({ ...stop(run, no(stopCode(status))), stopped: Object.freeze({ status, headers }) });
 }

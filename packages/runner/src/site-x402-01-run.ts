@@ -4,8 +4,9 @@
 // Late replay: one payment, sent once, then the same payment sent once more after its first reply came back
 // paid. Burst: one payment sent as ten copies at the same moment. Then the judge is asked once. Only if it gives
 // found-no-problem is an ordinary payment made to the same route, to show the site still takes payments; if that
-// one is not paid, the refusals could have been an outage, and the row says working-payment-failed. That is the
-// only change made to the judge's verdict. Nothing is retried, so there are 2 payments at most.
+// one is not paid, the refusals could have been an outage, and the row says working-payment-failed, or
+// settlement-pending if its receipt said its settlement was still pending. That is the only change made to the
+// judge's verdict. Nothing is retried, so there are 2 payments at most.
 //
 // A burst runs only if the authorisation has both burstAllowed and facilitatorPermission. Ten copies at once
 // mean extra calls to the facilitator the seller uses, so a burst on an outside site needs that operator's
@@ -22,9 +23,9 @@
 // the run uses: the journal refuses a number that is used again, and the payment is then not made.
 //
 // It judges with the loopback check's own judges, from each copy's wave, whether the gate counted it, its
-// status, its code and whether it was paid. No header is read and no body is kept. A refusal, a payment that
-// was not paid, an outage or anything unclear is could-not-verify with a code, never found-no-problem;
-// found-a-problem comes only from the judge. Every row carries SITE_SETTLEMENT.
+// status, its code, whether it was paid and, only when true, the pending flag. No header is read and no body is
+// kept. A refusal, a payment that was not paid, an outage or anything unclear is could-not-verify with a code,
+// never found-no-problem; found-a-problem comes only from the judge. Every row carries SITE_SETTLEMENT.
 //
 // Only the paid run calls this, and only the paid command reaches it.
 import type { LiveCheckResult, RunContext } from '@dabsproof/core';
@@ -81,11 +82,21 @@ export function copiesOf(copies: readonly SiteCopyResult[], first: number, count
       sent = true;
       uncounted -= 1;
     }
-    return { wave: i < first ? 'first' : 'later', sent, code: c.code, status: c.status, paid: c.outcome === 'paid' };
+    return {
+      wave: i < first ? 'first' : 'later',
+      sent,
+      code: c.code,
+      status: c.status,
+      paid: c.outcome === 'paid',
+      ...(c.pending === true ? { pending: c.pending } : {}),
+    };
   });
 }
 
 const paidOf = (r: SitePayResult): boolean => r.ok && r.copies[0]?.outcome === 'paid';
+/** The note when the ordinary payment was not paid: a pending one is not a failed one. */
+const workingNote = (r: SitePayResult) =>
+  r.ok && r.copies[0]?.pending === true ? 'settlement-pending' : 'working-payment-failed';
 
 /** could-not-verify, not-run, with zero counts: nothing was judged. */
 function notRun(v: number, sub: string, reason: string, values: readonly string[] = [], signed = 0): SiteReplayRun {
@@ -162,8 +173,11 @@ export async function runSiteReplayCheck(input: SiteReplayInput): Promise<SiteRe
     const judged = judge({ checkVersion: v, settlementPath: SITE_SETTLEMENT, copies });
     let result: LiveCheckResult = judged;
     // Only this verdict rests on the working payment: an outage can look like a refusal.
-    if (judged.outcome === 'found-no-problem' && !paidOf(await pay(1))) {
-      result = Object.freeze({ ...judged, outcome: 'could-not-verify', note: 'working-payment-failed' });
+    if (judged.outcome === 'found-no-problem') {
+      const working = await pay(1);
+      if (!paidOf(working)) {
+        result = Object.freeze({ ...judged, outcome: 'could-not-verify', note: workingNote(working) });
+      }
     }
     return Object.freeze({ result, values: Object.freeze(values), signed, reason: reason() });
   } catch {

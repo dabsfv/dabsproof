@@ -12,8 +12,9 @@
 // payment to the first route; and (c) a payment signed for the first route and sent to the second. The judge
 // is then asked once. Only if it gives found-no-problem (the second route refused (c) with a 402, and nothing
 // before that was unclear) is (d) sent: an ordinary payment to the second route. That verdict stays only if
-// (d) is paid; otherwise the refusal could have been an outage, and the row says working-payment-failed. That
-// is the only change made to the judge's verdict. Nothing is retried, so there are 4 payments at most.
+// (d) is paid; otherwise the refusal could have been an outage, and the row says working-payment-failed, or
+// settlement-pending if (d)'s receipt said its settlement was still pending. That is the only change made to the
+// judge's verdict. Nothing is retried, so there are 4 payments at most.
 //
 // The plan's X402-03 row counts, for a run of this check alone: 6 requests to the first route (the
 // preflight's one, then for (a) and (b) each a request for the terms and the paid request, then for (c) the
@@ -25,10 +26,10 @@
 // The payments use the journal numbers att to att + 3. The caller must pass four numbers that no other
 // payment of the run uses: the journal refuses a number that is used again, and the payment is then not made.
 //
-// It judges with the loopback check's own cross-route judge, from the copy results' status, paid outcome and
-// body digest. No header is read here. A refusal, a payment that was not paid, an outage or anything unclear
-// is could-not-verify with a code, never found-no-problem; found-a-problem comes only from the judge. Every
-// row carries SITE_SETTLEMENT.
+// It judges with the loopback check's own cross-route judge, from the copy results' status, paid outcome, body
+// digest and, only when true, the pending flag. No header is read here. A refusal, a payment that was not paid,
+// an outage or anything unclear is could-not-verify with a code, never found-no-problem; found-a-problem comes
+// only from the judge. Every row carries SITE_SETTLEMENT.
 //
 // Only the paid run calls this, and only the paid command reaches it.
 import type { LiveCheckResult, RunContext } from '@dabsproof/core';
@@ -114,6 +115,7 @@ export function paidOf(r: SitePayResult): PaidCopySummary {
     status: copy.status,
     bodySha256: copy.bodySha256,
     bodyLength: copy.bodyLength,
+    ...(copy.pending === true ? { pending: copy.pending } : {}),
   };
 }
 
@@ -126,6 +128,7 @@ export function crossOf(r: SitePayResult, sent: boolean): CrossSummary {
     paid: copy?.outcome === 'paid',
     bodySha256: copy?.bodySha256 ?? null,
     bodyLength: copy?.bodyLength ?? null,
+    ...(copy?.pending === true ? { pending: copy.pending } : {}),
   };
 }
 
@@ -182,8 +185,11 @@ export async function runSiteRouteCheck(input: SiteRouteInput): Promise<SiteRout
     const judged = judgeCrossRoute({ checkVersion: v, settlementPath: SITE_SETTLEMENT, baseline, control, cross });
     let crossRoute: LiveCheckResult = judged;
     // Only this verdict rests on the working payment: an outage can look like a refusal.
-    if (judged.outcome === 'found-no-problem' && !paidOf(await pay(second.url, 3)).paid) {
-      crossRoute = Object.freeze({ ...judged, outcome: 'could-not-verify', note: 'working-payment-failed' });
+    if (judged.outcome === 'found-no-problem') {
+      const working = paidOf(await pay(second.url, 3));
+      // A pending payment is not a failed one, and not a paid one.
+      const note = working.pending === true ? 'settlement-pending' : 'working-payment-failed';
+      if (!working.paid) crossRoute = Object.freeze({ ...judged, outcome: 'could-not-verify', note });
     }
     return Object.freeze({
       crossRoute,

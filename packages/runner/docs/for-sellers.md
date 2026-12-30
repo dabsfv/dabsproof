@@ -101,7 +101,7 @@ Then the paid run. The tester is shown a plan and must type the number of paymen
 
 Each payment starts with one request without payment, to read the terms. With two routes, a web-path proof and a price of 0.01 test USDC, all three checks make at most 26 requests in all, the preflight included, and spend at most 0.07 test USDC. These are worst-case figures, at the one-payment limit used in the plan example. If your price is lower, the amount spent is lower too.
 
-The run does not look at the chain: a payment counts as paid when your site says so. Part of X402-03, the query-variants part, cannot run on an outside site, so its result is always could not verify. Testing may slow your site down, and may leave log entries and test records on it.
+The run does not look at the chain: a payment counts as paid when your site says so, and one your site says is still pending counts as neither paid nor refused. Part of X402-03, the query-variants part, cannot run on an outside site, so its result is always could not verify. Testing may slow your site down, and may leave log entries and test records on it.
 
 ## 7. What you get back and what we keep
 

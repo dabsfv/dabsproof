@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
-import { createRunContext, lintWording, type RunContext, recordRequest } from '@dabsproof/core';
+import { createRunContext, lintWording, type RunContext, recordRequest, SETTLEMENT_PENDING } from '@dabsproof/core';
 import { publicKeyToAddress } from '@dabsproof/evm';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
@@ -1113,5 +1113,149 @@ describe('copies of one payment', () => {
     const r = await paySite({ ...s.input, sends: burst(5, 1) });
     expect([outcomes(r), s.headers.length]).toEqual([times(5, 'paid'), 5]);
     expect(second && codeOf(await second)).toBe('pay-overlap');
+  });
+});
+
+describe('a pending settlement', () => {
+  const pending = (change: Readonly<Record<string, unknown>> = {}) =>
+    receipt({ success: false, errorReason: SETTLEMENT_PENDING, ...change });
+  /** The statuses a reply can carry the code with: the last four also stop the run. */
+  const STATUSES = [200, 402, 404, 302, 401, 429, 500];
+  const STOPS = [302, 401, 429, 500];
+
+  it.each(STATUSES)(
+    'a %i with the pending code: could-not-verify, never paid or refused, and the price counted',
+    async (status) => {
+      const s = await setUp();
+      s.state.paid = () => ({ status, headers: pending(), body: 'content' });
+      const r = await paySite(s.input);
+      if (!r.ok) throw new Error(r.code);
+      expect(r.copies).toHaveLength(1);
+      expect(r.copies[0]).toMatchObject({
+        outcome: 'could-not-verify',
+        status,
+        code: 'settlement-pending',
+        pending: true,
+        settlementPath: 'seller-facilitator',
+      });
+      expect(Object.isFrozen(r.copies[0])).toBe(true);
+      // The body of a reply that stops the run is never read, so nothing is said about it.
+      expect(r.copies[0]?.bodyLength).toBe(STOPS.includes(status) ? null : 7);
+      expect([r.value, reservedSpend(s.target), s.headers.length]).toEqual(['1000', '1000', 1]);
+      expect(await next(s.target)).toBe(STOPS.includes(status) ? 'site-stopped' : 'ok');
+    },
+  );
+
+  it.each(STATUSES)(
+    'a %i with the pending code: the same journal lines as any unclear reply, but for the reason',
+    async (status) => {
+      const s = await setUp();
+      s.state.paid = () => ({ status, headers: pending() });
+      const r = await paySite(s.input);
+      expect(s.events()).toEqual(['intent', 'signed', 'send-begin', 'outcome could-not-verify']);
+      const unclear = await setUp();
+      unclear.state.paid = () => ({ status: 200 });
+      await paySite(unclear.input);
+      expect(s.lines().map((l) => Object.keys(l))).toEqual(unclear.lines().map((l) => Object.keys(l)));
+      expect(s.lines().at(-1)).toMatchObject({ result: 'could-not-verify', status, reason: 'settlement-pending' });
+      expect([r.ok && r.journaled, s.reopened()]).toEqual([true, 'ok']);
+    },
+  );
+
+  it('success, a transaction and an amount beside the code change nothing', async () => {
+    for (const change of [{ success: true }, { success: true, amount: '1000' }, { transaction: undefined }]) {
+      const s = await setUp();
+      s.state.paid = () => ({ status: 200, headers: pending(change) });
+      const r = await paySite(s.input);
+      expect(r.ok && r.copies.map((c) => [c.outcome, c.code, c.pending])).toEqual([
+        ['could-not-verify', 'settlement-pending', true],
+      ]);
+    }
+  });
+
+  it.each<[string, Readonly<Record<string, unknown>>]>([
+    ['another code', { errorReason: 'settle_failed' }],
+    ['capitals', { errorReason: SETTLEMENT_PENDING.toUpperCase() }],
+    ['a longer code', { errorReason: `${SETTLEMENT_PENDING}_x` }],
+    ['a space after it', { errorReason: `${SETTLEMENT_PENDING} ` }],
+    ['the code as an error message', { errorReason: undefined, errorMessage: SETTLEMENT_PENDING }],
+  ])('%s is judged as before, with no pending field', async (_name, change) => {
+    for (const [status, success, outcome, code] of [
+      [200, false, 'could-not-verify', 'no-settlement-receipt'],
+      [200, true, 'paid', null],
+      [402, false, 'payment-refused', null],
+      [500, false, 'could-not-verify', 'site-error'],
+    ] as const) {
+      const s = await setUp();
+      s.state.paid = () => ({ status, headers: pending({ success, ...change }) });
+      const r = await paySite(s.input);
+      const copy = r.ok ? r.copies[0] : undefined;
+      expect([copy?.outcome, copy?.status, copy?.code]).toEqual([outcome, status === 500 ? null : status, code]);
+      expect(copy !== undefined && 'pending' in copy).toBe(false);
+      expect([s.journalText().includes('pending'), reservedSpend(s.target)]).toEqual([false, '1000']);
+    }
+  });
+
+  it('gives the same answer as the loopback payment step', async () => {
+    for (const status of [200, 402, 404, 500]) {
+      const s = await setUp();
+      s.state.paid = () => ({ status, headers: pending() });
+      const r = await paySite(s.input);
+      const copy = r.ok ? r.copies[0] : undefined;
+      const lower = Object.fromEntries(Object.entries(pending()).map(([k, v]) => [k.toLowerCase(), v]));
+      const body = new Uint8Array(0);
+      const terms = { 'payment-required': b64({ x402Version: 2, accepts: [option()] }) };
+      loopback.replies = [
+        { ok: true, status: 402, headers: terms, body },
+        { ok: true, status, headers: lower, body },
+      ];
+      // A journal number of its own, on a fresh site: a 500 stops the outside run, not the loopback step.
+      const l = await payOnce({ ...loopbackInput(s.input), att: 1 });
+      if (!l.ok) throw new Error(l.reason);
+      expect([copy?.outcome, copy?.status, copy?.code, copy?.pending]).toEqual([
+        l.outcome,
+        l.status,
+        l.reason,
+        l.pending,
+      ]);
+      expect(l.pending).toBe(true);
+    }
+  });
+
+  it('a pending first copy is not paid, so no later copy goes', async () => {
+    const s = await setUp();
+    s.state.paid = () => ({ status: 200, headers: pending({ success: true }) });
+    const r = await paySite({ ...s.input, sends: { url: PAID, first: 1, later: 1 } });
+    expect([r.ok && r.copies.length, s.headers.length]).toEqual([1, 1]);
+  });
+
+  it('one pending copy among refusals: the outcome line is not a refusal', async () => {
+    const s = await setUp(BURST);
+    s.state.paid = () => (s.headers.length === 2 ? { status: 402, headers: pending() } : { status: 402 });
+    const r = await paySite({ ...s.input, sends: { url: PAID, first: 3, later: 0 } });
+    expect(r.ok && r.copies.filter((c) => c.pending === true).length).toBe(1);
+    expect(s.lines().at(-1)).toMatchObject({ result: 'could-not-verify', status: 402, reason: 'settlement-pending' });
+    expect([reservedSpend(s.target), s.events().filter((e) => e === 'signed').length]).toEqual(['1000', 1]);
+  });
+
+  it('no header of a reply that stopped the run is in the result or the journal', async () => {
+    const s = await setUp();
+    s.state.paid = (header) => ({ status: 500, headers: { ...pending(), 'X-Echo': header, Vary: 'ZqVaryMarker' } });
+    const r = await paySite(s.input);
+    const shown = [JSON.stringify(r), inspect(r, { depth: null }), s.journalText()].join('\n');
+    expect(r.ok && Object.keys(r.copies[0] ?? {}).sort()).toEqual([
+      'bodyLength',
+      'bodySha256',
+      'cache',
+      'code',
+      'outcome',
+      'pending',
+      'settlementPath',
+      'status',
+    ]);
+    expect([shown.includes('ZqVaryMarker'), shown.includes((s.headers[0] ?? 'none').slice(-32))]).toEqual([
+      false,
+      false,
+    ]);
   });
 });

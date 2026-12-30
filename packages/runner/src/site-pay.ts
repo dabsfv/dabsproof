@@ -20,6 +20,11 @@
 // loopback payment: a 2xx reply whose receipt says success, names a transaction on the signed network, and gives
 // no other amount. That is the seller's word, not checked against the chain.
 //
+// A reply whose receipt gives core's SETTLEMENT_PENDING reason code, exactly, is never paid and never a refusal,
+// whatever its status or its success field, as in the loopback payment step. The copy is could-not-verify with
+// the code settlement-pending and pending: true, and its price stays counted. That includes a reply whose status
+// stopped the run, and the run still stops.
+//
 // The signature, the nonce and the header are never in a result, a journal line or an error, and nothing is
 // printed. Nothing from the site is in a result but a status number, the body's length and SHA-256, and one
 // of our own words for its Cache-Control header. The header itself is never kept.
@@ -27,7 +32,7 @@
 // Only the outside X402-01, X402-03 and X402-04 run modules use this file, only the paid run calls those,
 // and only the paid command reaches them.
 import { randomBytes } from 'node:crypto';
-import { type LiveSettlementLabel, RunContext, recordRequest } from '@dabsproof/core';
+import { type LiveSettlementLabel, RunContext, recordRequest, SETTLEMENT_PENDING } from '@dabsproof/core';
 import { authorise } from './authorise.js';
 import type { JournalHandle } from './journal.js';
 import { cacheKind } from './live-x402-04.js';
@@ -108,6 +113,8 @@ export interface SiteCopyResult {
   readonly cache: CacheWord;
   /** Always SITE_SETTLEMENT. */
   readonly settlementPath: typeof SITE_SETTLEMENT;
+  /** Present only when true: this copy's receipt gave the SETTLEMENT_PENDING reason code. */
+  readonly pending?: true;
 }
 
 export type SitePayResult =
@@ -139,6 +146,7 @@ const own = (code: PayCode): Reason => ({ code, sentence: PAY_TEXT[code] });
 const paying = new WeakSet<object>();
 
 const MAX_COPIES = 10;
+const NO_BODY = new Uint8Array(0);
 type Given = Omit<SitePayInput, 'sends'> & { readonly sends: SiteSends | null };
 
 /** A copy of what was asked for, each field read once; or null if it is not allowed. */
@@ -335,6 +343,25 @@ interface Signed {
   readonly ctx: RunContext;
 }
 
+type Recorded = ReturnType<typeof recordRequest>;
+/** What core keeps of a reply to a paid request, or null if it cannot be recorded. */
+function recordOf(signed: Signed, status: number, responseHeaders: Readonly<Record<string, string>>, body: Uint8Array) {
+  try {
+    return recordRequest(signed.ctx, { method: 'GET', url: signed.url, status, responseHeaders, body });
+  } catch {
+    // The payment has left, so the attempt still closes, with nothing read from the reply.
+    return null;
+  }
+}
+
+/** The receipt was decoded and gave the SETTLEMENT_PENDING reason code exactly: the settlement is not final. */
+function isPendingReceipt(record: Recorded | null): boolean {
+  const s = record?.settlement;
+  if (s?.decoded !== true || s.errorReason === undefined || !('code' in s.errorReason)) return false;
+  return s.errorReason.code === SETTLEMENT_PENDING;
+}
+const PENDING = { outcome: 'could-not-verify', code: 'settlement-pending', pending: true } as const;
+
 /** The reply to a paid request, by the loopback payment step's rule. A test compares the two. */
 function judge(reply: SiteReply, signed: Signed): SiteCopyResult {
   const unknown = {
@@ -344,14 +371,16 @@ function judge(reply: SiteReply, signed: Signed): SiteCopyResult {
     cache: 'unreadable' as const,
     settlementPath: SITE_SETTLEMENT,
   };
-  if (!reply.ok) return Object.freeze({ outcome: 'could-not-verify', code: reply.code, ...unknown });
-  const { status, headers, body } = reply;
-  let record: ReturnType<typeof recordRequest> | null = null;
-  try {
-    record = recordRequest(signed.ctx, { method: 'GET', url: signed.url, status, responseHeaders: headers, body });
-  } catch {
-    // The payment has left, so the attempt still closes, with nothing read from the reply.
+  if (!reply.ok) {
+    // The status may have stopped the run, but the receipt can still say the settlement is pending. No body was read.
+    const { stopped } = reply;
+    if (stopped !== undefined && isPendingReceipt(recordOf(signed, stopped.status, stopped.headers, NO_BODY))) {
+      return Object.freeze({ ...unknown, status: stopped.status, ...PENDING });
+    }
+    return Object.freeze({ outcome: 'could-not-verify', code: reply.code, ...unknown });
   }
+  const { status, headers, body } = reply;
+  const record = recordOf(signed, status, headers, body);
   const facts = {
     status,
     bodySha256: record?.body?.sha256 ?? null,
@@ -359,6 +388,8 @@ function judge(reply: SiteReply, signed: Signed): SiteCopyResult {
     cache: cacheWordOf(record),
     settlementPath: SITE_SETTLEMENT,
   };
+  // A pending settlement first: never paid and never a refusal, whatever the status or success field says.
+  if (isPendingReceipt(record)) return Object.freeze({ ...facts, ...PENDING });
   if (status === 402) return Object.freeze({ outcome: 'payment-refused', code: null, ...facts });
   const code = record === null ? 'record-failed' : receiptProblem(status, record.settlement, signed);
   return Object.freeze({ outcome: code === null ? 'paid' : 'could-not-verify', code, ...facts });
@@ -371,7 +402,7 @@ function judge(reply: SiteReply, signed: Signed): SiteCopyResult {
  * over private, and each counts only on its own, with no argument: a qualified private="field" never gives the
  * word private, and a no-store with an argument gives no-cache, the word for "needs review".
  */
-export function cacheWordOf(record: Pick<ReturnType<typeof recordRequest>, 'responseHeaders'> | null): CacheWord {
+export function cacheWordOf(record: Pick<Recorded, 'responseHeaders'> | null): CacheWord {
   if (record === null) return 'unreadable';
   const entry = record.responseHeaders.find((h) => h.name === 'cache-control');
   if (entry === undefined) return 'none';
@@ -379,11 +410,7 @@ export function cacheWordOf(record: Pick<ReturnType<typeof recordRequest>, 'resp
   return cacheKind(entry.value);
 }
 
-function receiptProblem(
-  status: number,
-  receipt: ReturnType<typeof recordRequest>['settlement'],
-  signed: Signed,
-): string | null {
+function receiptProblem(status: number, receipt: Recorded['settlement'], signed: Signed): string | null {
   if (status < 200 || status >= 300) return 'unexpected-status';
   if (receipt?.decoded !== true || receipt.success !== true) return 'no-settlement-receipt';
   if (receipt.transactionHash === undefined) return 'receipt-no-transaction';
