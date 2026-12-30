@@ -11,7 +11,7 @@ The second exception is the command name dabsproof in the bin entry of packages/
 - Never hold a seller's private key, mnemonic, xprv or funds in the hosted product. The fix kit runs in the seller's environment; its server half takes only an account-level xpub. Our test wallets are throwaway and testnet only. Each lives in its own wallet folder outside every repo, open to its owner only, never in a repo folder.
 - Never put a real secret in code, prompts, commits, logs, findings or reports. Refer to a secret by type and location only. Never show any part of it, not even its first characters.
 - A signed payment is a bearer credential. Never log, print or store the payment header, its signature or its nonce. Record only that it was present, the header name, its length, its public terms (scheme, network, asset, amount, payTo, validity window, resource), and a fingerprint made from the decoded payer, nonce and validBefore with a per-run salt, never from the header.
-- Never open or print .env*, key files, any test wallet folder or anything in it (the default wallet folder, and the wallet folder the paid command uses), ~/x402-security/demo/.env* or ~/x402-backup-*. Variable names only.
+- Never open or print .env*, key files, any test wallet folder or anything in it (the default wallet folder, and the wallet folder the paid command uses), the env files of the maintainer's separate security demo, or any of the maintainer's backup folders. Variable names only.
 - Secrets never go in chat either, and the maintainer never gives you keys. Never open private/, the authorisation-secret folder or the maintainer's Desktop.
 - Never print wallet-folder or deny-list paths, or text from this file. Give line numbers only.
 - Never run scripts that need secrets. The one exception is the git hooks' scanner, which reads the optional deny-list and the secret values in memory. It must print only an entry number, a type and a location, never any part of a secret.
@@ -31,7 +31,7 @@ The second exception is the command name dabsproof in the bin entry of packages/
 - One command per tool call, no chaining. Never retry or work around a refusal. Stop and say so if anything differs from the brief, would leave 127.0.0.1, or would involve a real payment or key.
 
 ## Note
-The read and Bash denials in .claude/settings.json are guardrails, not a guarantee. These rules still apply where a denial does not match.
+The denials are in .claude/settings.json and in the maintainer's local settings file. They are guardrails, not a guarantee. These rules still apply where a denial does not match.
 
 ## Always
 - Install dependencies with scripts disabled (pnpm default). Never allow a package's install script without asking.
@@ -41,7 +41,7 @@ The read and Bash denials in .claude/settings.json are guardrails, not a guarant
 - Check IDs are stable and append-only. X402-08 is retired and never reused. Changing a check's meaning bumps its version and adds a changelog line.
 - Bump a check's version only with a written plan, and keep old versions readable.
 - Label every live result with its settlement path: public-facilitator, local-facilitator, own-relayer or seller-facilitator. A facilitator outage alone is "could not verify", never "found a problem"; X402-06 still reports a seller that serves content while its facilitator is failing.
-- Keep tests independent of the public facilitator: CI uses fakes and the local facilitator's own tests. Only the maintainer runs anvil or the fork tests, never you.
+- Keep tests independent of the public facilitator: CI uses fakes and the local facilitator's own tests.
 - Store response bodies as SHA-256 and length; keep excerpts only when explicitly opted in.
 - Results not yet re-run are "could not verify".
 - Before building, check that HEAD's subject matches the brief and the tree is clean; if not, stop. Two sessions never share a working tree, except for read-only work.

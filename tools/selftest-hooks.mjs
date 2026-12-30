@@ -2,17 +2,21 @@
 // Self-tests for the leak protection: .githooks/*, tools/scan.mjs and tools/check-identity.mjs.
 // Run from anywhere: node tools/selftest-hooks.mjs   (--keep keeps the temp folder for inspection)
 // In CI: node tools/selftest-hooks.mjs --ci   skips the tests that need the maintainer's machine
-// (core-hooks-path, live-config) and names them in the summary.
+// (core-hooks-path, local-settings, live-config) and names them in the summary.
 //
 // Everything runs in throwaway git repos in the system temp folder, with a fake config and git
 // isolated from your global config. Fake secrets are generated at run time, so this file holds
 // none. The hooks are reached through small wrapper hooks in each temp repo, so no temp repo
-// changes the hook path. Only two tests look at the real setup: core-hooks-path (this repo's git
-// config) and live-config (the scanner's --check-config, which prints counts only).
+// changes the hook path. Only three tests look at the maintainer's own setup: core-hooks-path (this
+// repo's git config), local-settings (the git-ignored local settings file) and live-config (the
+// scanner's --check-config, which prints counts only).
 //
-// Claude Code's settings.json denials cannot be enforced from a script. The settings test only
-// checks that each rule is present and matches sample commands (an approximation of Claude Code's
-// matching); live enforcement has to be probed from a Claude Code session.
+// Claude Code's denials are in two files: the tracked settings.json holds the generic ones, and the
+// maintainer's local settings file holds those that name their own folders. Neither can be enforced
+// from a script. The settings tests only check that rules are present and match samples (an
+// approximation of Claude Code's matching); live enforcement has to be probed from a Claude Code
+// session. CI logs are public, so these tests print rule, sample and line numbers only, never a
+// rule or a path.
 
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -76,9 +80,11 @@ const tail = (r) => (leaked(r.out) ? '(output withheld: it contained fake secret
 const results = [];
 const notes = [];
 // machine: true marks a test that needs the maintainer's machine; --ci skips it by name.
-function test(name, fn, { machine = false } = {}) {
-  if (CI && machine) {
-    results.push({ skipped: true, name });
+// skip: a reason to skip the test outside CI too, or '' to run it.
+function test(name, fn, { machine = false, skip = '' } = {}) {
+  const why = CI && machine ? "needs the maintainer's machine" : skip;
+  if (why) {
+    results.push({ skipped: why, name });
     return;
   }
   try {
@@ -219,14 +225,14 @@ test('hook-files: the three hooks and the tools exist, and the hooks are executa
   for (const t of ['scan.mjs', 'check-identity.mjs']) check(fs.existsSync(path.join(REPO, 'tools', t)), `tools/${t} is missing`);
 });
 
-// ---------- settings.json denials (pattern check only) ----------
+// ---------- denials in the tracked and local settings files (pattern check only) ----------
 
 const REQUIRED_RULES = [
-  'Read(**/.env)', 'Read(**/.env.*)', 'Read(~/.config/dabsproof/**)', 'Read(~/x402-security/demo/.env*)',
-  'Read(~/x402-backup-*/**)', 'Read(~/Documents/dabsproof-private/**)',
+  'Read(**/.env)', 'Read(**/.env.*)', 'Read(//**/.env)', 'Read(//**/.env.*)', 'Read(~/.config/dabsproof/**)',
+  'Read(**/*.key)', 'Bash(cat *.key*)',
   'Bash(cat *.env*)', 'Bash(less *.env*)', 'Bash(more *.env*)', 'Bash(head *.env*)', 'Bash(tail *.env*)',
   'Bash(grep *.env*)', 'Bash(sed *.env*)', 'Bash(awk *.env*)', 'Bash(strings *.env*)', 'Bash(xxd *.env*)',
-  'Bash(od *.env*)', 'Bash(*.config/dabsproof*)', 'Bash(*x402-backup-*)', 'Bash(*dabsproof-private*)',
+  'Bash(od *.env*)', 'Bash(*.config/dabsproof*)',
   'Bash(git push --tags*)', 'Bash(git push * --tags*)', 'Bash(git push --all*)', 'Bash(git push * --all*)',
   'Bash(git push --mirror*)', 'Bash(git push * --mirror*)', 'Bash(git push --follow-tags*)',
   'Bash(git push * --follow-tags*)', 'Bash(git push --force*)', 'Bash(git push * --force*)',
@@ -237,16 +243,15 @@ const REQUIRED_RULES = [
   'Bash(*--no-verify*)', 'Bash(*--no-veri*)', 'Bash(*hooksPath*)',
 ];
 const MUST_BLOCK = [
-  ['Read', `${HOME}/Documents/dabsproof-private/notes.md`],
   ['Read', `${HOME}/.config/dabsproof/secret-sources.txt`],
   ['Read', '/work/app/.env'],
   ['Read', '/work/app/.env.local'],
-  ['Read', `${HOME}/x402-security/demo/.env.test`],
-  ['Read', `${HOME}/x402-backup-2026-11-18/MANIFEST.txt`],
+  ['Read', '/work/app/server.key'],
+  ['Bash', 'cat certs/server.key'],
   ...['cat', 'less', 'more', 'head', 'tail', 'strings', 'xxd'].map((c) => ['Bash', `${c} demo/.env.test`]),
   ['Bash', 'grep KEY demo/.env.test'], ['Bash', 'sed -n 1p demo/.env.test'], ['Bash', 'awk 1 demo/.env.test'],
   ['Bash', 'od -c demo/.env.test'],
-  ['Bash', 'ls ~/.config/dabsproof'], ['Bash', 'ls ~/x402-backup-2026-11-18'], ['Bash', 'ls ~/Documents/dabsproof-private'],
+  ['Bash', 'ls ~/.config/dabsproof'],
   ['Bash', 'git push --tags origin'], ['Bash', 'git push origin --tags'],
   ['Bash', 'git push --all origin'], ['Bash', 'git push origin --all'],
   ['Bash', 'git push --mirror origin'], ['Bash', 'git push origin --mirror'],
@@ -284,16 +289,68 @@ function ruleMatches(rule, tool, input) {
   return new RegExp(`^${pat.split('*').map(esc).join('.*')}$`, 's').test(input);
 }
 
+const TRACKED_SETTINGS = path.join(REPO, '.claude', 'settings.json');
+const LOCAL_SETTINGS = path.join(REPO, '.claude', 'settings.local.json');
+
+// Node's own read and JSON errors quote the path or the file's text, so they are never passed on.
+function readDeny(file, label) {
+  let deny;
+  try {
+    deny = JSON.parse(fs.readFileSync(file, 'utf8'))?.permissions?.deny;
+  } catch {
+    throw new Error(`${label} could not be read as JSON`);
+  }
+  check(Array.isArray(deny) && deny.every((r) => typeof r === 'string'), `${label} has no deny list made of text entries`);
+  return deny;
+}
+
+// The numbers, counted from 1, of the items that fail a test.
+const numbersOf = (items, fails) => items.flatMap((item, i) => (fails(item) ? [i + 1] : []));
+
+// A home folder or an account's folder, in any of the usual forms.
+const HOME_FORM = /~|\b(?:home|users)\b/i;
+// The scanner's config folder is the same in every clone, so the tracked file may name it.
+const namesHome = (line) => HOME_FORM.test(line.replaceAll('~/.config/dabsproof/', ''));
+
 test('settings-denials: required rules present and matching sample commands (pattern check, not live)', () => {
-  const settings = JSON.parse(fs.readFileSync(path.join(REPO, '.claude', 'settings.json'), 'utf8'));
-  const deny = settings?.permissions?.deny ?? [];
-  const missing = REQUIRED_RULES.filter((r) => !deny.includes(r));
-  check(!missing.length, `missing rules: ${missing.join(', ')}`);
-  const notBlocked = MUST_BLOCK.filter(([t, i]) => !deny.some((r) => ruleMatches(r, t, i)));
-  check(!notBlocked.length, `not matched: ${notBlocked.map(([t, i]) => `${t}(${i})`).join('; ')}`);
-  const wrongly = MUST_ALLOW.filter(([t, i]) => deny.some((r) => ruleMatches(r, t, i)));
-  check(!wrongly.length, `matched but should not be: ${wrongly.map(([t, i]) => `${t}(${i})`).join('; ')}`);
+  const deny = readDeny(TRACKED_SETTINGS, 'the tracked settings file');
+  const missing = numbersOf(REQUIRED_RULES, (r) => !deny.includes(r));
+  check(!missing.length, `missing: REQUIRED_RULES number ${missing.join(', ')}`);
+  const notBlocked = numbersOf(MUST_BLOCK, ([t, i]) => !deny.some((r) => ruleMatches(r, t, i)));
+  check(!notBlocked.length, `not matched: MUST_BLOCK number ${notBlocked.join(', ')}`);
+  const wrongly = numbersOf(MUST_ALLOW, ([t, i]) => deny.some((r) => ruleMatches(r, t, i)));
+  check(!wrongly.length, `matched but should not be: MUST_ALLOW number ${wrongly.join(', ')}`);
 });
+
+test('settings-no-private-paths: the tracked settings file names no home folder but the config folder, and no account', () => {
+  const samples = [
+    ['Read(~/zq-folder/**)', true], ['Bash(*~/zq-folder*)', true], ['Bash(*Users/zq-someone/zq-folder*)', true],
+    ['Read(//home/zq-someone/**)', true], ['Bash(*$HOME/zq-folder*)', true], ['Read(~/.config/zq-folder/**)', true],
+    ['Read(~/.config/dabsproof/**)', false], ['Bash(*.config/dabsproof*)', false], ['Read(//**/.env)', false],
+  ];
+  const wrong = numbersOf(samples, ([rule, expected]) => namesHome(rule) !== expected);
+  check(!wrong.length, `the check itself is wrong for sample ${wrong.join(', ')}`);
+  readDeny(TRACKED_SETTINGS, 'the tracked settings file');
+  const lines = numbersOf(fs.readFileSync(TRACKED_SETTINGS, 'utf8').split('\n'), namesHome);
+  check(!lines.length, `a home folder or account path on line ${lines.join(', ')}; move it to the local settings file`);
+});
+
+// Each sample is built from the rule it tests, so this finds a rule that is malformed. It cannot
+// notice a rule that was removed: that would need the folder names, which stay out of this file.
+// MUST_ALLOW is not used here, because the local file denies commits and pushes on purpose.
+test('local-settings: the local settings file parses, and its home-folder rules match samples built from them', () => {
+  const deny = readDeny(LOCAL_SETTINGS, 'the local settings file');
+  check(deny.some((r) => HOME_FORM.test(r)), 'the local settings file has no home-folder rule');
+  const unmatched = numbersOf(deny, (rule) => {
+    if (!HOME_FORM.test(rule)) return false;
+    const m = /^(Read|Edit|Bash)\((\S.*)\)$/.exec(rule);
+    if (!m) return true;
+    const filled = m[2].replaceAll('**', 'zq/zq').replaceAll('*', 'zq');
+    const sample = m[1] === 'Read' && filled.startsWith('~/') ? HOME + filled.slice(1) : filled;
+    return !ruleMatches(rule, m[1], sample);
+  });
+  check(!unmatched.length, `malformed or not matched: deny entry ${unmatched.join(', ')} of the local settings file`);
+}, { machine: true, skip: fs.existsSync(LOCAL_SETTINGS) ? '' : 'no local settings file' });
 
 // ---------- pre-commit and commit-msg ----------
 
@@ -564,7 +621,7 @@ test('ci-scan-hooks-still-need-config: with no secret-sources.txt the hooks refu
 if (!KEEP) fs.rmSync(TMP, { recursive: true, force: true });
 for (const r of results) {
   const label = r.skipped ? 'SKIP' : r.ok ? 'PASS' : 'FAIL';
-  const extra = r.skipped ? "  (needs the maintainer's machine)" : r.ok ? '' : `\n      ${r.why}`;
+  const extra = r.skipped ? `  (${r.skipped})` : r.ok ? '' : `\n      ${r.why}`;
   process.stdout.write(`${label}  ${r.name}${extra}\n`);
 }
 for (const n of notes) process.stdout.write(`note  ${n}\n`);
@@ -572,10 +629,10 @@ const skipped = results.filter((r) => r.skipped);
 const ran = results.filter((r) => !r.skipped);
 const failed = ran.filter((r) => !r.ok).length;
 const skipText = skipped.length
-  ? `${skipped.length} skipped: need the maintainer's machine (${skipped.map((r) => r.name.split(':')[0]).join(', ')})`
+  ? `${skipped.length} skipped: ${skipped.map((r) => `${r.name.split(':')[0]} (${r.skipped})`).join(', ')}`
   : '0 skipped';
 process.stdout.write(
   `\n${ran.length} run, ${skipText}. Of those run: ${ran.length - failed} passed, ${failed} failed.${KEEP ? ` Temp folder kept: ${TMP}` : ''}\n`,
 );
-process.stdout.write('Live enforcement of the settings.json denials is not tested here; probe it from a Claude Code session.\n');
+process.stdout.write('Live enforcement of the denials in the tracked and local settings files is not tested here; probe it from a Claude Code session.\n');
 process.exitCode = failed ? 1 : 0;
