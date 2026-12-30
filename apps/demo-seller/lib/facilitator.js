@@ -10,10 +10,13 @@
 //
 // The public address is a constant here and is never read from the environment: the setting can only
 // say "use this one", never name another. Both settings at once are refused (facilitator-ambiguous), and
-// so is the public one together with any weakening switch for the facilitator (DEMO_SETTLE_ORDER=after,
-// DEMO_FACILITATOR_ERROR=paid, DEMO_VERIFY_READ=status, DEMO_TERMS_SOURCE=payment, DEMO_LEGACY_HEADER=ignore
-// or DEMO_DUPLICATE_HEADER=first): public-facilitator-weakened. DEMO_ORIGIN is checked by the routes before
-// this, as before. A refusal carries a code only, never the value given.
+// so is the public one together with a test-only switch that changes what the seller asks its facilitator
+// (DEMO_SETTLE_ORDER=after, DEMO_FACILITATOR_ERROR=paid, DEMO_VERIFY_READ=status or
+// DEMO_TERMS_SOURCE=payment) or how it reads the payment header (DEMO_LEGACY_HEADER=ignore or
+// DEMO_DUPLICATE_HEADER=first, which are lenient choices kept as controls, not faults):
+// public-facilitator-weakened. DEMO_HEADER_MIX is refused with the public address by /api/paid itself, as
+// only that route reads it. DEMO_ORIGIN is checked by the routes before this, as before. A refusal carries
+// a code only, never the value given.
 import {
   facilitatorErrorIsPaid,
   firstOfJoinedHeader,

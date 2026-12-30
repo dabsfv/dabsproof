@@ -155,12 +155,14 @@ export function termsFromPayment(env = process.env) {
 // not base64 JSON, also before any facilitator call.
 //
 // DEMO_LEGACY_HEADER=ignore, exactly: the x-payment header is ignored and the request goes on with
-// payment-signature, as the seller did before. This is the weakened behaviour the check must find: a
-// request with two payment headers is accepted.
+// payment-signature, as the seller did before. This is a lenient choice, not a fault: the seller uses one
+// payment, the same one, for verify, settle and delivery, so the check should find no problem here. It is
+// kept as a control.
 //
 // DEMO_DUPLICATE_HEADER=first, exactly: when the payment-signature value holds a comma and a space, the
-// part before the first comma is used, so of two payment-signature lines the first is read. This is the
-// weakened behaviour the check must find: a request with the payment header twice is accepted.
+// part before the first comma is used, so of two payment-signature lines the first is read. This is a
+// lenient choice, not a fault: the seller uses that one payment consistently, so the check should find no
+// problem here. It is kept as a control.
 
 export const IGNORE_LEGACY = 'ignore';
 export const FIRST_OF_JOINED = 'first';
@@ -173,4 +175,28 @@ export function ignoreLegacyHeader(env = process.env) {
 /** true only when DEMO_DUPLICATE_HEADER is exactly "first"; any other value, or none, gives false. */
 export function firstOfJoinedHeader(env = process.env) {
   return env?.DEMO_DUPLICATE_HEADER === FIRST_OF_JOINED;
+}
+
+// One more test-only switch for the payment header check (X402-05): DEMO_HEADER_MIX, exactly "split" or
+// exactly "both"; any other value, or none, is off. Only /api/paid reads it, per request; /api/beta and
+// /api/query never do. Off by default; never set by the seller itself; never logged, printed or sent; not
+// allowed with the public facilitator (/api/paid refuses that itself, as public-facilitator-weakened, so
+// the other routes are unchanged). It changes only a request that carries exactly two payments
+// (lib/header-mix.js): payment-signature with x-payment, or two payment-signature lines joined with a
+// comma and a space. For such a request the refusal of both header names is skipped, and:
+//
+//   split: the first payment (the payment-signature value, or the first line) is verified, the second
+//          (the x-payment value, or the second line) is settled, and the content is delivered once.
+//   both:  both payments are verified and both are settled, and the content is delivered once.
+//
+// These are the faults the check must find: a payment settled that is not the one checked, and two
+// payments settled for one request.
+
+export const MIX_SPLIT = 'split';
+export const MIX_BOTH = 'both';
+
+/** 'split' or 'both' only when DEMO_HEADER_MIX is exactly that word; any other value, or none, gives null. */
+export function headerMix(env = process.env) {
+  const value = env?.DEMO_HEADER_MIX;
+  return value === MIX_SPLIT || value === MIX_BOTH ? value : null;
 }

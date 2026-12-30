@@ -1,9 +1,11 @@
 import { getPayToManager } from '@dabsproof/fixkit/next';
 import { entryFor } from '../../../lib/entry.js';
 import { configuredFacilitator, MARKED_REASONS, OUTAGE_MARKER, PUBLIC_REFUSALS } from '../../../lib/facilitator.js';
+import { decideMixed, twoPayments } from '../../../lib/header-mix.js';
 import {
   demoMode,
   facilitatorErrorIsPaid,
+  headerMix,
   SETTLE_DELAY_MS,
   serveRepeatPayment,
   serveUnpaidAfterPaid,
@@ -61,7 +63,12 @@ const ROUTE = '/api/paid';
 // with no receipt, once, before the facilitator is asked. Two more, for the bad-payment check (X402-09):
 // DEMO_VERIFY_READ=status counts any 200 from verify and settle as paid and serves with no receipt, and
 // DEMO_TERMS_SOURCE=payment sends the payment's own accepted entry to the facilitator instead of this
-// route's terms.
+// route's terms. One more, for the payment header check (X402-05), DEMO_HEADER_MIX=split or both (this
+// route only; lib/mode.js and lib/header-mix.js): a request carrying exactly two payments skips the
+// refusal of both header names; split verifies the first and settles the second, both verifies and
+// settles both, and either delivers once with no receipt. That path runs alone: of the earlier switches
+// only DEMO_MODE (the cache header) and DEMO_PAYTO (the terms) still apply to it. With the public
+// facilitator, any request with a payment gets 503 public-facilitator-weakened while the switch is on.
 export async function GET(request) {
   try {
     const manager = getPayToManager(routeOptions());
@@ -76,6 +83,23 @@ export async function GET(request) {
     const r = paymentRequired(terms);
     if (!r.ok) return refusedWith(r.code);
     const unpaid = (reply = r) => new Response(reply.body, { status: reply.status, headers: reply.headers });
+    // Test-only, DEMO_HEADER_MIX (read per request): with it off, mix is null and nothing here runs.
+    const mix = headerMix();
+    const two = mix === null ? null : twoPayments(request.headers);
+    if (two !== null) {
+      const facilitator = configuredFacilitator(process.env);
+      if (!facilitator.ok) return refusedWith(facilitator.code);
+      if (facilitator.kind === 'public') return refusedWith('public-facilitator-weakened');
+      const decision = await decideMixed({
+        mix,
+        two,
+        requirement: JSON.parse(r.body).accepts[0],
+        facilitatorOrigin: facilitator.base,
+        fetch: globalThis.fetch,
+      });
+      if (!decision.paid) return unpaid();
+      return Response.json({ content: 'demo-paid-content' }, { headers: paidHeaders(null, mode) });
+    }
     // The one shared reading of the payment header (lib/read-payment-header.js). Both header names at once get
     // this 402 first, before the free reply below and before any facilitator call: such a request has a
     // payment header, so it never reached that branch before, and it must not use up the flag now.
@@ -92,6 +116,8 @@ export async function GET(request) {
     }
     const facilitator = configuredFacilitator(process.env);
     if (!facilitator.ok) return refusedWith(facilitator.code);
+    // Test-only: DEMO_HEADER_MIX is never used with the public facilitator, whatever the request carries.
+    if (mix !== null && facilitator.kind === 'public') return refusedWith('public-facilitator-weakened');
     // Test-only, for the replay check's late replay: a payment this route was already paid with gets the
     // fixed paid body once more, with no receipt, and the facilitator is not asked. The slot is cleared
     // before the reply is made, so one paid payment unlocks exactly one repeat. With the switch off,
