@@ -68,7 +68,17 @@ approves.
 - **Not applicable:** there was nothing for the check to look at.
 
 An outage alone is never a problem. A real seller's outage can still look like a refusal, and "found no
-problem" could then be wrong. [The threat model](docs/threat-model.md) explains why.
+problem" could then be wrong. [The threat model](docs/threat-model.md) explains why. Other software is reported
+to answer a 402 with no code, or a 502, when its payment service cannot be reached; we have not seen this in
+our own runs.
+
+On a local copy of a seller, the live script reads only our own outage code, so a plain 402 there counts as a
+refusal in X402-01, X402-02 and X402-03. On other sites, a run that finds no problem in X402-01 or the
+cross-route part of X402-03 then makes one ordinary payment, and the result becomes could not verify if that
+payment is not taken.
+
+Our payments carry no payment identifier. A seller that requires one would be expected to refuse our payments.
+We have not tested that case.
 
 ## How it is run
 

@@ -1,0 +1,21 @@
+version: 2
+updates:
+  # The actions used by the workflow files.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    # Wait seven days after a release before proposing it.
+    cooldown:
+      default-days: 7
+
+  # The npm ecosystem also covers pnpm workspaces.
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    # Wait seven days after a release, as the workspace settings also do.
+    cooldown:
+      default-days: 7
