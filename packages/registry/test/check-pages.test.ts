@@ -12,7 +12,7 @@ const read = (path: string) => readFileSync(new URL(path, ROOT), 'utf8');
 const brand: { productName: string; slug: string } = JSON.parse(read('brand.config.json'));
 
 const PAGES = ['X402-01', 'X402-02', 'X402-03', 'X402-04', 'X402-05', 'X402-06', 'X402-07', 'X402-09'];
-const NOT_TESTED = ['X402-05', 'X402-07'];
+const NOT_TESTED = ['X402-07'];
 const fileOf = (id: string) => `${id.toLowerCase()}.md`;
 // Built from parts so that this file does not hold the texts it looks for.
 const NOT_ON_A_PAGE = [

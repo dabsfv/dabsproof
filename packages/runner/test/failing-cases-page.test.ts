@@ -132,6 +132,32 @@ const PINS: Record<string, { failing: Pin; usual: Pin }> = {
       pattern: /unpaidAfterPaid: \{\s+outcome: 'found-no-problem'/,
     },
   },
+  'X402-05.duplicate-header': {
+    failing: {
+      file: PROBE,
+      title: 'DEMO_HEADER_MIX=both: in both parts both payments are verified and settled (found-a-problem)',
+      pattern: /facts\(r\.duplicate\)\)\.toEqual\(\[\s*'found-a-problem'/,
+    },
+    usual: {
+      file: PROBE,
+      title:
+        'default seller: two header names and two header lines each get a 402, then the control payment is paid (found-no-problem)',
+      pattern: /facts\(r\.duplicate\)\)\.toEqual\(\[\s*'found-no-problem'/,
+    },
+  },
+  'X402-05.legacy-header': {
+    failing: {
+      file: PROBE,
+      title: 'DEMO_HEADER_MIX=split: in both parts one payment is verified and the other settled (found-a-problem)',
+      pattern: /facts\(r\.legacy\)\)\.toEqual\(\[\s*'found-a-problem'/,
+    },
+    usual: {
+      file: PROBE,
+      title:
+        'default seller: two header names and two header lines each get a 402, then the control payment is paid (found-no-problem)',
+      pattern: /facts\(r\.legacy\)\)\.toEqual\(\[\s*'found-no-problem'/,
+    },
+  },
   'X402-06.standin-always-valid': {
     failing: {
       file: PROBE,

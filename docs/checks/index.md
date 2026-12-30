@@ -1,8 +1,9 @@
 # The checks
 
 Every entry in the registry, and whether it has been tested. "Live-tested" means on our own sellers only: the
-demo seller, with test USDC on Base Sepolia or a local copy of it, or with fake payments for X402-06; and for
-X402-01, X402-03 and X402-04 also our own test seller on an outside site, with test USDC on Base Sepolia.
+demo seller, with test USDC on Base Sepolia or a local copy of it, or with fake payments for X402-05 and
+X402-06; and for X402-01, X402-03 and X402-04 also our own test seller on an outside site, with test USDC on
+Base Sepolia.
 
 | ID | Title | Version | Status |
 | --- | --- | --- | --- |
@@ -10,7 +11,7 @@ X402-01, X402-03 and X402-04 also our own test seller on an outside site, with t
 | [X402-02](x402-02.md) | Content only after the payment has settled | 2 | Live-tested, static part not built |
 | [X402-03](x402-03.md) | A payment is tied to the route it was made for | 6 | Live-tested, six static parts built, two not built |
 | [X402-04](x402-04.md) | Paid responses cannot be cached and re-served | 3 | Live-tested on the demo seller and our own outside test seller |
-| [X402-05](x402-05.md) | The payment header is read once and kept out of logs | 2 | Not tested |
+| [X402-05](x402-05.md) | The payment header is read once and kept out of logs | 2 | Live-tested on the demo seller only, on this computer; static part not built |
 | [X402-06](x402-06.md) | The seller checks the facilitator's answer | 3 | Live-tested, static part not built |
 | [X402-07](x402-07.md) | One pay-by-use payment, one delivery, one settlement | 2 | Not tested |
 | X402-08 | Retired check | 1 | Retired before release; the ID is never reused |

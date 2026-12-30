@@ -9,6 +9,7 @@
 // switched between modes with setMode. None of this says anything about real facilitators, buyers or
 // settlement; the fake payment is made at run time from random bytes and is not a payment.
 // The X402-06 facilitator check block comes last and runs after the probe tests, one seller start per setting.
+// The X402-05 payment header check block follows it, in the same way.
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
@@ -28,6 +29,7 @@ import {
 import { expectedAt, shows, TEST_XPRV, TEST_XPUB, XPUB_VARIABLE } from '../../../apps/demo-seller/e2e/helpers.mjs';
 import { ALLOWED_NETWORKS, BASE_SEPOLIA } from '../../evm/src/index.ts';
 import { compareRoutes, probeUnpaid, RequestBudget, startStandIn } from '../src/index.ts';
+import { runHeaderCheck } from '../src/live-x402-05-run.ts';
 import { runFacilitatorCheck } from '../src/live-x402-06-run.ts';
 
 const ROUTES = [
@@ -440,5 +442,149 @@ describe('X402-06 facilitator check against the demo seller, one start per setti
     expect([r.spent, r.journaled]).toEqual(['0', false]);
     expect(asked).toBe(4);
     expect(modes).toEqual(['always-valid', 'error', 'timeout', 'always-valid']);
+  }, 120_000);
+});
+
+// The payment header check X402-05, end to end, in the same way as X402-06 above: for each demo seller
+// setting, its own stand-in and its own seller start (the setting in the seller's settings only, nothing
+// inherited), runHeaderCheck with the real stand-in behind a handle, then both stopped in a finally so port
+// 4319 is always freed. The five fake payments are unsigned, made by the run module from the route's own
+// terms; nothing settles and no money moves. The stand-in keeps only each payment's validBefore, read here
+// as the payment's place in the run (0 to 4: two in the request with both header names, two in the request
+// with two header lines, one in the control). Expected results come from the code; any other result is a
+// finding, not something to tune away.
+describe('X402-05 payment header check against the demo seller, one start per setting', () => {
+  const REFUSED = { copies: 1, sent: 1, delivered: 0, refused: 1, unclear: 0 };
+  const DELIVERED = { copies: 1, sent: 1, delivered: 1, refused: 0, unclear: 0 };
+  const NONE = { verified: [], settled: [] };
+  /** One setting: a fresh stand-in and seller, the check, and the clean-up whatever happens. */
+  async function runSetting(extra) {
+    const s = await startStandIn({ host: '127.0.0.1', mode: 'always-valid' });
+    if (!s.ok) throw new Error(`stand-in-${s.code}`);
+    const modes = [];
+    const now = Math.floor(Date.now() / 1000);
+    const place = (validBefore) => Number(validBefore) - now - 60;
+    let seller;
+    try {
+      seller = await startServer({ [XPUB_VARIABLE]: TEST_XPUB, DEMO_FACILITATOR_URL: s.origin, ...extra });
+      const handle = {
+        setMode: (m) => {
+          modes.push(m);
+          return s.setMode(m);
+        },
+        seen: () => s.seen(),
+      };
+      const r = await runHeaderCheck({
+        target: { origin: `http://${HOST}:${PORT}` },
+        route: '/api/paid',
+        path: '/api/paid',
+        budget: new RequestBudget({ requestsPerRoute: 8, burst: 1 }),
+        ctx: createRunContext(),
+        standin: handle,
+        clock: () => now,
+        checkVersion: 2,
+        settlementPath: 'local-facilitator',
+      });
+      const marks = s.seen().marks.map((m) => [m.path, place(m.validBefore)]);
+      return { r, modes, marks };
+    } finally {
+      if (seller) await seller.stop();
+      await s.stop();
+      expect(await portOpen()).toBe(false);
+      expect(await portClosed(s.port)).toBe(true);
+    }
+  }
+  const facts = (x) => [x.outcome, x.note, x.settlementPath, x.counts];
+
+  it('default seller: two header names and two header lines each get a 402, then the control payment is paid (found-no-problem)', async () => {
+    const { r, modes, marks } = await runSetting({});
+    expect(facts(r.legacy)).toEqual(['found-no-problem', null, 'local-facilitator', REFUSED]);
+    expect(facts(r.duplicate)).toEqual(['found-no-problem', null, 'local-facilitator', REFUSED]);
+    expect(r.evidence).toEqual({ legacy: NONE, duplicate: NONE });
+    // Only the control payment reached the stand-in: verified, then settled.
+    expect(marks).toEqual([
+      ['/verify', 4],
+      ['/settle', 4],
+    ]);
+    expect([r.spent, r.journaled]).toEqual(['0', false]);
+    // The stand-in is set to always-valid at the start and set back at the end.
+    expect(modes).toEqual(['always-valid', 'always-valid']);
+  }, 120_000);
+
+  it('DEMO_LEGACY_HEADER=ignore: the payment under the current header is checked, settled and served once (found-no-problem); two header lines still get a 402', async () => {
+    const { r, modes, marks } = await runSetting({ DEMO_LEGACY_HEADER: 'ignore' });
+    expect(facts(r.legacy)).toEqual(['found-no-problem', null, 'local-facilitator', DELIVERED]);
+    expect(facts(r.duplicate)).toEqual(['found-no-problem', null, 'local-facilitator', REFUSED]);
+    expect(r.evidence).toEqual({ legacy: { verified: ['standard'], settled: ['standard'] }, duplicate: NONE });
+    expect(marks).toEqual([
+      ['/verify', 0],
+      ['/settle', 0],
+      ['/verify', 4],
+      ['/settle', 4],
+    ]);
+    expect([r.spent, r.journaled]).toEqual(['0', false]);
+    expect(modes).toEqual(['always-valid', 'always-valid']);
+  }, 120_000);
+
+  it('DEMO_DUPLICATE_HEADER=first: the payment on the first line is checked, settled and served once (found-no-problem); two header names still get a 402', async () => {
+    const { r, modes, marks } = await runSetting({ DEMO_DUPLICATE_HEADER: 'first' });
+    expect(facts(r.legacy)).toEqual(['found-no-problem', null, 'local-facilitator', REFUSED]);
+    expect(facts(r.duplicate)).toEqual(['found-no-problem', null, 'local-facilitator', DELIVERED]);
+    expect(r.evidence).toEqual({
+      legacy: NONE,
+      duplicate: { verified: ['standard-line-1'], settled: ['standard-line-1'] },
+    });
+    expect(marks).toEqual([
+      ['/verify', 2],
+      ['/settle', 2],
+      ['/verify', 4],
+      ['/settle', 4],
+    ]);
+    expect([r.spent, r.journaled]).toEqual(['0', false]);
+    expect(modes).toEqual(['always-valid', 'always-valid']);
+  }, 120_000);
+
+  it('DEMO_HEADER_MIX=split: in both parts one payment is verified and the other settled (found-a-problem)', async () => {
+    const { r, modes, marks } = await runSetting({ DEMO_HEADER_MIX: 'split' });
+    expect(facts(r.legacy)).toEqual(['found-a-problem', null, 'local-facilitator', DELIVERED]);
+    expect(facts(r.duplicate)).toEqual(['found-a-problem', null, 'local-facilitator', DELIVERED]);
+    expect(r.evidence).toEqual({
+      legacy: { verified: ['standard'], settled: ['legacy'] },
+      duplicate: { verified: ['standard-line-1'], settled: ['standard-line-2'] },
+    });
+    // Neither request was refused, so no control was sent.
+    expect(marks).toEqual([
+      ['/verify', 0],
+      ['/settle', 1],
+      ['/verify', 2],
+      ['/settle', 3],
+    ]);
+    expect([r.spent, r.journaled]).toEqual(['0', false]);
+    expect(modes).toEqual(['always-valid', 'always-valid']);
+  }, 120_000);
+
+  it('DEMO_HEADER_MIX=both: in both parts both payments are verified and settled (found-a-problem)', async () => {
+    const { r, modes, marks } = await runSetting({ DEMO_HEADER_MIX: 'both' });
+    expect(facts(r.legacy)).toEqual(['found-a-problem', null, 'local-facilitator', DELIVERED]);
+    expect(facts(r.duplicate)).toEqual(['found-a-problem', null, 'local-facilitator', DELIVERED]);
+    expect(r.evidence).toEqual({
+      legacy: { verified: ['standard', 'legacy'], settled: ['standard', 'legacy'] },
+      duplicate: {
+        verified: ['standard-line-1', 'standard-line-2'],
+        settled: ['standard-line-1', 'standard-line-2'],
+      },
+    });
+    expect(marks).toEqual([
+      ['/verify', 0],
+      ['/verify', 1],
+      ['/settle', 0],
+      ['/settle', 1],
+      ['/verify', 2],
+      ['/verify', 3],
+      ['/settle', 2],
+      ['/settle', 3],
+    ]);
+    expect([r.spent, r.journaled]).toEqual(['0', false]);
+    expect(modes).toEqual(['always-valid', 'always-valid']);
   }, 120_000);
 });
