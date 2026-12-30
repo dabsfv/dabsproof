@@ -10,7 +10,9 @@
 // that did not come, or a result that cannot be read clearly, is could-not-verify, never a problem.
 // A marked paid request (unavailable) is one whose 402 said the seller's payment service gave no usable
 // answer: it counts as unclear and never as paid. paid-headers then gives facilitator-unavailable;
-// unpaid-after-paid keeps first-not-paid.
+// unpaid-after-paid keeps first-not-paid. A pending paid request is one whose receipt said its settlement
+// was still pending, not final: both parts then give could-not-verify (settlement-pending) before every
+// other rule.
 import { LIVE_SETTLEMENT_PATHS, type LiveCounts, type LiveOutcome, type LiveSettlementPath } from './live-x402-01.js';
 
 /** The paid request: cacheControl null means the header was absent on a reply that came; status null means no reply. */
@@ -24,6 +26,8 @@ export interface PaidSummary {
   cacheUnreadable?: boolean;
   /** Present only when true: a 402 in which the seller said its payment service gave no usable answer. */
   unavailable?: true;
+  /** Present only when true: the paid reply's receipt said its settlement was still pending, not final. */
+  pending?: true;
 }
 
 /** One request without payment, sent after the paid one. */
@@ -44,7 +48,8 @@ export type Live04Note =
   | 'unpaid-not-sent'
   | 'unpaid-2xx-different'
   | 'unpaid-unclear'
-  | 'facilitator-unavailable';
+  | 'facilitator-unavailable'
+  | 'settlement-pending';
 
 export interface Live04Result {
   checkId: 'X402-04';
@@ -74,15 +79,17 @@ const is2xx = (s: number | null) => s !== null && s >= 200 && s <= 299;
 const isMarked = (v: { unavailable?: true }) => v.unavailable === true;
 const isFlag = (v: unknown): v is true | undefined => v === undefined || v === true;
 const flagOf = (unavailable: true | undefined): { unavailable?: true } => (unavailable ? { unavailable } : {});
+/** A pending paid request: its settlement was not final, so nothing about it can be judged. */
+const isPending = (v: { pending?: true }) => v.pending === true;
 
 /** The paid request, every field checked; null if any is the wrong shape. */
 function paidOf(v: unknown): PaidSummary | null {
   if (!isPlain(v)) return null;
-  const { paid, status, cacheControl, bodySha256, bodyLength, cacheUnreadable, unavailable } = v;
+  const { paid, status, cacheControl, bodySha256, bodyLength, cacheUnreadable, unavailable, pending } = v;
   if (typeof paid !== 'boolean' || !isStatus(status) || !isTextOrNull(cacheControl)) return null;
   if (!isTextOrNull(bodySha256) || !isLengthOrNull(bodyLength)) return null;
   if (cacheUnreadable !== undefined && typeof cacheUnreadable !== 'boolean') return null;
-  if (!isFlag(unavailable)) return null;
+  if (!isFlag(unavailable) || !isFlag(pending)) return null;
   return {
     paid,
     status,
@@ -91,6 +98,7 @@ function paidOf(v: unknown): PaidSummary | null {
     bodyLength,
     cacheUnreadable: cacheUnreadable === true,
     ...flagOf(unavailable),
+    ...(pending ? { pending } : {}),
   };
 }
 
@@ -244,7 +252,8 @@ export function cacheKind(value: string): 'no-store' | 'private' | 'no-cache' | 
 }
 
 /**
- * X402-04.paid-headers: the paid reply's Cache-Control. A plain no-store or a plain private (with no
+ * X402-04.paid-headers: the paid reply's Cache-Control. A pending paid request is settlement-pending,
+ * before anything else. A plain no-store or a plain private (with no
  * argument) is no problem; otherwise no-cache in any form, or a no-store with an argument, needs a person to
  * look (could-not-verify, cache-needs-review); anything else, including no header at all, is a problem. Only a
  * paid reply is judged; a 402 reply's headers are not.
@@ -262,6 +271,7 @@ export function judgePaidHeaders(input: {
     if (head === null || paid === null) return invalid(sub, input);
     const at = (o: LiveOutcome, note: Live04Note | null) =>
       result(sub, head.checkVersion, head.settlementPath, o, countOf([paidRequest(paid)]), note);
+    if (isPending(paid)) return at('could-not-verify', 'settlement-pending');
     if (isMarked(paid)) return at('could-not-verify', 'facilitator-unavailable');
     if (!paid.paid) return at('could-not-verify', 'first-not-paid');
     if (paid.status === null) return at('could-not-verify', 'no-reply');
@@ -277,7 +287,8 @@ export function judgePaidHeaders(input: {
 }
 
 /**
- * X402-04.unpaid-after-paid: a request without payment, sent after the paid one. A 402 is no problem.
+ * X402-04.unpaid-after-paid: a request without payment, sent after the paid one. A pending paid request
+ * is settlement-pending, before anything else. A 402 is no problem.
  * A 2xx whose body has the same digest and length as the paid body is a problem. A 2xx with a
  * different body cannot be judged here (unpaid-2xx-different); anything else is unpaid-unclear.
  */
@@ -297,6 +308,7 @@ export function judgeUnpaidAfterPaid(input: {
     const requests = unpaid === null ? [paidRequest(paid)] : [paidRequest(paid), unpaid];
     const at = (o: LiveOutcome, note: Live04Note | null) =>
       result(sub, head.checkVersion, head.settlementPath, o, countOf(requests), note);
+    if (isPending(paid)) return at('could-not-verify', 'settlement-pending');
     if (!paid.paid || isMarked(paid)) return at('could-not-verify', 'first-not-paid');
     if (paid.bodySha256 === null || paid.bodyLength === null) return at('could-not-verify', 'no-reply');
     if (unpaid === null || !unpaid.sent) return at('could-not-verify', 'unpaid-not-sent');

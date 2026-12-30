@@ -15,7 +15,9 @@
 // moment, so the race may not have happened at all. nothing-settled (not even one payment worked) and
 // settled-not-served (a payment settled but nothing was served, a different fault from this check's) are
 // could-not-verify, never a problem. A digest is a hash of the body, never the body. The label is the
-// caller's. The judge never gives not-applicable: that is decided before a run.
+// caller's. The judge never gives not-applicable: that is decided before a run. A payment whose receipt
+// said its settlement was still pending, not final, may settle after the wallet was read, so it gives
+// could-not-verify (settlement-pending) before every other rule, never a problem or a pass.
 import { LIVE_SETTLEMENT_PATHS, type LiveCounts, type LiveOutcome, type LiveSettlementPath } from './live-x402-01.js';
 
 /** The fixed facts of one of the two payments sent together: whether it was sent, its status, and its body's digest and length. */
@@ -24,6 +26,8 @@ export interface RacePayment {
   status: number | null;
   bodySha256: string | null;
   bodyLength: number | null;
+  /** Present only when true: the payment's receipt said its settlement was still pending, not final. */
+  pending?: true;
 }
 
 export type Live02Note =
@@ -33,6 +37,7 @@ export type Live02Note =
   | 'reply-unclear'
   | 'nothing-settled'
   | 'settled-not-served'
+  | 'settlement-pending'
   | 'not-run';
 
 export interface Live02Result {
@@ -63,10 +68,11 @@ const is2xx = (s: number | null) => s !== null && s >= 200 && s <= 299;
 /** One payment's facts, every field checked; null if any is the wrong shape. */
 function paymentOf(v: unknown): RacePayment | null {
   if (!isPlain(v)) return null;
-  const { sent, status, bodySha256, bodyLength } = v;
+  const { sent, status, bodySha256, bodyLength, pending } = v;
   if (typeof sent !== 'boolean' || !isStatus(status)) return null;
   if (!isTextOrNull(bodySha256) || !isLengthOrNull(bodyLength)) return null;
-  return { sent, status, bodySha256, bodyLength };
+  if (pending !== undefined && pending !== true) return null;
+  return { sent, status, bodySha256, bodyLength, ...(pending ? { pending } : {}) };
 }
 
 /** Counts for the two payments: delivered a sent 2xx, refused a sent 402, the rest unclear. */
@@ -127,13 +133,14 @@ function invalid(input: unknown): Live02Result {
 }
 
 /**
- * X402-02.balance-race, in this order: both payments must have been sent (else payment-not-sent); the
- * settled count must be 0 or 1, the wallet being funded for one (else balance-unclear); more deliveries
- * than settled payments is a problem; then any reply with no status, a 5xx, or a 2xx with no digest or
- * length is reply-unclear; nothing settled and nothing served is nothing-settled; one settled and
- * nothing served is settled-not-served; deliveries equal to the settled count, at most 1, is no problem;
- * anything else is reply-unclear. settled is the run module's whole number of payments from the wallet
- * change, or null when the balance could not be read; a missing settled field is input-invalid.
+ * X402-02.balance-race, in this order: a pending payment is settlement-pending; both payments must have
+ * been sent (else payment-not-sent); the settled count must be 0 or 1, the wallet being funded for one
+ * (else balance-unclear); more deliveries than settled payments is a problem; then any reply with no
+ * status, a 5xx, or a 2xx with no digest or length is reply-unclear; nothing settled and nothing served is
+ * nothing-settled; one settled and nothing served is settled-not-served; deliveries equal to the settled
+ * count, at most 1, is no problem; anything else is reply-unclear. settled is the run module's whole
+ * number of payments from the wallet change, or null when the balance could not be read; a missing settled
+ * field is input-invalid.
  */
 export function judgeBalanceRace(input: {
   checkVersion: unknown;
@@ -154,6 +161,7 @@ export function judgeBalanceRace(input: {
     const payments = [first, second];
     const at = (o: LiveOutcome, note: Live02Note | null) =>
       result(checkVersion, settlementPath, o, countOf(payments), note);
+    if (payments.some((p) => p.pending === true)) return at('could-not-verify', 'settlement-pending');
     if (!first.sent || !second.sent) return at('could-not-verify', 'payment-not-sent');
     if (settled !== 0 && settled !== 1) return at('could-not-verify', 'balance-unclear');
     const deliveries = payments.filter(served).length;

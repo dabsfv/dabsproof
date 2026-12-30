@@ -27,3 +27,8 @@ export const ERROR_CODE = /^[a-z][a-z0-9_]{2,63}$/;
 export const ALL_HEX = /^[0-9a-f]+$/;
 /** The error code a seller can put in a 402 to say its payment service failed or did not settle the payment. */
 export const FACILITATOR_UNAVAILABLE = 'facilitator_unavailable';
+/**
+ * The reason code a settlement receipt carries when the payment service says the settlement is pending,
+ * not final: the installed x402 package's own code for that case.
+ */
+export const SETTLEMENT_PENDING = 'settlement_pending';

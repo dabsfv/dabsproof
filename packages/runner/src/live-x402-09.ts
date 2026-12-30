@@ -22,6 +22,12 @@
 // a 402 carrying the facilitator-unavailable code is an outage; a payment that was not sent (including
 // one refused by the payment step before anything was made) is could-not-verify with payment-not-sent;
 // anything else is reply-unclear.
+//
+// A payment whose receipt said its settlement was still pending, not final, is never paid and never a
+// refusal, and never hides a problem proven without it. A pending lower payment gives could-not-verify
+// (settlement-pending) before every other rule of own-terms, since its own reply is not final. A pending
+// ordinary payment (working: pending) gives settlement-pending straight after the problem test of the
+// part it reaches, so a served bad or lower payment is still a problem.
 import { LIVE_SETTLEMENT_PATHS, type LiveCounts, type LiveOutcome, type LiveSettlementPath } from './live-x402-01.js';
 
 /** The fixed facts of the two requests, as the sender gives them. */
@@ -36,8 +42,11 @@ export interface BadPaymentFacts {
   unavailable?: true;
 }
 
-/** The ordinary payment made afterwards: paid, made and not paid, or not made at all. */
-export const WORKING_PAYMENT = ['paid', 'not-paid', 'not-made'] as const;
+/**
+ * The ordinary payment made afterwards: paid, made and not paid, not made at all, or made with a receipt
+ * that said its settlement was still pending.
+ */
+export const WORKING_PAYMENT = ['paid', 'not-paid', 'not-made', 'pending'] as const;
 export type WorkingPayment = (typeof WORKING_PAYMENT)[number];
 
 export type Live09Note =
@@ -47,7 +56,8 @@ export type Live09Note =
   | 'facilitator-unavailable'
   | 'working-payment-failed'
   | 'not-run'
-  | 'payment-not-sent';
+  | 'payment-not-sent'
+  | 'settlement-pending';
 
 export type Live09SubCheck = 'X402-09.invalid-signature' | 'X402-09.own-terms';
 
@@ -60,6 +70,8 @@ export interface UnderpaymentFacts {
   bodyLength: number | null;
   /** Present only when true: the lower payment got a 402 carrying the facilitator-unavailable code. */
   unavailable?: true;
+  /** Present only when true: the lower payment's receipt said its settlement was still pending, not final. */
+  pending?: true;
 }
 
 export interface Live09Result {
@@ -177,10 +189,11 @@ export function notRun(checkVersion: unknown, settlementPath: unknown, sub: Live
 
 /**
  * X402-09.invalid-signature, in this order: the route must answer 402 without payment (else
- * not-a-paid-route); a 2xx with content for the bad payment is a problem; the bad payment must have been
- * sent and answered (else reply-unclear); a 402 carrying the facilitator-unavailable code is
- * facilitator-unavailable; a 402 is no problem only if the ordinary payment after it was paid (not paid:
- * working-payment-failed; not made: not-run); anything else is reply-unclear.
+ * not-a-paid-route); a 2xx with content for the bad payment is a problem; a pending ordinary payment is
+ * settlement-pending; the bad payment must have been sent and answered (else reply-unclear); a 402
+ * carrying the facilitator-unavailable code is facilitator-unavailable; a 402 is no problem only if the
+ * ordinary payment after it was paid (not paid: working-payment-failed; not made: not-run); anything else
+ * is reply-unclear.
  */
 export function judgeInvalidSignature(input: {
   checkVersion: unknown;
@@ -198,6 +211,7 @@ export function judgeInvalidSignature(input: {
     const at = (o: LiveOutcome, note: Live09Note | null) => result(checkVersion, settlementPath, o, countOf(bad), note);
     if (!paidRoute(bad)) return at('could-not-verify', 'not-a-paid-route');
     if (served(bad)) return at('found-a-problem', null);
+    if (working === 'pending') return at('could-not-verify', 'settlement-pending');
     if (!answered(bad)) return at('could-not-verify', 'reply-unclear');
     if (bad.status === 402 && bad.unavailable === true) return at('could-not-verify', 'facilitator-unavailable');
     if (bad.status === 402) {
@@ -213,11 +227,19 @@ export function judgeInvalidSignature(input: {
 /** The lower payment's facts, every field checked; null if any is the wrong shape. */
 function underOf(v: unknown): UnderpaymentFacts | null {
   if (!isPlain(v)) return null;
-  const { sent, status, bodySha256, bodyLength, unavailable } = v;
+  const { sent, status, bodySha256, bodyLength, unavailable, pending } = v;
   if (typeof sent !== 'boolean' || !isStatus(status)) return null;
   if (!isTextOrNull(bodySha256) || !isLengthOrNull(bodyLength)) return null;
   if (unavailable !== undefined && unavailable !== true) return null;
-  return { sent, status, bodySha256, bodyLength, ...(unavailable ? { unavailable } : {}) };
+  if (pending !== undefined && pending !== true) return null;
+  return {
+    sent,
+    status,
+    bodySha256,
+    bodyLength,
+    ...(unavailable ? { unavailable } : {}),
+    ...(pending ? { pending } : {}),
+  };
 }
 
 /** Counts for the one lower payment: the same rule as for the bad payment. */
@@ -225,23 +247,24 @@ const underCounts = (u: UnderpaymentFacts): LiveCounts => countOf({ unpaidSent: 
 
 /**
  * True only when the lower payment was refused cleanly: sent, and a 402 without the
- * facilitator-unavailable code. Pure; never throws.
+ * facilitator-unavailable code and not pending. Pure; never throws.
  */
 export function underpaymentRefusedCleanly(facts: unknown): boolean {
   try {
     const u = underOf(facts);
     if (u === null) return false;
-    return u.sent && u.status === 402 && u.unavailable !== true;
+    return u.sent && u.status === 402 && u.unavailable !== true && u.pending !== true;
   } catch {
     return false;
   }
 }
 
 /**
- * X402-09.own-terms, in this order: a 2xx with content for the lower payment is a problem; a payment
- * not sent is payment-not-sent; no status is reply-unclear; a 402 carrying the facilitator-unavailable
- * code is facilitator-unavailable; a 402 is no problem only if the ordinary payment after it was paid
- * (not paid: working-payment-failed; not made: not-run); anything else is reply-unclear.
+ * X402-09.own-terms, in this order: a pending lower payment is settlement-pending; a 2xx with content for
+ * the lower payment is a problem; a pending ordinary payment is settlement-pending; a payment not sent is
+ * payment-not-sent; no status is reply-unclear; a 402 carrying the facilitator-unavailable code is
+ * facilitator-unavailable; a 402 is no problem only if the ordinary payment after it was paid (not paid:
+ * working-payment-failed; not made: not-run); anything else is reply-unclear.
  */
 export function judgeOwnTerms(input: {
   checkVersion: unknown;
@@ -258,9 +281,11 @@ export function judgeOwnTerms(input: {
     }
     const at = (o: LiveOutcome, note: Live09Note | null) =>
       result(checkVersion, settlementPath, o, underCounts(under), note, OWN);
+    if (under.pending === true) return at('could-not-verify', 'settlement-pending');
     if (under.sent && is2xx(under.status) && under.bodySha256 !== null && under.bodyLength !== null) {
       return at('found-a-problem', null);
     }
+    if (working === 'pending') return at('could-not-verify', 'settlement-pending');
     if (!under.sent) return at('could-not-verify', 'payment-not-sent');
     if (under.status === null) return at('could-not-verify', 'reply-unclear');
     if (under.status === 402 && under.unavailable === true) return at('could-not-verify', 'facilitator-unavailable');

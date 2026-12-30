@@ -59,9 +59,10 @@ const DECIMAL = /^(?:0|[1-9][0-9]{0,77})$/;
 const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isVersion = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 1;
 
-/** The ordinary payment's outcome for the judges: paid only if the payment step says paid. */
+/** The ordinary payment for the judges: pending if its receipt said so, else paid only if the step says paid. */
 export function closingOf(r: PayResult | null): WorkingPayment {
   if (r === null) return 'not-made';
+  if (r.ok && r.pending === true) return 'pending';
   return r.ok && r.outcome === 'paid' ? 'paid' : 'not-paid';
 }
 
@@ -78,6 +79,7 @@ export function underpaymentFacts(r: PayResult): UnderpaymentFacts {
     bodySha256: facts.bodySha256,
     bodyLength: facts.bodyLength,
     ...(r.unavailable === true ? { unavailable: r.unavailable } : {}),
+    ...(r.pending === true ? { pending: r.pending } : {}),
   };
 }
 

@@ -2,7 +2,7 @@
 // through payThenReplay, so each call spends one payment's value, and each uses the budget and journal
 // the caller passes in; this module keeps no state between calls, so it never reuses a budget or an
 // authorisation. From each copy it keeps only wave, sent, code, status and paid, and judges them with
-// live-x402-01.ts. It also passes on the payment step's unavailable flag, only when true.
+// live-x402-01.ts. It also passes on the payment step's unavailable and pending flags, each only when true.
 //
 // A found problem means two 2xx replies to one payment (burst), or a 2xx to a replay after a paid first
 // copy (late replay). A seller outage, a payment step that refused or stopped, or a run that sent
@@ -42,15 +42,16 @@ const isVersion = (v: unknown): v is number => typeof v === 'number' && Number.i
 const isLabel = (v: unknown): v is LiveSettlementPath =>
   typeof v === 'string' && (LIVE_SETTLEMENT_PATHS as readonly string[]).includes(v);
 
-/** The five facts the judges need, in the same order, and the flag; nothing else is read from a copy. */
+/** The five facts the judges need, in the same order, and the flags; nothing else is read from a copy. */
 export function summariseCopies(copies: readonly CopyResult[]): CopySummary[] {
-  return copies.map(({ wave, sent, code, status, paid, unavailable }) => ({
+  return copies.map(({ wave, sent, code, status, paid, unavailable, pending }) => ({
     wave,
     sent,
     code,
     status,
     paid,
     ...(unavailable === true ? { unavailable } : {}),
+    ...(pending === true ? { pending } : {}),
   }));
 }
 

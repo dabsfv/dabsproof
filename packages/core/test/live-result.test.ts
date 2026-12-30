@@ -156,8 +156,8 @@ describe('the note code left-out', () => {
     );
   });
 
-  it('is one of core’s 37 note codes', () => {
-    expect(LIVE_NOTE_CODES.length).toBe(37);
+  it('is one of core’s 38 note codes', () => {
+    expect(LIVE_NOTE_CODES.length).toBe(38);
     expect(LIVE_NOTE_CODES.includes('left-out')).toBe(true);
   });
 });

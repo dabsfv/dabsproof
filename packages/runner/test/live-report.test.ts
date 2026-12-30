@@ -402,6 +402,7 @@ describe('note codes: the runner and core stay in step', () => {
     'standin-not-called',
     'facilitator-unavailable',
     'served-without-settlement',
+    'settlement-pending',
     'left-out',
   ] as const satisfies readonly RunnerNote[];
 
@@ -409,8 +410,8 @@ describe('note codes: the runner and core stay in step', () => {
     expect([inCore, madeUpFails]).toEqual([true, true]);
   });
 
-  it("core's codes are exactly the runner's 33, the three for outside sites and its own result-unreadable, each with a sentence", () => {
-    expect(new Set(RUNNER_CODES).size).toBe(33);
+  it("core's codes are exactly the runner's 34, the three for outside sites and its own result-unreadable, each with a sentence", () => {
+    expect(new Set(RUNNER_CODES).size).toBe(34);
     // Core adds one code of its own, which no runner module gives: result-unreadable. The three for outside sites
     // are given by the outside run modules and the outside results collector, not by the loopback judges.
     const OUTSIDE_CODES = ['outside-no-query', 'working-payment-failed', 'other-part-ran'];

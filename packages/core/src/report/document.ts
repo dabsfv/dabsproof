@@ -12,7 +12,7 @@ import {
 } from '../results/live.js';
 import type { CheckResult, ResultGroup, RouteRef } from '../results/types.js';
 import { exitCodeFor, overallOf, type StaticReport } from '../static/analyse.js';
-import { LIVE_REPORT_TEXT as L, SETTLEMENT_PATH_TEXT, REPORT_TEXT as T } from './text.js';
+import { LIVE_REPORT_TEXT as L, ROUTE_TERMS_TEXT as RT, SETTLEMENT_PATH_TEXT, REPORT_TEXT as T } from './text.js';
 
 /** A run of text. code: shown as code (backticks in Markdown). strong: emphasised. */
 export interface Segment {
@@ -522,6 +522,44 @@ const requestsCountOf = (v: unknown): number | null =>
 const requestsCountedBlocks = (n: number | null): Block[] =>
   n === null ? [] : [{ type: 'para', text: [text(`${L.requestsCountedLabel} ${n}. ${L.requestsCountedUpperBound}`)] }];
 
+/** The payment flows a live report names; a route that states any other shows as other. */
+export const PAYMENT_FLOWS: readonly string[] = Object.freeze(['upfront', 'escrow', 'authorization']);
+/**
+ * The transfer methods a live report names: the three the x402 EVM exact-scheme file names. The main
+ * specification calls the values mechanism-defined, so the list is open: a route that states any other,
+ * transaction-proof and a spelling such as eip-3009 included, shows as other.
+ */
+export const TRANSFER_METHODS: readonly string[] = Object.freeze(['eip3009', 'permit2', 'erc7710']);
+
+/** What the run says the route itself stated: information only, never part of any outcome or note. */
+export interface LiveRouteTerms {
+  paymentFlow?: unknown;
+  transferMethod?: unknown;
+}
+
+/** Not stated (undefined or null), a value on the list as it is, or other: never the route's own text. */
+const shownAs = (v: unknown, known: readonly string[]): string | null => {
+  if (v === undefined || v === null) return null;
+  return typeof v === 'string' && known.includes(v) ? v : RT.other;
+};
+
+/** The one information line, or nothing when neither is stated or the facts cannot be read. */
+function routeTermsBlocks(terms: unknown): Block[] {
+  try {
+    if (typeof terms !== 'object' || terms === null) return [];
+    const t = terms as LiveRouteTerms;
+    const flow = shownAs(t.paymentFlow, PAYMENT_FLOWS);
+    const method = shownAs(t.transferMethod, TRANSFER_METHODS);
+    const parts = [
+      ...(flow === null ? [] : [`${RT.paymentFlowLabel} ${flow}.`]),
+      ...(method === null ? [] : [`${RT.transferMethodLabel} ${method}.`]),
+    ];
+    return parts.length === 0 ? [] : [{ type: 'para', text: [text(parts.join(' '))] }];
+  } catch {
+    return [];
+  }
+}
+
 /** The sub-checks whose live results carry the extra line about a test copy of a seller. */
 const TEST_COPY_CHECKS = ['X402-06'];
 
@@ -652,13 +690,17 @@ function unreadableOnly(
  * same rules as the static report: a problem gives 1, anything that could not be verified gives 2,
  * otherwise 0. A result that cannot be read counts as could not verify, and so does an empty list.
  * Every live report ends with the coverage line. requestsCounted, when it is a whole number 0 or more,
- * is shown just before that line; anything else counts as not given and shows nothing.
+ * is shown just before that line; anything else counts as not given and shows nothing. routeTerms, the
+ * payment flow and transfer method the route stated, gives one information line before that, only when
+ * at least one is stated: a value off the fixed lists shows as other. It changes no outcome, count,
+ * note, exit code or JSON field.
  */
 export function buildLiveReportDocument(
   productName: string,
   targetName: string,
   results: readonly LiveCheckResult[],
   requestsCounted?: number,
+  routeTerms?: LiveRouteTerms,
 ): ReportDocument<LiveReportJson> {
   const product = typeof productName === 'string' ? productName : '';
   const service = typeof targetName === 'string' ? targetName : '';
@@ -733,7 +775,12 @@ export function buildLiveReportDocument(
         unreadable.push({ outcome: 'could-not-verify', label, note, noteCode: 'result-unreadable' });
       }
     }
-    blocks.push(...requestsCountedBlocks(counted), { type: 'rule' }, { type: 'para', text: [text(L.coverage)] });
+    blocks.push(
+      ...routeTermsBlocks(routeTerms),
+      ...requestsCountedBlocks(counted),
+      { type: 'rule' },
+      { type: 'para', text: [text(L.coverage)] },
+    );
     const overall: Outcome = noneRun ? 'could-not-verify' : overallOf(outcomes);
     return {
       blocks,

@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
-import { createRunContext, FACILITATOR_UNAVAILABLE } from '@dabsproof/core';
+import { createRunContext, FACILITATOR_UNAVAILABLE, SETTLEMENT_PENDING } from '@dabsproof/core';
 import { publicKeyToAddress } from '@dabsproof/evm';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -45,8 +45,11 @@ const b64 = (o: unknown) => Buffer.from(JSON.stringify(o), 'utf8').toString('bas
 
 /** settled: 200 with a receipt; ok: 200 with no receipt; refuse: 402; reset: the connection is dropped. */
 type Mode = 'settled' | 'ok' | 'refuse' | 'reset' | Coded;
-/** A paid reply with this status and, in its PAYMENT-REQUIRED terms, this error; a 200 also has a receipt. */
-type Coded = { status: 200 | 402 | 503; error?: string };
+/**
+ * A paid reply with this status and, in its PAYMENT-REQUIRED terms, this error; a 200 also has a receipt.
+ * With receipt, any status has a receipt with these fields merged over the settled one.
+ */
+type Coded = { status: 200 | 402 | 500 | 503; error?: string; receipt?: Record<string, unknown> };
 interface Seller {
   port: number;
   unpaid: number;
@@ -95,6 +98,16 @@ async function startSeller(sequence: readonly Mode[]): Promise<Seller> {
       const out: Record<string, string> = { 'content-type': 'application/json' };
       if (typeof mode === 'object') {
         out['PAYMENT-REQUIRED'] = b64({ x402Version: 2, error: mode.error, accepts: [entry] });
+        if (mode.receipt !== undefined) {
+          out['PAYMENT-RESPONSE'] = b64({
+            success: true,
+            transaction: TX_HASH,
+            network: 'eip155:84532',
+            payer: a.from,
+            ...mode.receipt,
+          });
+          return res.writeHead(mode.status, out).end(mode.status === 200 ? PAID_BODY : '{}');
+        }
         if (mode.status !== 200) return res.writeHead(mode.status, out).end('{}');
       }
       if (mode === 'settled' || typeof mode === 'object') {
@@ -422,6 +435,66 @@ describe('the unavailable flag: a 402 with exactly the outage code, and nothing 
     const seller = readFileSync(new URL('../../../apps/demo-seller/lib/facilitator.js', import.meta.url), 'utf8');
     const m = /^export const OUTAGE_MARKER = '([^']*)';$/m.exec(seller);
     expect(m?.[1]).toBe(FACILITATOR_UNAVAILABLE);
+  });
+});
+
+describe('the pending flag: a receipt with exactly the pending code is never paid and never a refusal', () => {
+  const pending = (status: 200 | 402 | 500): Mode => ({
+    status,
+    receipt: { success: false, errorReason: SETTLEMENT_PENDING },
+  });
+
+  it.each<{ name: string; mode: Mode }>([
+    { name: 'a 200 with the pending code', mode: pending(200) },
+    { name: 'a 402 with the pending code', mode: pending(402) },
+    { name: 'a 500 with the pending code', mode: pending(500) },
+  ])('$name: could-not-verify, settlement-pending, flagged, from payOnce and payThenReplay', async ({ mode }) => {
+    await withSetup([mode], async ({ input }) => {
+      const r = await payOnce(input);
+      if (!r.ok) throw new Error(`refused: ${r.reason}`);
+      expect([r.outcome, r.reason, r.spent, r.pending]).toEqual([
+        'could-not-verify',
+        'settlement-pending',
+        '1000',
+        true,
+      ]);
+    });
+    await withSetup([mode], async ({ input, lines }) => {
+      const r = okOf(await payThenReplay(input, { first: 1, later: 0 }));
+      const [copy] = r.copies;
+      if (copy === undefined) throw new Error('no copy');
+      expect([r.outcome, r.reason, r.spent]).toEqual(['could-not-verify', 'settlement-pending', '1000']);
+      expect([copy.paid, copy.code, copy.pending]).toEqual([false, 'settlement-pending', true]);
+      expect(evs(lines())).toEqual([...FOUR, 'outcome:could-not-verify']);
+    });
+  });
+
+  it('a pending copy among 402s: not payment-refused; among a paid one: paid, as before', async () => {
+    await withSetup([pending(402), ...refuse9], async ({ input }) => {
+      const r = okOf(await payThenReplay(input, { first: 10, later: 0 }));
+      expect([r.outcome, r.reason]).toEqual(['could-not-verify', 'settlement-pending']);
+      expect(r.copies.filter((c) => c.pending === true).length).toBe(1);
+      expect(r.copies.filter((c) => 'pending' in c).length).toBe(1);
+    });
+    await withSetup(['settled', pending(200), ...refuse9.slice(1)], async ({ input }) => {
+      const r = okOf(await payThenReplay(input, { first: 10, later: 0 }));
+      expect([r.outcome, r.status, r.reason]).toEqual(['paid', 200, null]);
+      expect(r.copies.filter((c) => c.paid).length).toBe(1);
+      expect(r.copies.filter((c) => c.pending === true).length).toBe(1);
+    });
+  });
+
+  it('copies with no pending code have no pending field, and the outcomes are as without the option', async () => {
+    await withSetup(['settled', ...refuse9], async ({ input }) => {
+      const r = okOf(await payThenReplay(input, { first: 10, later: 0 }));
+      expect([r.outcome, r.status, r.reason]).toEqual(['paid', 200, null]);
+      expect(r.copies.some((c) => 'pending' in c)).toBe(false);
+    });
+    await withSetup(refuse9, async ({ input }) => {
+      const r = okOf(await payThenReplay(input, { first: 9, later: 0 }));
+      expect([r.outcome, r.status, r.reason]).toEqual(['payment-refused', 402, null]);
+      expect(r.copies.some((c) => 'pending' in c)).toBe(false);
+    });
   });
 });
 

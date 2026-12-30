@@ -661,6 +661,7 @@ exports[`JSON format > JSON Schema 1`] = `
                             "standin-not-called",
                             "facilitator-unavailable",
                             "served-without-settlement",
+                            "settlement-pending",
                             "result-unreadable",
                             "left-out",
                             "outside-no-query",

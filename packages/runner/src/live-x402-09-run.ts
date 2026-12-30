@@ -41,9 +41,10 @@ export interface BadSignatureRun {
 const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isVersion = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 1;
 
-/** The ordinary payment's outcome for the judge: paid only if the payment step says paid. */
+/** The ordinary payment for the judge: pending if its receipt said so, else paid only if the step says paid. */
 export function workingOf(r: PayResult | null): WorkingPayment {
   if (r === null) return 'not-made';
+  if (r.ok && r.pending === true) return 'pending';
   return r.ok && r.outcome === 'paid' ? 'paid' : 'not-paid';
 }
 

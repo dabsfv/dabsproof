@@ -76,6 +76,17 @@ export const LIVE_REPORT_TEXT = Object.freeze({
     'This report covers only what these checks tried, through the settlement path shown with each result. It does not cover checks that were not run.',
 });
 
+/**
+ * The one line a live report gives for the route's own payment flow and transfer method, when the run
+ * states at least one. A value not on the fixed lists is shown as other, so the route's own text never
+ * reaches a report.
+ */
+export const ROUTE_TERMS_TEXT = Object.freeze({
+  paymentFlowLabel: 'Payment flow stated by the route:',
+  transferMethodLabel: 'Transfer method stated by the route:',
+  other: 'other',
+});
+
 /** One plain line for each settlement label, shown after "Settlement path:". */
 export const SETTLEMENT_PATH_TEXT: Readonly<Record<LiveSettlementLabel, string>> = Object.freeze({
   'public-facilitator': 'Through a public facilitator (the payment service that checks and settles payments).',
@@ -92,6 +103,7 @@ export const reportSentences = (): string[] => [
   ...Object.values(REPORT_TEXT),
   ...Object.values(MANIFEST_TEXT),
   ...Object.values(LIVE_REPORT_TEXT),
+  ...Object.values(ROUTE_TERMS_TEXT),
   ...Object.values(SETTLEMENT_PATH_TEXT),
   ...Object.values(LIVE_NOTE_TEXT),
 ];

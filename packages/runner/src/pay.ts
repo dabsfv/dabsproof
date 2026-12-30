@@ -34,6 +34,12 @@
 // gets unavailable: true on its result or copy. The field is absent otherwise. It is the seller's word,
 // and it changes no outcome, spent value or journal line here.
 //
+// A paid reply whose settlement receipt gives core's SETTLEMENT_PENDING reason code, exactly, says the
+// settlement is not final. Whatever its status or success field, it is then never paid and never a
+// refusal: the outcome is could-not-verify with the reason settlement-pending, its value counts as spent,
+// and the result or copy gets pending: true. The field is absent otherwise, and every other reply is
+// judged as before.
+//
 // payUnderOnce, for the bad-payment check's own-terms part: payOnce's steps for ONE payment correctly
 // signed for less than the chosen entry asks. The amount is passed in by the caller as input.underpay, a
 // whole number of base units over 0 and at most the per-signature hard limit; a caller's fixed constant
@@ -44,7 +50,13 @@
 // value must equal the echoed amount) runs unchanged. One underpayment per run context; a second is
 // refused before anything is sent. payOnce, payThenReplay and the route check never sign a lower amount:
 // they pass no underpay, so they sign the chosen entry's own amount and echo that entry unchanged.
-import { FACILITATOR_UNAVAILABLE, type RequestRecord, RunContext, recordRequest } from '@dabsproof/core';
+import {
+  FACILITATOR_UNAVAILABLE,
+  type RequestRecord,
+  RunContext,
+  recordRequest,
+  SETTLEMENT_PENDING,
+} from '@dabsproof/core';
 import { authorise, MAX_PER_SIGNATURE_UNITS } from './authorise.js';
 import { HARD_LIMITS, RequestBudget } from './budget.js';
 import type { JournalHandle } from './journal.js';
@@ -123,6 +135,8 @@ export type PayResult =
       settlementPath: SettlementPath;
       /** Present only when true: the paid request got a 402 with the FACILITATOR_UNAVAILABLE code. */
       unavailable?: true;
+      /** Present only when true: the paid reply's receipt gave the SETTLEMENT_PENDING reason code. */
+      pending?: true;
     }
   | {
       ok: false;
@@ -208,10 +222,19 @@ type Judged = {
   reason: string | null;
   record: RequestRecord | null;
   unavailable?: true;
+  pending?: true;
 };
 /** The unavailable field to spread into a result: there only when true. */
 const flagOf = (unavailable: boolean | undefined): { unavailable?: true } =>
   unavailable === true ? { unavailable } : {};
+/** The pending field to spread into a result: there only when true. */
+const pendingOf = (pending: boolean | undefined): { pending?: true } => (pending === true ? { pending } : {});
+/** The receipt was decoded and gave the SETTLEMENT_PENDING reason code exactly: the settlement is not final. */
+const isPendingReceipt = (record: RequestRecord | null): boolean => {
+  const s = record?.settlement;
+  if (s?.decoded !== true || s.errorReason === undefined || !('code' in s.errorReason)) return false;
+  return s.errorReason.code === SETTLEMENT_PENDING;
+};
 type Closing = { outcome: PayOutcome; status: number | null; reason: string | null };
 type Failure = Extract<PayResult, { ok: false }>;
 
@@ -273,6 +296,18 @@ async function sendCopy(r: Ready): Promise<Judged> {
     record = null;
   }
   const ok2xx = status >= 200 && status < 300;
+  // A pending settlement first: never paid and never a refusal, whatever the status or success field says.
+  if (isPendingReceipt(record)) {
+    const unavailable = status === 402 && record?.paymentRequired?.errorCode === FACILITATOR_UNAVAILABLE;
+    return {
+      outcome: 'could-not-verify',
+      status,
+      reason: 'settlement-pending',
+      record,
+      ...flagOf(unavailable),
+      pending: true,
+    };
+  }
   if (status === 402) {
     const unavailable = record?.paymentRequired?.errorCode === FACILITATOR_UNAVAILABLE;
     return { outcome: 'payment-refused', status, reason: null, record, ...flagOf(unavailable) };
@@ -585,6 +620,7 @@ function onceResult(r: Done<Judged> | Failure): PayResult {
     journaled: r.journaled,
     settlementPath: r.settlementPath,
     ...flagOf(r.payload.unavailable),
+    ...pendingOf(r.payload.pending),
   });
 }
 
@@ -609,6 +645,8 @@ export type CopyResult = {
   record: RequestRecord | null;
   /** Present only when true: this copy got a 402 with the FACILITATOR_UNAVAILABLE code. */
   unavailable?: true;
+  /** Present only when true: this copy's receipt gave the SETTLEMENT_PENDING reason code. */
+  pending?: true;
 };
 export type ReplayResult =
   | {
@@ -787,6 +825,7 @@ async function copyTask(r: Ready, wave: 'first' | 'later', release: () => void):
       paid: j.outcome === 'paid',
       record: j.record,
       ...flagOf(j.unavailable),
+      ...pendingOf(j.pending),
     };
   } catch {
     // Not expected: sendCopy returns codes. The request may have left, so the copy counts as sent.
@@ -798,8 +837,9 @@ async function copyTask(r: Ready, wave: 'first' | 'later', release: () => void):
 
 /**
  * The closing facts for all copies (later-skipped ones left out): send-failed if none left the
- * machine; paid if any is paid; payment-refused if every one that left got a 402; otherwise
- * could-not-verify, with the code and status of the first copy that was neither paid nor a 402.
+ * machine; paid if any is paid; payment-refused if every one that left got a 402 and none is pending;
+ * otherwise could-not-verify, with the code and status of the first copy that was neither paid nor a
+ * plain 402 (a pending copy is never a refusal).
  */
 function combine(copies: readonly CopyResult[]): Closing {
   const tried = copies.filter((c) => c.code !== 'later-skipped');
@@ -807,8 +847,9 @@ function combine(copies: readonly CopyResult[]): Closing {
   if (left.length === 0) return { outcome: 'send-failed', status: null, reason: tried[0]?.code ?? 'copies-not-sent' };
   const paid = left.find((c) => c.paid);
   if (paid) return { outcome: 'paid', status: paid.status, reason: null };
-  if (left.every((c) => c.status === 402)) return { outcome: 'payment-refused', status: 402, reason: null };
-  const other = tried.find((c) => !c.paid && c.status !== 402);
+  const refusal = (c: CopyResult) => c.status === 402 && c.pending !== true;
+  if (left.every(refusal)) return { outcome: 'payment-refused', status: 402, reason: null };
+  const other = tried.find((c) => !c.paid && !refusal(c));
   return { outcome: 'could-not-verify', status: other?.status ?? null, reason: other?.code ?? 'copies-mixed' };
 }
 

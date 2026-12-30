@@ -40,6 +40,8 @@ export {
   type LiveJsonCheck,
   type LiveJsonResult,
   type LiveReportJson,
+  type LiveRouteTerms,
+  PAYMENT_FLOWS,
   type PreviousManifests,
   plain,
   REPORT_JSON_VERSION,
@@ -47,12 +49,13 @@ export {
   type ReportJson,
   type Segment,
   shortAddress,
+  TRANSFER_METHODS,
 } from './report/document.js';
 export { renderHtml } from './report/html.js';
 export { type ReportJsonOutput, ReportJsonSchema, refusedJson, renderJson, usageErrorJson } from './report/json.js';
 export { renderInvalidManifest, renderMarkdown, renderStaticReport } from './report/markdown.js';
 export { renderTerminal } from './report/terminal.js';
-export { REPORT_TEXT, reportSentences } from './report/text.js';
+export { REPORT_TEXT, ROUTE_TERMS_TEXT, reportSentences } from './report/text.js';
 export {
   LIVE_NOTE_CODES,
   LIVE_NOTE_TEXT,

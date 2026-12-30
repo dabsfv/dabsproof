@@ -4,7 +4,10 @@
 // Each entry gives the typed fields authorise reads (terms) and a JSON-safe copy of the seller's whole
 // entry (accepted), made by re-parsing, to be echoed back unchanged in a payment. Any bad entry refuses
 // the whole header; entries are never skipped. Every result is frozen, and a refusal is one reason
-// code with no input text.
+// code with no input text. Of an entry's extra fields, only name, version, assetTransferMethod and
+// paymentFlow are kept, each as text of 1 to 64 characters (any other value refuses the entry, as for
+// the others); the last two are the route's own word on how it moves and settles a payment, kept as
+// given. routeTermsOf picks them out for a report, which shows only values on its fixed lists.
 
 export type TermsReason =
   | 'terms-header-invalid'
@@ -28,7 +31,7 @@ export interface Terms {
   readonly amount: string;
   readonly payTo: string;
   readonly maxTimeoutSeconds: number;
-  readonly extra?: Readonly<{ name?: string; version?: string; assetTransferMethod?: string }>;
+  readonly extra?: Readonly<{ name?: string; version?: string; assetTransferMethod?: string; paymentFlow?: string }>;
 }
 export interface RequiredEntry {
   readonly terms: Terms;
@@ -49,7 +52,7 @@ export type TermsResult = { ok: true; required: ParsedRequired } | { ok: false; 
 
 const STANDARD_BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const TERM_FIELDS = ['scheme', 'network', 'asset', 'amount', 'payTo'] as const;
-const EXTRA_FIELDS = ['name', 'version', 'assetTransferMethod'] as const;
+const EXTRA_FIELDS = ['name', 'version', 'assetTransferMethod', 'paymentFlow'] as const;
 const RESOURCE_FIELDS = ['url', 'description', 'mimeType'] as const;
 
 const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -171,4 +174,16 @@ export function parseRequiredHeader(value: unknown, options?: { expectedPath?: u
   } catch {
     return no('terms-header-invalid');
   }
+}
+
+/**
+ * The route's own payment flow and transfer method, as its terms state them, for the live report's
+ * information line: each field there only when stated. Pure; never throws.
+ */
+export function routeTermsOf(terms: Terms | null): { paymentFlow?: string; transferMethod?: string } {
+  const extra = terms?.extra;
+  return {
+    ...(extra?.paymentFlow === undefined ? {} : { paymentFlow: extra.paymentFlow }),
+    ...(extra?.assetTransferMethod === undefined ? {} : { transferMethod: extra.assetTransferMethod }),
+  };
 }

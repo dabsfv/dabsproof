@@ -74,6 +74,7 @@ export function summarisePayment(r: PayResult): RacePayment {
     status: r.ok ? r.status : null,
     bodySha256: facts.bodySha256,
     bodyLength: facts.bodyLength,
+    ...(r.ok && r.pending === true ? { pending: r.pending } : {}),
   };
 }
 

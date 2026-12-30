@@ -11,7 +11,7 @@
 // Headers object the sender reads joins them with ", ", and the judge splits on commas. A digest is a
 // hash, never the content.
 // This module reads no reply content and no header other than what unpaid-get.ts hands it. It also
-// passes on the payment step's unavailable flag, only when true.
+// passes on the payment step's unavailable and pending flags, each only when true.
 import {
   judgePaidHeaders,
   judgeUnpaidAfterPaid,
@@ -50,6 +50,7 @@ export function summarisePaid(r: PayResult): PaidSummary {
     bodySha256: facts.bodySha256,
     bodyLength: facts.bodyLength,
     ...(r.ok && r.unavailable === true ? { unavailable: r.unavailable } : {}),
+    ...(r.ok && r.pending === true ? { pending: r.pending } : {}),
   };
 }
 

@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect, isDeepStrictEqual } from 'node:util';
-import { createRunContext } from '@dabsproof/core';
+import { createRunContext, SETTLEMENT_PENDING } from '@dabsproof/core';
 import { publicKeyToAddress } from '@dabsproof/evm';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
@@ -725,6 +725,80 @@ describe('pay: after the paid request has left', () => {
         expect(text.includes(c)).toBe(false);
       }
     });
+  });
+});
+
+describe('pay: a receipt that says the settlement is pending', () => {
+  it.each<{ name: string; receipt: Record<string, unknown> }>([
+    { name: 'success false', receipt: { success: false, errorReason: SETTLEMENT_PENDING } },
+    { name: 'success true', receipt: { success: true, errorReason: SETTLEMENT_PENDING } },
+    { name: 'no transaction', receipt: { success: false, errorReason: SETTLEMENT_PENDING, transaction: undefined } },
+  ])(
+    'a 200 with the pending code and $name: could-not-verify, settlement-pending, pending, value spent',
+    async ({ receipt }) => {
+      await withSetup(
+        async ({ seller, input, lines }) => {
+          const r = await payOnce(input);
+          if (!r.ok) throw new Error(r.reason);
+          expect([r.outcome, r.status, r.reason, r.spent, r.journaled, r.pending]).toEqual([
+            'could-not-verify',
+            200,
+            'settlement-pending',
+            '1000',
+            true,
+            true,
+          ]);
+          const outcomes = lines().filter((l) => l.ev === 'outcome');
+          expect(outcomes.map((l) => [l.result, l.reason, l.fp])).toEqual([
+            ['could-not-verify', 'settlement-pending', r.fp],
+          ]);
+          expect(evs(lines())).toEqual(['intent', 'signed', 'send-begin', 'outcome:could-not-verify']);
+          expect(seller.paid).toBe(1);
+        },
+        { receipt },
+      );
+    },
+  );
+
+  // A receipt without the exact code is judged as before: these give what the tests above already pin.
+  it.each<{ name: string; receipt: Record<string, unknown>; outcome: string; reason: string | null }>([
+    { name: 'a settled receipt', receipt: {}, outcome: 'paid', reason: null },
+    {
+      name: 'another code',
+      receipt: { success: false, errorReason: 'insufficient_funds' },
+      outcome: 'could-not-verify',
+      reason: 'no-settlement-receipt',
+    },
+    {
+      name: 'the code in capitals',
+      receipt: { success: false, errorReason: SETTLEMENT_PENDING.toUpperCase() },
+      outcome: 'could-not-verify',
+      reason: 'no-settlement-receipt',
+    },
+    {
+      name: 'a longer code',
+      receipt: { success: false, errorReason: `${SETTLEMENT_PENDING}_x` },
+      outcome: 'could-not-verify',
+      reason: 'no-settlement-receipt',
+    },
+    {
+      name: 'the code as an error message',
+      receipt: { success: false, errorMessage: SETTLEMENT_PENDING },
+      outcome: 'could-not-verify',
+      reason: 'no-settlement-receipt',
+    },
+    { name: 'amount 999', receipt: { amount: '999' }, outcome: 'could-not-verify', reason: 'receipt-amount-mismatch' },
+  ])('$name: $outcome, $reason, and no pending field', async ({ receipt, outcome, reason }) => {
+    await withSetup(
+      async ({ input, lines }) => {
+        const r = await payOnce(input);
+        if (!r.ok) throw new Error(r.reason);
+        expect([r.outcome, r.status, r.reason, r.spent, r.journaled]).toEqual([outcome, 200, reason, '1000', true]);
+        expect('pending' in r).toBe(false);
+        expect(JSON.stringify(lines()).includes('pending')).toBe(false);
+      },
+      { receipt },
+    );
   });
 });
 

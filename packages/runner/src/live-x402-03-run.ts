@@ -9,8 +9,8 @@
 // served there. query-ignored (the same content at the other query) is could-not-verify: not a problem
 // and not a pass. An outage or a stopped run is could-not-verify, never a problem. "Paid" rests on the
 // seller's receipt, not on the chain. From each payment this keeps only paid, status, the digest and its
-// length; it reads no reply content of its own. It also passes on the payment step's unavailable flag,
-// only when true. It never throws.
+// length; it reads no reply content of its own. It also passes on the payment step's unavailable and
+// pending flags, each only when true. It never throws.
 import {
   judgeQueryVariant,
   type Live03Note,
@@ -55,6 +55,7 @@ export function summarisePaid(r: PayResult): PaidCopySummary {
     bodySha256: facts.bodySha256,
     bodyLength: facts.bodyLength,
     ...(r.ok && r.unavailable === true ? { unavailable: r.unavailable } : {}),
+    ...(r.ok && r.pending === true ? { pending: r.pending } : {}),
   };
 }
 
@@ -76,6 +77,7 @@ export function summariseVariant(r: ReplayResult): VariantSummary {
     bodySha256: facts.bodySha256,
     bodyLength: facts.bodyLength,
     ...(copy.unavailable === true ? { unavailable: copy.unavailable } : {}),
+    ...(copy.pending === true ? { pending: copy.pending } : {}),
   };
 }
 

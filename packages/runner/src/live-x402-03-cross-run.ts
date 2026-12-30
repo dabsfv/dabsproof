@@ -12,7 +12,7 @@
 // budget) is could-not-verify with that reason, never a problem; so is an outage or a stopped run.
 // "Paid" rests on the seller's receipt, not on the chain. From each payment this keeps only paid,
 // status, the digest and its length; it reads no reply content of its own. It also passes on the payment
-// step's unavailable flag, only when true. It never throws.
+// step's unavailable and pending flags, each only when true. It never throws.
 import type { PaidCopySummary } from './live-x402-03.js';
 import {
   type CrossSummary,
@@ -61,6 +61,7 @@ export function summarisePaid(r: PayResult): PaidCopySummary {
     bodySha256: facts.bodySha256,
     bodyLength: facts.bodyLength,
     ...(r.ok && r.unavailable === true ? { unavailable: r.unavailable } : {}),
+    ...(r.ok && r.pending === true ? { pending: r.pending } : {}),
   };
 }
 
@@ -80,6 +81,7 @@ export function summariseCross(r: ReplayResult): CrossSummary {
     bodySha256: facts.bodySha256,
     bodyLength: facts.bodyLength,
     ...(copy.unavailable === true ? { unavailable: copy.unavailable } : {}),
+    ...(copy.pending === true ? { pending: copy.pending } : {}),
   };
 }
 

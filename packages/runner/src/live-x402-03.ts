@@ -12,8 +12,9 @@
 // "Found no problem" covers only what this check tried. A digest is a hash of the body, never the body.
 // "Paid" rests on the seller's receipt, not on the chain. A marked request (unavailable) is one whose 402
 // said the seller's payment service gave no usable answer: it counts as unclear, and as a verdict needs
-// all three requests, any marked one gives could-not-verify (facilitator-unavailable). Nothing calls
-// this yet.
+// all three requests, any marked one gives could-not-verify (facilitator-unavailable). A pending request
+// is one whose receipt said its settlement was still pending, not final: any pending one gives
+// could-not-verify (settlement-pending) before every other rule. Nothing calls this yet.
 import { LIVE_SETTLEMENT_PATHS, type LiveCounts, type LiveOutcome, type LiveSettlementPath } from './live-x402-01.js';
 
 /** A paid request at query A: the baseline, or the control. status null means no reply. */
@@ -24,6 +25,8 @@ export interface PaidCopySummary {
   bodyLength: number | null;
   /** Present only when true: a 402 in which the seller said its payment service gave no usable answer. */
   unavailable?: true;
+  /** Present only when true: the receipt said its settlement was still pending, not final. */
+  pending?: true;
 }
 
 /** The payment signed for query A, sent to query B. */
@@ -34,6 +37,8 @@ export interface VariantSummary {
   bodyLength: number | null;
   /** Present only when true: a 402 in which the seller said its payment service gave no usable answer. */
   unavailable?: true;
+  /** Present only when true: the receipt said its settlement was still pending, not final. */
+  pending?: true;
 }
 
 export type Live03Note =
@@ -46,6 +51,7 @@ export type Live03Note =
   | 'query-ignored'
   | 'variant-unclear'
   | 'facilitator-unavailable'
+  | 'settlement-pending'
   | 'not-run';
 
 export interface Live03Result {
@@ -76,24 +82,27 @@ const is2xx = (s: number | null) => s !== null && s >= 200 && s <= 299;
 const isMarked = (v: { unavailable?: true }) => v.unavailable === true;
 const isFlag = (v: unknown): v is true | undefined => v === undefined || v === true;
 const flagOf = (unavailable: true | undefined): { unavailable?: true } => (unavailable ? { unavailable } : {});
+/** A pending request: its settlement was not final, so nothing about it can be judged. */
+const isPending = (v: { pending?: true }) => v.pending === true;
+const pendingOf = (pending: true | undefined): { pending?: true } => (pending ? { pending } : {});
 
 /** A paid summary, every field checked; null if any is the wrong shape. */
 function paidOf(v: unknown): PaidCopySummary | null {
   if (!isPlain(v)) return null;
-  const { paid, status, bodySha256, bodyLength, unavailable } = v;
+  const { paid, status, bodySha256, bodyLength, unavailable, pending } = v;
   if (typeof paid !== 'boolean' || !isStatus(status) || !isFlag(unavailable)) return null;
-  if (!isTextOrNull(bodySha256) || !isLengthOrNull(bodyLength)) return null;
-  return { paid, status, bodySha256, bodyLength, ...flagOf(unavailable) };
+  if (!isTextOrNull(bodySha256) || !isLengthOrNull(bodyLength) || !isFlag(pending)) return null;
+  return { paid, status, bodySha256, bodyLength, ...flagOf(unavailable), ...pendingOf(pending) };
 }
 
 /** The variant: undefined or null when there is none; false if present but of the wrong shape. */
 function variantOf(v: unknown): VariantSummary | null | false {
   if (v === undefined || v === null) return null;
   if (!isPlain(v)) return false;
-  const { sent, status, bodySha256, bodyLength, unavailable } = v;
+  const { sent, status, bodySha256, bodyLength, unavailable, pending } = v;
   if (typeof sent !== 'boolean' || !isStatus(status) || !isFlag(unavailable)) return false;
-  if (!isTextOrNull(bodySha256) || !isLengthOrNull(bodyLength)) return false;
-  return { sent, status, bodySha256, bodyLength, ...flagOf(unavailable) };
+  if (!isTextOrNull(bodySha256) || !isLengthOrNull(bodyLength) || !isFlag(pending)) return false;
+  return { sent, status, bodySha256, bodyLength, ...flagOf(unavailable), ...pendingOf(pending) };
 }
 
 /** Counts for the requests described: a paid request with no reply counts as not sent; delivered 2xx, refused 402, the rest unclear. */
@@ -152,7 +161,8 @@ function invalid(input: unknown): Live03Result {
 }
 
 /**
- * X402-03.query-variants, in this order: no request may be marked (facilitator-unavailable); the
+ * X402-03.query-variants, in this order: no request may be pending (settlement-pending); no request may
+ * be marked (facilitator-unavailable); the
  * baseline and the control must both be paid and have a reply with a digest and length; they must match each other (else content-varies); the variant must
  * have been sent. A 402 at the variant is no problem. A 2xx with the baseline's content is
  * query-ignored; a 2xx with different content is a problem; anything else is variant-unclear.
@@ -177,6 +187,9 @@ export function judgeQueryVariant(input: {
     const requests = [asRequest(baseline), asRequest(control), ...(variant === null ? [] : [variant])];
     const at = (o: LiveOutcome, note: Live03Note | null) =>
       result(checkVersion, settlementPath, o, countOf(requests), note);
+    if ([baseline, control, ...(variant === null ? [] : [variant])].some(isPending)) {
+      return at('could-not-verify', 'settlement-pending');
+    }
     if (requests.some(isMarked)) return at('could-not-verify', 'facilitator-unavailable');
     if (!baseline.paid) return at('could-not-verify', 'baseline-not-paid');
     if (!control.paid) return at('could-not-verify', 'control-not-paid');
