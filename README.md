@@ -38,8 +38,8 @@ This is work in progress.
 ## The checks
 
 "Live-tested" means on our own sellers only: the demo seller, with test USDC on Base Sepolia or a local copy of
-it, or with fake payments for X402-06; and for X402-01, X402-03 and X402-04 also our own test seller on an
-outside site, with test USDC on Base Sepolia.
+it, or with fake payments for X402-05 and X402-06; and for X402-01, X402-03 and X402-04 also our own test
+seller on an outside site, with test USDC on Base Sepolia.
 
 | Check | What it looks at | Status |
 | --- | --- | --- |
