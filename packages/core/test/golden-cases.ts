@@ -5,9 +5,11 @@ import {
   analyse,
   buildInvalidManifestDocument,
   buildLiveReportDocument,
+  buildLogReportDocument,
   buildStaticReportDocument,
   describeIssues,
   type LiveCheckResult,
+  type LogReport,
   loadManifest,
   MANIFEST_TEXT,
   ManifestSchema,
@@ -156,6 +158,56 @@ export const LIVE_CASES: Case[] = [
     ],
     39,
   ),
+];
+
+// ---- Log report cases ----
+// Results written here by hand: file names, line numbers and codes. No log text and no payment is needed.
+const logCase = (name: string, o: Partial<LogReport>): Case => ({
+  name,
+  doc: () =>
+    buildLogReportDocument(brand.productName, {
+      files: [{ name: 'app.log', lines: 120 }],
+      markerLines: 1,
+      payments: [],
+      unclear: [],
+      outcome: 'found-no-problem',
+      exitCode: 0,
+      ...o,
+    }),
+});
+
+export const LOG_CASES: Case[] = [
+  logCase('logs-all-clear', {}),
+  logCase('logs-problem', {
+    files: [
+      { name: 'app.log', lines: 120 },
+      { name: 'app.log', lines: 45 },
+    ],
+    payments: [
+      { file: 1, line: 12 },
+      { file: 2, line: 3 },
+    ],
+    unclear: [{ problem: 'lone-signature', file: 2, line: 40 }],
+    outcome: 'found-a-problem',
+    exitCode: 1,
+  }),
+  logCase('logs-could-not-verify', {
+    files: [
+      { name: 'app.log', lines: 120 },
+      { name: 'old.log.gz', lines: null },
+      { name: null, lines: null },
+    ],
+    markerLines: 0,
+    unclear: [
+      { problem: 'cut-short', file: 1, line: 7 },
+      { problem: 'compressed', file: 2, line: null },
+      { problem: 'cannot-open', file: 3, line: null },
+      { problem: 'name-withheld', file: 3, line: null },
+      { problem: 'no-marker', file: null, line: null },
+    ],
+    outcome: 'could-not-verify',
+    exitCode: 2,
+  }),
 ];
 
 /** Golden files hold <productName> instead of the name, so the name stays only in brand. */

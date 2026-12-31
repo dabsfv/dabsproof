@@ -5,6 +5,7 @@ import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   checkEvidence,
+  checkLogFiles,
   createLogger,
   createRunContext,
   decodeBase64Json,
@@ -14,6 +15,11 @@ import {
   inspectPaymentResponse,
   type LogEvent,
   recordRequest,
+  renderHtml,
+  renderJson,
+  renderLogReport,
+  renderMarkdown,
+  renderTerminal,
   safeSerialise,
 } from '../src/index.js';
 import {
@@ -229,6 +235,56 @@ describe('canary suite', () => {
     expect(ctx.withheld).toBe(6);
     expectNoCanary(outputs(lines, ctx), others(c));
     expectNoPayer(outputs(lines), c.payer);
+  });
+
+  it('log files holding payments in every form: no part of one comes out, in any format', () => {
+    const c = makeCanaries();
+    const to = address();
+    const header = paymentHeader({ from: c.payer, to, nonce: c.nonce, signature: c.signature });
+    const permit = permit2Header(c.payer, to, c.signature, BigInt(c.nonce).toString());
+    const nonce = BigInt(c.nonce).toString();
+    const objects = [header, permit].map((h) => JSON.parse(Buffer.from(h, 'base64').toString('utf8')));
+    const forms: Record<string, string> = {
+      header: `GET /api/paid?t=marker-word headers={"payment-signature":"${header}"}`,
+      permit: `payment ${permit}`,
+      json: objects.map((o) => JSON.stringify(o)).join('\n'),
+      escaped: JSON.stringify({ msg: JSON.stringify(objects[0]) }),
+      printed: objects.map((o) => inspect(o)).join('\n'),
+      headers: inspect({ host: 'x', 'payment-signature': header }),
+      percent: `/a?p=${encodeURIComponent(header)}`,
+      alone: `signature=${c.signature} nonce=${c.nonce}`,
+      cutHeader: header.slice(0, -60),
+      cutSignature: `{"signature":"${c.signature.slice(0, 60)}`,
+      deep: inspect({ a: { b: objects[0] } }),
+      secrets: Object.values(c).join('\n'),
+    };
+    const all = { ...others(c), header, permit, to, permitNonce: nonce };
+    for (const [name, text] of [...Object.entries(forms), ['together', Object.values(forms).join('\n')] as const]) {
+      const check = checkLogFiles(['app.log'], 'marker-word', () => ({ ok: true, text }));
+      expect(check.report.outcome, name).not.toBe('found-no-problem');
+      const renders = [renderTerminal, renderMarkdown, renderJson, renderHtml];
+      const reports = renders.map((r) => renderLogReport('Product', check, r));
+      expect(
+        reports.every((r) => r.includes('app.log')),
+        name,
+      ).toBe(true);
+      const out = outputs(check, ...reports);
+      expectNoCanary(out, all);
+      expectNoPayer(out, c.payer);
+    }
+    expect(written).toEqual([]);
+  });
+
+  it('a payment typed in place of a log file name: nothing of it comes out, whatever the system says', () => {
+    const c = makeCanaries();
+    const header = paymentHeader({ from: c.payer, to: address(), nonce: c.nonce, signature: c.signature });
+    for (const typed of [header, Buffer.from(header, 'base64').toString('utf8'), c.signature, `/tmp/${header}`]) {
+      const check = checkLogFiles([typed], 'marker-word');
+      const renders = [renderTerminal, renderMarkdown, renderJson, renderHtml];
+      const out = outputs(check, ...renders.map((r) => renderLogReport('Product', check, r)));
+      expectNoCanary(out, { ...others(c), header });
+      expectNoPayer(out, c.payer);
+    }
   });
 
   it('a schema failure on evidence holding canaries: fixed message, no cause', () => {

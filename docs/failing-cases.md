@@ -23,10 +23,11 @@ Read this first:
     one that expects the usual result from the seller with the setting off. If either is missing, the cell
     is not yes.
   - **sample lists only:** the check's logic is built and tested with a problem case and a no-problem case
-    on made-up route lists, but never against a running seller with a planted fault.
+    on made-up route lists or log files, but never against a running seller with a planted fault.
   - **no:** not built, or no problem case exists.
 - **Tests:** for a yes, the file with the failing case, then the file with the usual seller. Sometimes they
-  are one file. For sample lists only, the files that test the logic on made-up route lists.
+  are one file. For sample lists only, the files that test the logic on made-up route lists
+  or log files.
 - **Seller setting:** the switch that plants the fault.
 - **Not covered:** what the failing case does not show.
 
@@ -58,7 +59,7 @@ change.
 | `X402-04.unpaid-after-paid` | yes | `packages/runner/test/x402-04-serve-unpaid.fork.test.mjs`; usual seller: `packages/runner/test/x402-04.fork.test.mjs` | Gives the paid content to a later request with no payment (`DEMO_UNPAID_AFTER_PAID=serve`) | One later request, sent straight after the paid one. |
 | `X402-05.duplicate-header` | yes | `packages/runner/test/probe.e2e.test.mjs`, both cases | Settles both payments of a request that carries two (`DEMO_HEADER_MIX=both`), or checks one and settles the other (`DEMO_HEADER_MIX=split`) | A stand-in facilitator and made-up payments only, never a real facilitator. Two planted faults, on the demo seller only. A seller that settles after it has already replied may be missed. |
 | `X402-05.legacy-header` | yes | `packages/runner/test/probe.e2e.test.mjs`, both cases | Checks one payment of a request that carries two and settles the other (`DEMO_HEADER_MIX=split`), or settles both (`DEMO_HEADER_MIX=both`) | A stand-in facilitator and made-up payments only, never a real facilitator. Two planted faults, on the demo seller only. A seller that settles after it has already replied may be missed. |
-| `X402-05.logging` | no | none | none | Not built. |
+| `X402-05.logging` | sample lists only | `packages/core/test/log-payments.test.ts`; `packages/cli/test/cli.test.ts` | none | Made-up log files only, with payments made up when the tests run. No running seller was tested. Two payment forms only, the `exact` form with an EIP-3009 authorisation and the Permit2 form. |
 | `X402-06.standin-always-valid` | yes | `packages/runner/test/probe.e2e.test.mjs`, both cases | The usual demo seller trusts whatever its facilitator approves, so here the usual seller is the one with the fault. The contrast is a seller that first checks that the payment names the route's terms (`DEMO_PAYMENT_CHECK=strict`). | A stand-in facilitator and a made-up payment only, never a real facilitator. |
 | `X402-06.facilitator-error` | yes | `packages/runner/test/probe.e2e.test.mjs`, both cases | Treats a facilitator error or no answer as paid (`DEMO_FACILITATOR_ERROR=paid`) | A stand-in only, and only an error and a timeout. Against the seller that checks terms first, the error path is never reached, so the result there is could not verify. |
 | `X402-06.facilitator-config-source` | no | none | none | Not built. |

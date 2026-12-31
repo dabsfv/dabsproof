@@ -3456,3 +3456,47 @@ describe('isolation: the bench stand-in', () => {
     }
   });
 });
+
+describe('isolation: the log check', () => {
+  const core = new URL('../../core/src/', import.meta.url);
+  const source = (f: string) => readFileSync(new URL(f, core), 'utf8');
+  const importsOf = (f: string) =>
+    [...source(f).matchAll(/\b(?:from|import)\s+['"]([^'"]+)['"]/g)].map((m) => m[1] ?? '').sort();
+  const PINNED: Record<string, string[]> = {
+    'material/log-payments.ts': ['../evidence/limits.js', 'node:util'],
+    'material/read-text.ts': ['node:fs', 'node:path'],
+    'material/check-logs.ts': [
+      '../evidence/limits.js',
+      '../evidence/logger.js',
+      '../evidence/run-context.js',
+      '../static/analyse.js',
+      './log-payments.js',
+      './read-text.js',
+      '@dabsproof/registry',
+    ],
+    'report/material.ts': ['../material/check-logs.js', './document.js', './text.js', '@dabsproof/registry'],
+  };
+
+  it('its four files import only these modules: one reads files, and none can write, send, start a program or print', () => {
+    for (const [file, imports] of Object.entries(PINNED)) {
+      expect(importsOf(file), file).toEqual(imports);
+      // Code only: a comment may say console.log.
+      const text = source(file).replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+      expect(
+        /\bimport\s*\(|\brequire\b|\beval\b|\bnew Function\b|\bprocess\b|\bconsole\b|\bfetch\b|\bglobalThis\b/.test(
+          text,
+        ),
+        file,
+      ).toBe(false);
+    }
+    expect(source('material/read-text.ts')).toContain(
+      "import { closeSync, fstatSync, openSync, readSync, realpathSync, statSync } from 'node:fs';",
+    );
+    expect(source('material/read-text.ts').match(/\bopenSync\([^)]*\)/g)).toEqual(["openSync(real, 'r')"]);
+  });
+
+  it('the command itself always reads the files named: only tests hand run a reader', () => {
+    const bin = readFileSync(join(CLI, 'src/bin.ts'), 'utf8');
+    expect(bin.match(/\brun\([^;]*;/g)).toEqual(['run(process.argv.slice(2));']);
+  });
+});

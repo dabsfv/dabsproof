@@ -1,5 +1,6 @@
 // Every fixed sentence the report prints. pnpm lint:wording checks all of them.
 import { MANIFEST_TEXT } from '../manifest/messages.js';
+import type { LogProblem } from '../material/check-logs.js';
 import { LIVE_NOTE_TEXT, type LiveSettlementLabel } from '../results/live.js';
 
 export const REPORT_TEXT = Object.freeze({
@@ -87,6 +88,46 @@ export const ROUTE_TERMS_TEXT = Object.freeze({
   other: 'other',
 });
 
+/** Fixed text for a report on log files. */
+export const LOG_REPORT_TEXT = Object.freeze({
+  logReportTitle: 'log check report',
+  source: 'This report comes from the log files you named, not from a live run.',
+  fromLogs: 'Found from the log files you named, not from a live run.',
+  filesHeading: 'Log files named:',
+  fileLabel: 'file',
+  ofLabel: 'of',
+  lineLabel: 'line',
+  linesReadLabel: 'lines read:',
+  notRead: 'not read',
+  nameWithheld: 'name not shown',
+  markerLinesLabel: 'Lines that hold the marker word:',
+  markerMeaning: 'You state that the request with the marker word was paid. This check cannot tell whether it was.',
+  paymentsHeading: 'Lines that hold a signed payment:',
+  unclearHeading: 'What could not be judged:',
+  allFiles: 'all files',
+  moreLabel: 'More, not listed here:',
+  coverage:
+    'This report covers only the log files named. They were read on this computer, and nothing was sent to any server. Logs kept anywhere else, such as a proxy or an error-tracking service, were not looked at.',
+});
+
+/** One plain sentence for each reason something in the log files could not be judged. */
+export const LOG_PROBLEM_TEXT: Readonly<Record<LogProblem, string>> = Object.freeze({
+  'no-files': 'No log file was named.',
+  'no-marker': 'No line holds the marker word, so the logs may not cover the paid request.',
+  'env-refused': MANIFEST_TEXT.envRefused,
+  'key-refused': 'Files with a name that suggests a key are never read.',
+  'cannot-open': 'The file could not be opened.',
+  'not-a-file': 'This is not a file. Name each log file, never a folder.',
+  'too-large': 'The file is larger than 20 MB.',
+  compressed: 'The file is compressed. Unpack it first.',
+  'not-text': 'The file is not plain text.',
+  'lone-signature':
+    'This line holds a value shaped like a signature, and this check could not tell whether it belongs to a payment.',
+  'cut-short': 'This line holds something that looks like a payment that was cut short or broken up.',
+  incomplete: 'The file took too much work to read to the end.',
+  'name-withheld': 'The name of this file is not shown, because it may hold a value that must stay private.',
+});
+
 /** One plain line for each settlement label, shown after "Settlement path:". */
 export const SETTLEMENT_PATH_TEXT: Readonly<Record<LiveSettlementLabel, string>> = Object.freeze({
   'public-facilitator': 'Through a public facilitator (the payment service that checks and settles payments).',
@@ -96,14 +137,16 @@ export const SETTLEMENT_PATH_TEXT: Readonly<Record<LiveSettlementLabel, string>>
 });
 
 /**
- * Every fixed sentence a seller can read: the static report text, the manifest messages, and the live
- * report text, settlement lines and note sentences.
+ * Every fixed sentence a seller can read: the static report text, the manifest messages, the log report
+ * text, and the live report text, settlement lines and note sentences.
  */
 export const reportSentences = (): string[] => [
   ...Object.values(REPORT_TEXT),
   ...Object.values(MANIFEST_TEXT),
   ...Object.values(LIVE_REPORT_TEXT),
   ...Object.values(ROUTE_TERMS_TEXT),
+  ...Object.values(LOG_REPORT_TEXT),
+  ...Object.values(LOG_PROBLEM_TEXT),
   ...Object.values(SETTLEMENT_PATH_TEXT),
   ...Object.values(LIVE_NOTE_TEXT),
 ];

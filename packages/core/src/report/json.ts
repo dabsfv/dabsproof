@@ -4,7 +4,7 @@ import { OUTCOMES } from '@dabsproof/registry';
 import { z } from 'zod';
 import { LIVE_NOTE_CODES, LIVE_NOTE_TEXT, LIVE_SETTLEMENT_LABELS, type LiveSettlementLabel } from '../results/live.js';
 import { fileName, REPORT_JSON_VERSION, type ReportDocument } from './document.js';
-import { LIVE_REPORT_TEXT, SETTLEMENT_PATH_TEXT } from './text.js';
+import { LIVE_REPORT_TEXT, LOG_PROBLEM_TEXT, SETTLEMENT_PATH_TEXT } from './text.js';
 
 const Outcome = z.enum(OUTCOMES);
 const Version = z.literal(REPORT_JSON_VERSION);
@@ -248,12 +248,74 @@ const LiveReportKind = z
   })
   .strict();
 
+// The report on log files (format version 3): its own kind. A place is a file's position in the order given and
+// a line number. Nothing from inside a file is ever here.
+const Position = z.number().int().min(1);
+const LogReportKind = z
+  .object({
+    formatVersion: Version,
+    kind: z.literal('log-report'),
+    files: z.array(
+      z.object({ file: Position, name: z.string().nullable(), linesRead: z.number().int().min(0).nullable() }).strict(),
+    ),
+    markerLines: z.number().int().min(0),
+    overall: z.object({ outcome: Outcome, label: z.string() }).strict(),
+    exitCode: ExitCode,
+    notes: z.array(z.string()),
+    checks: z.array(
+      z
+        .object({
+          checkId: z.string(),
+          title: z.string(),
+          version: z.number().int(),
+          status: z.string(),
+          results: z.array(
+            z
+              .object({
+                subCheckId: z.string(),
+                title: z.string(),
+                outcome: Outcome,
+                label: z.string(),
+                severity: z.string().nullable(),
+                text: z.string(),
+                payments: z.array(z.object({ file: Position, line: Position }).strict()),
+                paymentsNotListed: z.number().int().min(0),
+                unclear: z.array(
+                  z
+                    .object({
+                      file: Position.nullable(),
+                      line: Position.nullable(),
+                      reason: z.enum(Object.values(LOG_PROBLEM_TEXT) as [string, ...string[]]),
+                    })
+                    .strict(),
+                ),
+                unclearNotListed: z.number().int().min(0),
+              })
+              .strict()
+              .refine((r) => (r.outcome === 'found-a-problem') === r.payments.length > 0, {
+                message: 'a problem needs a line that holds a payment, and only then',
+                path: ['payments'],
+              })
+              .refine((r) => r.outcome !== 'found-no-problem' || r.unclear.length === 0, {
+                message: 'found no problem leaves nothing unclear',
+                path: ['unclear'],
+              }),
+          ),
+          fix: JsonCheckSchema.shape.fix,
+        })
+        .strict(),
+    ),
+    coverage: z.string(),
+  })
+  .strict();
+
 export const ReportJsonSchema = z.discriminatedUnion('kind', [
   ReportKind,
   InvalidManifestKind,
   RefusedKind,
   UsageErrorKind,
   LiveReportKind,
+  LogReportKind,
 ]);
 export type ReportJsonOutput = z.infer<typeof ReportJsonSchema>;
 

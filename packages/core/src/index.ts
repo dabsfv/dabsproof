@@ -31,6 +31,18 @@ export {
 } from './manifest/schema.js';
 export { serialiseManifest } from './manifest/serialise.js';
 export {
+  checkLogFiles,
+  isLogMarker,
+  type LogCheck,
+  type LogFile,
+  type LogPlace,
+  type LogProblem,
+  type LogReport,
+  type LogUnclear,
+} from './material/check-logs.js';
+export { findLogPayments, type LogFindings } from './material/log-payments.js';
+export { MAX_TEXT_BYTES, type ReadProblem, type ReadResult, readNamedText } from './material/read-text.js';
+export {
   type Block,
   buildInvalidManifestDocument,
   buildLiveReportDocument,
@@ -54,8 +66,15 @@ export {
 export { renderHtml } from './report/html.js';
 export { type ReportJsonOutput, ReportJsonSchema, refusedJson, renderJson, usageErrorJson } from './report/json.js';
 export { renderInvalidManifest, renderMarkdown, renderStaticReport } from './report/markdown.js';
+export {
+  buildLogReportDocument,
+  type JsonLogPlace,
+  type LogReportJson,
+  MAX_LISTED,
+  renderLogReport,
+} from './report/material.js';
 export { renderTerminal } from './report/terminal.js';
-export { REPORT_TEXT, ROUTE_TERMS_TEXT, reportSentences } from './report/text.js';
+export { LOG_PROBLEM_TEXT, LOG_REPORT_TEXT, REPORT_TEXT, ROUTE_TERMS_TEXT, reportSentences } from './report/text.js';
 export {
   LIVE_NOTE_CODES,
   LIVE_NOTE_TEXT,

@@ -47,7 +47,7 @@ seller on an outside site, with test USDC on Base Sepolia.
 | [X402-02](docs/checks/x402-02.md) | Content only after the payment has settled | Live-tested, static part not built |
 | [X402-03](docs/checks/x402-03.md) | A payment is tied to the route it was made for | Live-tested, six static parts built, two not built |
 | [X402-04](docs/checks/x402-04.md) | Paid responses cannot be cached and re-served | Live-tested on the demo seller and our own outside test seller |
-| [X402-05](docs/checks/x402-05.md) | The payment header is read once and kept out of logs | Live-tested on the demo seller only, on this computer; static part not built |
+| [X402-05](docs/checks/x402-05.md) | The payment header is read once and kept out of logs | Live-tested on the demo seller only, on this computer; static part built, tested on made-up log files only |
 | [X402-06](docs/checks/x402-06.md) | The seller checks the facilitator's answer | Live-tested, static part not built |
 | [X402-07](docs/checks/x402-07.md) | One pay-by-use payment, one delivery, one settlement | Not tested |
 | [X402-09](docs/checks/x402-09.md) | A payment with a bad signature, or for too little, is refused | Live-tested on the demo seller on a local fork only; never on an outside seller |
@@ -61,7 +61,7 @@ approves.
 ## What a result means
 
 - **Found a problem:** the check saw the thing it was looking for. A static result comes from the route
-  manifest, with no payment sent, so it has not been confirmed on the service.
+  manifest or the log files a seller names, with no payment sent, so it has not been confirmed on the service.
 - **Found no problem:** the check did not see it. Found no problem covers only what a check tried.
 - **Could not verify:** the check could not finish, could not read the result clearly, or was left out. This
   is not a finding.

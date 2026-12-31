@@ -1,5 +1,5 @@
 {
-  "formatVersion": 2,
+  "formatVersion": 3,
   "kind": "live-report",
   "service": "127.0.0.1:4319",
   "overall": {

@@ -1,4 +1,4 @@
-// Format version 2: the live report as JSON. Documents come from buildLiveReportDocument with results
+// The live report as JSON (added in format version 2). Documents come from buildLiveReportDocument with results
 // written here by hand; nothing is run or sent.
 import { describe, expect, it } from 'vitest';
 import { buildLiveReportDocument, REPORT_JSON_VERSION } from '../src/report/document.js';
@@ -44,8 +44,8 @@ const doc = (rs: readonly LiveCheckResult[]) => buildLiveReportDocument('Product
 const ok = (v: unknown) => ReportJsonSchema.safeParse(v).success;
 
 describe('the live-report kind', () => {
-  it('is format version 2', () => {
-    expect([REPORT_JSON_VERSION, doc([live()]).formatVersion]).toEqual([2, 2]);
+  it('is format version 3', () => {
+    expect([REPORT_JSON_VERSION, doc([live()]).formatVersion]).toEqual([3, 3]);
   });
 
   it.each([
@@ -79,7 +79,7 @@ describe('the live-report kind', () => {
         return rest;
       },
     },
-    { name: 'the wrong version', change: (j: Record<string, unknown>) => ({ ...j, formatVersion: 1 }) },
+    { name: 'the wrong version', change: (j: Record<string, unknown>) => ({ ...j, formatVersion: 2 }) },
     {
       name: 'a missing settlement path on a result that is not input-invalid',
       change: (j: ReturnType<typeof doc>) => ({
@@ -199,7 +199,7 @@ describe('the live-report kind', () => {
   it('refuses a static report kind that carries a live field', () => {
     const live1 = doc([live()]);
     const staticWithLive = {
-      formatVersion: 2,
+      formatVersion: 3,
       kind: 'report',
       manifest: 'm.json',
       routesRead: 0,

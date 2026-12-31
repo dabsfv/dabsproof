@@ -10,7 +10,7 @@ const LIVE_TEXTS = {
 
 export const x402_05 = {
   id: 'X402-05',
-  version: 2,
+  version: 3,
   status: 'experimental',
   title: 'The payment header is read once and kept out of logs',
   severity: 'medium',
@@ -53,7 +53,18 @@ export const x402_05 = {
       kind: 'live',
       live: LIVE_TEXTS,
     },
-    { id: 'X402-05.logging', title: 'The payment header is written to logs', kind: 'static' },
+    {
+      id: 'X402-05.logging',
+      title: 'The payment header is written to logs',
+      kind: 'static',
+      static: {
+        'found-a-problem':
+          'These log files hold at least one signed payment. Someone who can read the log may be able to use a signed payment that has not been settled. This check cannot tell whether a payment was settled, or whether your service received it or sent it.',
+        'found-no-problem': `No signed payment in a form this check recognises was found in the log files named, and at least one line holds the marker word. You state that the request with that word was paid; this check cannot tell. It recognises two payment forms on EVM networks: the exact form with an EIP-3009 authorisation, and the Permit2 form. It did not look for any other form. ${COVERS_ONLY}`,
+        'could-not-verify':
+          'The log files named did not show enough to judge. The reasons are listed. This is not a finding about your service.',
+      },
+    },
   ],
   references: [],
   changelog: [
@@ -63,6 +74,12 @@ export const x402_05 = {
       date: '2026-12-29',
       change:
         'The live parts .duplicate-header and .legacy-header now judge what happens to two different payments sent in one request, not whether the request is refused: a problem is more than one settlement, or a settlement of a payment other than the one checked. Each live part now has its own texts for found a problem and found no problem. The fix advice no longer asks for a refusal; refusing is one way to use one payment for every step. The seller must use our stand-in facilitator. The budget is now 4 requests and 5 payments. The static logging part is unchanged.',
+    },
+    {
+      version: 3,
+      date: '2026-12-31',
+      change:
+        'The static part .logging now has its own texts for found a problem, found no problem and could not verify. It reads log files the seller names, and looks for signed payments in two forms on EVM networks: the exact form with an EIP-3009 authorisation, and the Permit2 form. The live parts and the other texts are unchanged.',
     },
   ],
 } satisfies CheckInput;

@@ -1,0 +1,81 @@
+{
+  "formatVersion": 3,
+  "kind": "log-report",
+  "files": [
+    {
+      "file": 1,
+      "name": "app.log",
+      "linesRead": 120
+    },
+    {
+      "file": 2,
+      "name": "old.log.gz",
+      "linesRead": null
+    },
+    {
+      "file": 3,
+      "name": null,
+      "linesRead": null
+    }
+  ],
+  "markerLines": 0,
+  "overall": {
+    "outcome": "could-not-verify",
+    "label": "could not verify"
+  },
+  "exitCode": 2,
+  "notes": [
+    "This report comes from the log files you named, not from a live run.",
+    "You state that the request with the marker word was paid. This check cannot tell whether it was."
+  ],
+  "checks": [
+    {
+      "checkId": "X402-05",
+      "title": "The payment header is read once and kept out of logs",
+      "version": 3,
+      "status": "experimental",
+      "results": [
+        {
+          "subCheckId": "X402-05.logging",
+          "title": "The payment header is written to logs",
+          "outcome": "could-not-verify",
+          "label": "could not verify",
+          "severity": null,
+          "text": "The log files named did not show enough to judge. The reasons are listed. This is not a finding about your service.",
+          "payments": [],
+          "paymentsNotListed": 0,
+          "unclear": [
+            {
+              "file": 2,
+              "line": null,
+              "reason": "The file is compressed. Unpack it first."
+            },
+            {
+              "file": 3,
+              "line": null,
+              "reason": "The file could not be opened."
+            },
+            {
+              "file": 3,
+              "line": null,
+              "reason": "The name of this file is not shown, because it may hold a value that must stay private."
+            },
+            {
+              "file": null,
+              "line": null,
+              "reason": "No line holds the marker word, so the logs may not cover the paid request."
+            },
+            {
+              "file": 1,
+              "line": 7,
+              "reason": "This line holds something that looks like a payment that was cut short or broken up."
+            }
+          ],
+          "unclearNotListed": 0
+        }
+      ],
+      "fix": null
+    }
+  ],
+  "coverage": "This report covers only the log files named. They were read on this computer, and nothing was sent to any server. Logs kept anywhere else, such as a proxy or an error-tracking service, were not looked at."
+}

@@ -1,17 +1,21 @@
-// The CLI, as a pure function so tests can call it. It reads only the manifests named on the
-// command line and sends nothing anywhere. With --format json, standard output holds only the
+// The CLI, as a pure function so tests can call it. It reads only the manifests or log files named on
+// the command line and sends nothing anywhere. With --format json, standard output holds only the
 // JSON document, whatever happens, and nothing is written to standard error.
 import { brand } from '@dabsproof/brand';
 import {
   analyse,
   buildInvalidManifestDocument,
   buildStaticReportDocument,
+  checkLogFiles,
+  isLogMarker,
   loadManifest,
   type Manifest,
+  type ReadResult,
   type ReportDocument,
   refusedJson,
   renderHtml,
   renderJson,
+  renderLogReport,
   renderMarkdown,
   renderTerminal,
   usageErrorJson,
@@ -28,6 +32,11 @@ export type Format = (typeof FORMATS)[number];
 
 export const usage = (): string =>
   `Usage: ${brand.cliName} check <manifest.json> [--previous <earlier-manifest.json>]... [--format terminal|markdown|json|html]`;
+
+/** The usage of check-logs, with the marker's rule. An argument is never repeated back. */
+export const logsUsage = (): string =>
+  `Usage: ${brand.cliName} check-logs <log-file>... --marker <word> [--format terminal|markdown|json|html]
+The marker is a word you put in your paid test request, for example in the query string. It needs at least 8 characters: letters, digits, hyphens and underscores only, starting with a letter or digit.`;
 
 /** Takes --format out of the arguments first, so a JSON request is honoured even when the rest is wrong. */
 function takeFormat(argv: readonly string[]): { format: Format; rest: string[] } | null {
@@ -61,13 +70,44 @@ function parse(argv: readonly string[]): { file: string; previous: string[] } | 
   return { file, previous };
 }
 
+/** check-logs followed by one or more files and one --marker <word>, in any order. */
+function parseLogs(args: readonly string[]): { files: string[]; marker: string } | null {
+  const files: string[] = [];
+  let marker: string | null = null;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] as string;
+    if (arg === '--marker') {
+      const value = args[++i];
+      if (marker !== null || !isLogMarker(value)) return null;
+      marker = value;
+    } else if (arg === '' || arg.startsWith('--')) return null;
+    else files.push(arg);
+  }
+  return marker === null || files.length === 0 ? null : { files, marker };
+}
+
 const RENDER = { terminal: renderTerminal, markdown: renderMarkdown, json: renderJson, html: renderHtml } as const;
 const render = (format: Format, doc: ReportDocument<unknown>): string => RENDER[format](doc);
 
-export function run(argv: readonly string[]): RunResult {
-  if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) {
-    return { stdout: `${usage()}\n`, stderr: '', exitCode: 0 };
+function runLogs(argv: readonly string[], readLog?: (path: string) => ReadResult): RunResult {
+  const taken = takeFormat(argv);
+  const args = taken && parseLogs(taken.rest.slice(1));
+  if (!args) {
+    return taken?.format === 'json'
+      ? { stdout: usageErrorJson(logsUsage()), stderr: '', exitCode: 2 }
+      : { stdout: '', stderr: `${logsUsage()}\n`, exitCode: 2 };
   }
+  const checked = checkLogFiles(args.files, args.marker, readLog);
+  const stdout = renderLogReport(brand.productName, checked, RENDER[taken.format]);
+  return { stdout, stderr: '', exitCode: checked.report.exitCode };
+}
+
+/** readLog is for tests only: the command itself always reads the files named. */
+export function run(argv: readonly string[], readLog?: (path: string) => ReadResult): RunResult {
+  if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) {
+    return { stdout: `${usage()}\n${logsUsage()}\n`, stderr: '', exitCode: 0 };
+  }
+  if ((takeFormat(argv)?.rest ?? argv)[0] === 'check-logs') return runLogs(argv, readLog);
   const taken = takeFormat(argv);
   if (!taken) return { stdout: '', stderr: `${usage()}\n`, exitCode: 2 };
   const { format, rest } = taken;

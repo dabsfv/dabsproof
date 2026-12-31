@@ -1,10 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inspect } from 'node:util';
 import { brand } from '@dabsproof/brand';
 import { analyse, buildStaticReportDocument, loadManifest, renderHtml } from '@dabsproof/core';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { run } from '../src/index.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -189,7 +192,7 @@ describe('step 1.4: with --format json, standard output holds only the JSON docu
     expect(r.stderr).toBe('');
     expect(r.stdout.endsWith('}\n')).toBe(true);
     const doc = JSON.parse(r.stdout);
-    expect(doc.formatVersion).toBe(2);
+    expect(doc.formatVersion).toBe(3);
     expect(doc.kind).toBe(kind);
     expect(doc.exitCode).toBe(code);
   };
@@ -225,5 +228,137 @@ describe('step 1.4: the CLI names manifests by file name only', () => {
     }
     const refused = JSON.parse(spawn('check', 'fixtures/manifests/no-such-file.json', '--format', 'json').stdout);
     expect(refused.manifest).toBe('no-such-file.json');
+  });
+});
+
+describe('check-logs (X402-05.logging)', () => {
+  const hex = (bytes: number) => randomBytes(bytes).toString('hex');
+  const MARKER = 'paid-test-20260101';
+  const CLEAN = `2026-01-01T00:00:00Z GET /api/paid?t=${MARKER} 200 payment=present length=812\n`;
+  const ALL_FORMATS = ['terminal', 'markdown', 'json', 'html'];
+  /** A payment built now, from random bytes; it is only ever held in memory. */
+  const payment = () => ({
+    x402Version: 2,
+    accepted: {
+      scheme: 'exact',
+      network: 'eip155:84532',
+      asset: `0x${hex(20)}`,
+      amount: '1000',
+      payTo: `0x${hex(20)}`,
+    },
+    payload: {
+      signature: `0x${hex(65)}`,
+      authorization: {
+        from: `0x${hex(20)}`,
+        to: `0x${hex(20)}`,
+        value: '1000',
+        validAfter: '0',
+        validBefore: '1763400600',
+        nonce: `0x${hex(32)}`,
+      },
+    },
+  });
+  /** True if the text shows any 8 characters in a row of the value, in any letter case. */
+  const shows = (text: string, value: string) => {
+    const [t, v] = [text.toLowerCase(), value.replace(/^0x/, '').toLowerCase()];
+    for (let i = 0; i + 8 <= v.length; i++) if (t.includes(v.slice(i, i + 8))) return true;
+    return false;
+  };
+  const inMemory = (text: string) => () => ({ ok: true as const, text });
+
+  let dir = '';
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'check-logs-'));
+    writeFileSync(join(dir, 'clean.log'), CLEAN);
+    writeFileSync(join(dir, 'other.log'), 'GET /api/other 200\n');
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const clean = () => join(dir, 'clean.log');
+  const other = () => join(dir, 'other.log');
+
+  it('the built command: exit 0 with the marker, exit 2 without it or with a file it cannot read, in every format', () => {
+    for (const format of ALL_FORMATS) {
+      const ok = spawn('check-logs', other(), clean(), '--marker', MARKER, '--format', format);
+      expect([ok.status, ok.stderr], format).toEqual([0, '']);
+      expect(ok.stdout).toContain('clean.log');
+      expect(ok.stdout).not.toContain(MARKER);
+      expect(ok.stdout).not.toContain(dir);
+      expect(spawn('check-logs', other(), '--marker', MARKER, '--format', format).status, format).toBe(2);
+      const missing = spawn('check-logs', clean(), join(dir, 'none.log'), '--marker', MARKER, '--format', format);
+      expect([missing.status, missing.stderr], format).toEqual([2, '']);
+    }
+  });
+
+  it('the built command never reads an environment file, and says so', () => {
+    const r = spawn('check-logs', '.env', '--marker', MARKER);
+    expect(r.status).toBe(2);
+    expect(r.stdout).toContain('Environment files are never read.');
+  });
+
+  it('a payment in the log exits 1, names the file and line, and shows no part of it, in every format', () => {
+    const p = payment();
+    const header = Buffer.from(JSON.stringify(p)).toString('base64');
+    const { signature, authorization: a } = p.payload;
+    for (const text of [`${CLEAN}h=${header}\n`, `${CLEAN}${JSON.stringify(p)}\n`, `${CLEAN}${inspect(p)}\n`]) {
+      for (const format of ALL_FORMATS) {
+        const r = run(['check-logs', 'logs/app.log', '--marker', MARKER, '--format', format], inMemory(text));
+        expect([r.exitCode, r.stderr], format).toEqual([1, '']);
+        expect(r.stdout).toContain('app.log');
+        for (const v of [header, signature, a.nonce, a.from, a.to]) expect(shows(r.stdout, v), format).toBe(false);
+      }
+    }
+    const json = JSON.parse(
+      run(['check-logs', 'app.log', '--marker', MARKER, '--format', 'json'], inMemory(`${CLEAN}h=${header}\n`)).stdout,
+    );
+    expect([json.formatVersion, json.kind, json.checks[0].results[0].payments]).toEqual([
+      3,
+      'log-report',
+      [{ file: 1, line: 2 }],
+    ]);
+  });
+
+  it('a payment typed as a file name or as the marker is never repeated back', () => {
+    const p = payment();
+    const header = Buffer.from(JSON.stringify(p)).toString('base64');
+    for (const format of ALL_FORMATS) {
+      for (const args of [
+        [header, '--marker', MARKER],
+        [clean(), '--marker', header],
+        [clean(), '--marker', p.payload.signature],
+        [clean(), `--${header}`, '--marker', MARKER],
+      ]) {
+        const r = spawn('check-logs', ...args, '--format', format);
+        expect(r.status, format).toBe(2);
+        for (const v of [header, p.payload.signature]) expect(shows(r.stdout + r.stderr, v), format).toBe(false);
+      }
+    }
+  });
+
+  it('usage errors: no file, no marker, a marker under 8 characters or with other characters, two markers, an unknown option', () => {
+    for (const args of [
+      [],
+      ['a.log'],
+      ['--marker', MARKER],
+      ['a.log', '--marker'],
+      ['a.log', '--marker', 'short77'],
+      ['a.log', '--marker', 'two words here'],
+      ['a.log', '--marker', MARKER, '--marker', MARKER],
+      ['a.log', '--marker', MARKER, '--route', '/api/paid'],
+      ['a.log', '--marker', MARKER, '--format', 'pdf'],
+    ]) {
+      const r = run(['check-logs', ...args]);
+      expect([r.exitCode, r.stdout], args.join(' ')).toEqual([2, '']);
+      expect(r.stderr).toContain('check-logs <log-file>... --marker <word>');
+      expect(r.stderr).toContain('at least 8 characters');
+    }
+    const json = run(['--format', 'json', 'check-logs', 'a.log', '--marker', 'short77']);
+    expect([json.exitCode, json.stderr, JSON.parse(json.stdout).kind]).toEqual([2, '', 'usage-error']);
+  });
+
+  it('--help names both commands, and the usage of check is unchanged', () => {
+    const help = run(['--help']).stdout;
+    expect(help).toContain(' check <manifest.json> [--previous');
+    expect(help).toContain(' check-logs <log-file>... --marker <word>');
+    expect(run(['check']).stderr).not.toContain('check-logs');
   });
 });
