@@ -2,6 +2,7 @@
 // Entries are compared only within one payment scheme. Per-item routes (perResource) are left
 // out of .cross-route and .dup-index; their ranges are .index-range-overlap's job. Entries of one
 // route (its tiers) are never reported against each other by .cross-route; that is .tiers.
+// .shared-payout is no check result: it gives information lines only, so it has no outcome.
 import { getCheck } from '@dabsproof/registry';
 import { isDynamic, type Manifest, type ManifestRoute, schemeOf } from '../../manifest/schema.js';
 import type { CheckResult, ResultGroup, RouteRef, StaticContext } from '../../results/types.js';
@@ -70,8 +71,8 @@ function groupBy<T>(items: T[], key: (t: T) => string): T[][] {
 
 /** A group is only a clash if it holds at least two different routes. */
 const spansRoutes = (g: ManifestRoute[]): boolean => new Set(g.map((r) => r.route)).size > 1;
-const byRoute = (a: RouteRef, b: RouteRef) =>
-  a.route.localeCompare(b.route) || (a.tier ?? '').localeCompare(b.tier ?? '');
+type Named = { route: string; tier?: string | undefined };
+const byRoute = (a: Named, b: Named) => a.route.localeCompare(b.route) || (a.tier ?? '').localeCompare(b.tier ?? '');
 const withFixedPayee = (routes: ManifestRoute[]) => routes.filter((r) => r.perResource === undefined);
 const groupOf = (g: ManifestRoute[], withPrice: boolean): ResultGroup => {
   const first = g[0] as ManifestRoute;
@@ -145,6 +146,19 @@ export function crossRoute(routes: ManifestRoute[]): CheckResult {
       return group;
     });
   return groups.length ? problem('cross-route', groups) : noProblem('cross-route');
+}
+
+/**
+ * X402-03.shared-payout, information only: the entries paid to one written-out address, for each address where
+ * two different routes differ in scheme, network, asset or price. Tiers of one route alone are left out, and so
+ * is an address whose routes all share the same terms, which .cross-route reports in full.
+ */
+export function sharedPayout(routes: ManifestRoute[]): ManifestRoute[][] {
+  const written = routes.filter((r) => r.address !== undefined);
+  // With two routes and two sets of terms in a group, some pair of different routes always differs.
+  return groupBy(written, payee)
+    .filter((g) => spansRoutes(g) && new Set(g.map(terms)).size > 1)
+    .map((g) => g.sort(byRoute));
 }
 
 /** X402-03.dynamic-per-pattern: a route with a [param] part that has one fixed payee for every value. */

@@ -45,7 +45,7 @@ seller on an outside site, with test USDC on Base Sepolia.
 | --- | --- | --- |
 | [X402-01](docs/checks/x402-01.md) | One payment, one delivery, even under a burst | Live-tested on the demo seller and our own outside test seller |
 | [X402-02](docs/checks/x402-02.md) | Content only after the payment has settled | Live-tested, static part not built |
-| [X402-03](docs/checks/x402-03.md) | A payment is tied to the route it was made for | Live-tested, six static parts built, two not built |
+| [X402-03](docs/checks/x402-03.md) | A payment is tied to the route it was made for | Live-tested, six static parts built, one gives information only, one not built |
 | [X402-04](docs/checks/x402-04.md) | Paid responses cannot be cached and re-served | Live-tested on the demo seller and our own outside test seller |
 | [X402-05](docs/checks/x402-05.md) | The payment header is read once and kept out of logs | Live-tested on the demo seller only, on this computer; static part built, tested on made-up log files only |
 | [X402-06](docs/checks/x402-06.md) | The seller checks the facilitator's answer | Live-tested, static part not built |

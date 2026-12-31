@@ -6,6 +6,11 @@ Found from your route manifest, not from a live run.
 
 Tiers chosen by details of the request, such as a query string, were not tried; that is part of the live checks.
 
+These routes are paid to the same address, and not all of them have the same price and terms. This is information, not a finding: this report did not check whether a payment for one works on another.
+- `/api/alpha` (`0x0000…0010`)
+- `/api/tiered` (tier basic, `0x0000…0010`)
+- `/api/tiered` (tier pro, `0x0000…0010`)
+
 | Outcome | Count |
 |---|---|
 | found a problem | 1 |

@@ -7,6 +7,10 @@ Found from your route manifest, not from a live run.
 
 Routes with different payment schemes were compared separately. This report says nothing about whether a payment made under one scheme works on a route that uses another.
 
+These routes are paid to the same address, and not all of them have the same price and terms. This is information, not a finding: this report did not check whether a payment for one works on another.
+- /api/fixed (scheme exact, 0x0000…0010)
+- /api/meter (scheme upto, 0x0000…0010)
+
 Outcome           Count
 found a problem   0
 found no problem  1

@@ -5,7 +5,7 @@
 import { BASE_SEPOLIA, getCheck, type Outcome } from '@dabsproof/registry';
 import { EVM_NETWORK, type Manifest, type ManifestRoute, type NotExported, schemeOf } from '../manifest/schema.js';
 import type { CheckResult, StaticContext } from '../results/types.js';
-import { type HistoryChanges, historyChanges } from './checks/x402-03.js';
+import { type HistoryChanges, historyChanges, sharedPayout } from './checks/x402-03.js';
 import { STATIC_IMPLEMENTATIONS } from './implementations.js';
 
 export interface AnalyseOptions {
@@ -30,6 +30,8 @@ export interface StaticReport {
   mixedSchemes: boolean;
   /** True when any checked route has tiers. */
   hasTiers: boolean;
+  /** Checked routes paid to one written-out address on different terms, a list for each address: information only. */
+  sharedPayout: ManifestRoute[][];
   /** Changes since the earlier manifests: information lines (the finding itself is .stale-mapping). */
   history: HistoryChanges;
   previousCompared: number;
@@ -86,6 +88,7 @@ export function analyse(manifest: Manifest, options: AnalyseOptions = {}): Stati
     perResourceRoutes: checkedRoutes.filter((r) => r.perResource !== undefined),
     mixedSchemes: new Set(checkedRoutes.map(schemeOf)).size > 1,
     hasTiers: checkedRoutes.some((r) => r.tier !== undefined),
+    sharedPayout: sharedPayout(checkedRoutes),
     history: historyChanges(checkedRoutes, ctx.previous),
     previousCompared: ctx.previous.length,
     results,

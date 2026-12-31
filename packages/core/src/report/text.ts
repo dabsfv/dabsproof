@@ -36,6 +36,8 @@ export const REPORT_TEXT = Object.freeze({
     'These routes are on networks other than Base Sepolia. They were checked from your route manifest only; live checks run on Base Sepolia only:',
   queryVariantsNotTried:
     'Tiers chosen by details of the request, such as a query string, were not tried; that is part of the live checks.',
+  sharedPayout:
+    'These routes are paid to the same address, and not all of them have the same price and terms. This is information, not a finding: this report did not check whether a payment for one works on another.',
   previousLabel: 'Earlier manifests compared:',
   previousUnreadableHeading: 'These earlier manifests could not be read:',
   movedHeading: 'These routes have a different payment address or index than in your earlier manifest:',

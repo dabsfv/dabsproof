@@ -9,7 +9,7 @@ Base Sepolia.
 | --- | --- | --- | --- |
 | [X402-01](x402-01.md) | One payment, one delivery, even under a burst | 2 | Live-tested on the demo seller and our own outside test seller |
 | [X402-02](x402-02.md) | Content only after the payment has settled | 2 | Live-tested, static part not built |
-| [X402-03](x402-03.md) | A payment is tied to the route it was made for | 6 | Live-tested, six static parts built, two not built |
+| [X402-03](x402-03.md) | A payment is tied to the route it was made for | 6 | Live-tested, six static parts built, one gives information only, one not built |
 | [X402-04](x402-04.md) | Paid responses cannot be cached and re-served | 3 | Live-tested on the demo seller and our own outside test seller |
 | [X402-05](x402-05.md) | The payment header is read once and kept out of logs | 3 | Live-tested on the demo seller only, on this computer; static part built, tested on made-up log files only |
 | [X402-06](x402-06.md) | The seller checks the facilitator's answer | 3 | Live-tested, static part not built |

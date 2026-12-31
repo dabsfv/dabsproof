@@ -12,6 +12,7 @@ import {
 } from '../results/live.js';
 import type { CheckResult, ResultGroup, RouteRef } from '../results/types.js';
 import { exitCodeFor, overallOf, type StaticReport } from '../static/analyse.js';
+import { ref } from '../static/checks/x402-03.js';
 import { LIVE_REPORT_TEXT as L, ROUTE_TERMS_TEXT as RT, SETTLEMENT_PATH_TEXT, REPORT_TEXT as T } from './text.js';
 
 /** A run of text. code: shown as code (backticks in Markdown). strong: emphasised. */
@@ -346,6 +347,12 @@ export function buildStaticReportDocument(
     );
   }
   if (report.hasTiers) note(T.queryVariantsNotTried);
+  for (const group of report.sharedPayout) {
+    infoList(
+      T.sharedPayout,
+      group.map((r) => routeItem(ref(r), report.mixedSchemes).line),
+    );
+  }
   if (report.history.moved.length) {
     infoList(
       T.movedHeading,

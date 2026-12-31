@@ -2,12 +2,18 @@
 import { describe, expect, it } from 'vitest';
 import {
   analyse,
+  buildStaticReportDocument,
   loadManifest,
   MANIFEST_TEXT,
   MAX_INDEX,
   type Manifest,
   type ManifestRoute,
   ManifestSchema,
+  REPORT_TEXT,
+  renderHtml,
+  renderJson,
+  renderMarkdown,
+  renderTerminal,
 } from '../src/index.js';
 import { fake, fixturePath } from './fixtures.js';
 
@@ -173,5 +179,90 @@ describe('.stale-mapping', () => {
     expect(sub(load('stale-reuse'), 'stale-mapping').outcome).toBe('not-applicable');
     expect(sub(load('stale-reuse'), 'stale-mapping', [], 1).outcome).toBe('could-not-verify');
     expect(analyse(load('stale-reuse'), { previousUnreadable: 1 }).exitCode).toBe(2);
+  });
+});
+
+describe('.shared-payout is an information line, never a finding', () => {
+  const MIXED_CASE = `0x${'ab'.repeat(20)}`;
+  /** The routes of each line, with the tier where there is one. */
+  const lines = (...routes: ManifestRoute[]) =>
+    analyse(m(...routes)).sharedPayout.map((g) => g.map((x) => (x.tier ? `${x.route} ${x.tier}` : x.route)));
+  const a = r('/a', { address: fake(10) });
+
+  it.each([
+    { differs: 'price', extra: { price: '2000' } },
+    { differs: 'asset', extra: { asset: fake(2) } },
+    { differs: 'network', extra: { network: 'eip155:8453' } },
+    { differs: 'scheme', extra: { scheme: 'upto' as const } },
+  ])('listed: two routes with one address and a different $differs', ({ extra }) => {
+    expect(lines(r('/b', { address: fake(10), ...extra }), a)).toEqual([['/a', '/b']]);
+  });
+  it('listed: one address written in different letter case', () => {
+    const upper = `0x${'AB'.repeat(20)}`;
+    expect(lines(r('/a', { address: MIXED_CASE }), r('/b', { address: upper, price: '2000' }))).toEqual([['/a', '/b']]);
+  });
+  it('not listed: different addresses, or an asset that differs only in letter case', () => {
+    expect(lines(a, r('/b', { address: fake(11), price: '2000' }))).toEqual([]);
+    const asset = { address: fake(10), asset: MIXED_CASE };
+    expect(lines(r('/a', asset), r('/b', { ...asset, asset: `0x${'AB'.repeat(20)}` }))).toEqual([]);
+  });
+  it('not listed: the same terms throughout, which .cross-route reports in full', () => {
+    expect(sub(m(a, r('/b', { address: fake(10) })), 'cross-route').outcome).toBe('found-a-problem');
+    expect(lines(a, r('/b', { address: fake(10) }))).toEqual([]);
+    for (const name of ['shared', 'mainnet']) expect(analyse(load(name)).sharedPayout, name).toEqual([]);
+  });
+  it('not listed: tiers of one route alone; listed once another route shares the address on other terms', () => {
+    const basic = r('/t', { tier: 'basic', address: fake(10) });
+    const pro = r('/t', { tier: 'pro', price: '2000', address: fake(10) });
+    expect(lines(pro, basic)).toEqual([]);
+    expect(analyse(load('tiers-same-terms')).sharedPayout).toEqual([]);
+    expect(lines(pro, basic, a)).toEqual([['/a', '/t basic', '/t pro']]);
+  });
+  it('a group that mixes same-terms and different-terms routes: one line with all of them, and the finding stays', () => {
+    const x = [r('/c', { address: fake(10), price: '2000' }), r('/b', { address: fake(10) }), a];
+    expect(lines(...x)).toEqual([['/a', '/b', '/c']]);
+    const cross = sub(m(...x), 'cross-route');
+    expect(cross.outcome).toBe('found-a-problem');
+    expect(cross.groups.map((g) => g.routes.map((y) => y.route))).toEqual([['/a', '/b']]);
+  });
+  it('one line for each address', () => {
+    const other = [r('/c', { address: fake(11) }), r('/d', { address: fake(11), price: '3' })];
+    expect(lines(a, ...other, r('/b', { address: fake(10), price: '2' }))).toEqual([
+      ['/a', '/b'],
+      ['/c', '/d'],
+    ]);
+  });
+  it('not listed: address indexes and ranges, even next to a written-out address', () => {
+    expect(lines(r('/a', { index: 3 }), r('/b', { index: 3, price: '2000' }))).toEqual([]);
+    expect(lines(per('/i/[id]', 0, 1, 10), { ...per('/j/[id]', 0, 1, 10), price: '2000' })).toEqual([]);
+    expect(lines(a, r('/b', { index: 3, price: '2000' }), per('/i/[id]', 0, 1, 10))).toEqual([]);
+  });
+  it('changes no result, no overall outcome and no exit code', () => {
+    const at = (address: string) => analyse(m(a, r('/b', { price: '2000', address }), r('/c', { address: fake(12) })));
+    const [shared, apart] = [at(fake(10)), at(fake(11))];
+    expect([shared.sharedPayout.length, apart.sharedPayout.length]).toEqual([1, 0]);
+    expect(shared.results).toEqual(apart.results);
+    expect([shared.overall, shared.exitCode]).toEqual(['found-no-problem', 0]);
+    expect(shared.results.map((x) => x.subCheckId)).not.toContain('X402-03.shared-payout');
+    expect(new Set(shared.results.map((x) => x.checkVersion))).toEqual(new Set([6]));
+  });
+  it('is shown in all four formats with its routes, and only when there is something to list', () => {
+    const doc = (price: string) => {
+      const x = m(a, r('/t', { tier: 'pro', address: fake(10), price }));
+      return buildStaticReportDocument('Product', 'x.json', analyse(x));
+    };
+    const [listed, not] = [doc('2000'), doc('1000')];
+    for (const render of [renderTerminal, renderMarkdown, renderJson, renderHtml]) {
+      expect(render(listed).split(REPORT_TEXT.sharedPayout)).toHaveLength(2);
+      expect(render(not)).not.toContain(REPORT_TEXT.sharedPayout);
+    }
+    const json = JSON.parse(renderJson(listed));
+    expect(json.formatVersion).toBe(3);
+    expect(json.information).toEqual([
+      { text: REPORT_TEXT.sharedPayout, items: ['/a (0x0000…0010)', '/t (tier pro, 0x0000…0010)'] },
+    ]);
+    expect(renderTerminal(listed)).toContain('- /t (tier pro, 0x0000…0010)');
+    expect(renderMarkdown(listed)).toContain('- `/t` (tier pro, `0x0000…0010`)');
+    expect(renderHtml(listed)).toContain('<li><code>/t</code> (tier pro, <code>0x0000…0010</code>)</li>');
   });
 });

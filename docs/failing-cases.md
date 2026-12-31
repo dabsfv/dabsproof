@@ -54,7 +54,7 @@ change.
 | `X402-03.stale-mapping` | sample lists only | `packages/core/test/static-1-3.test.ts` | none | No running seller was tested. |
 | `X402-03.unassigned-address` | no | none | none | Not built. |
 | `X402-03.index-range-overlap` | sample lists only | `packages/core/test/static-1-3.test.ts` | none | No running seller was tested. |
-| `X402-03.shared-payout` | no | none | none | Not built. |
+| `X402-03.shared-payout` | no | none | none | Information only: it lists routes that share an address on different terms and never reports a problem, so there is no failing case to build. The line is tested on made-up route lists only, in `packages/core/test/static-1-3.test.ts`. |
 | `X402-04.paid-headers` | yes | `packages/runner/test/x402-04.fork.test.mjs`, both cases | Sends no cache header on a paid reply (`DEMO_MODE=weakened`) | One planted fault only: no header at all. A header that is present but lets a shared cache store the reply is not planted here. |
 | `X402-04.unpaid-after-paid` | yes | `packages/runner/test/x402-04-serve-unpaid.fork.test.mjs`; usual seller: `packages/runner/test/x402-04.fork.test.mjs` | Gives the paid content to a later request with no payment (`DEMO_UNPAID_AFTER_PAID=serve`) | One later request, sent straight after the paid one. |
 | `X402-05.duplicate-header` | yes | `packages/runner/test/probe.e2e.test.mjs`, both cases | Settles both payments of a request that carries two (`DEMO_HEADER_MIX=both`), or checks one and settles the other (`DEMO_HEADER_MIX=split`) | A stand-in facilitator and made-up payments only, never a real facilitator. Two planted faults, on the demo seller only. A seller that settles after it has already replied may be missed. |

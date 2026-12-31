@@ -30,7 +30,7 @@ test seller on an outside site.
 | --- | --- | --- |
 | Pay once and get the content more than once, with copies sent together or later | [X402-01](checks/x402-01.md) | Live-tested on the demo seller; late replay also on our own outside test seller |
 | Get content before the payment settles, with a payment that never does | [X402-02](checks/x402-02.md) | Live-tested on the demo seller; static part not built |
-| Pay for one route, or one query string, and use the payment on another | [X402-03](checks/x402-03.md) | Live-tested on the demo seller; cross-route also on our own outside test seller; six static parts built, two not built |
+| Pay for one route, or one query string, and use the payment on another | [X402-03](checks/x402-03.md) | Live-tested on the demo seller; cross-route also on our own outside test seller; six static parts built, one gives information only, one not built |
 | Get a paid reply from a shared cache without paying | [X402-04](checks/x402-04.md) | Live-tested on the demo seller and on our own outside test seller, with no real cache |
 | Send two different payments in one request, or use a payment taken from a log | [X402-05](checks/x402-05.md) | Live-tested on the demo seller only, on this computer; static part built, tested on made-up log files only |
 | Get content from a seller that trusts whatever its facilitator says, or that treats a facilitator error as paid | [X402-06](checks/x402-06.md) | Live-tested on the demo seller; static part not built |
@@ -139,7 +139,9 @@ and the facilitator, not a check of its own.
 - The pay-by-use scheme is not tested. From reading the installed x402 package, one signed payment appears to
   be a single settlement, for at most its cap. See [the X402-07 page](checks/x402-07.md).
 - X402-02's static part, `code-order`, is not built.
-- Two of X402-03's static parts, `unassigned-address` and `shared-payout`, are not built.
+- One of X402-03's static parts, `unassigned-address`, is not built. Another, `shared-payout`, gives
+  information only: it lists routes that share a written-out address on different terms, and does not say
+  whether a payment for one works on another.
 - X402-06's static part, `facilitator-config-source`, is not built.
 - How the public facilitator's settle answers a repeated payment has not been seen.
 - This tool's own runs have not seen how fast the public facilitator answers, or the error texts it sends. The
