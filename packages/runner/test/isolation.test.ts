@@ -3310,4 +3310,149 @@ describe('isolation: the bench stand-in', () => {
     // The stand-in itself prints nothing and touches neither the process nor a file.
     expect(/console|process\b|node:fs/.test(text(STANDIN))).toBe(false);
   });
+
+  // The seller on the published Express middleware, and the opt-in harness that starts it.
+  const SELLER = 'packages/runner/test/bench/express-seller.mjs';
+  const HARNESS = 'packages/runner/test/bench-express.e2e.test.mjs';
+  const countIn = (source: string, part: string) => source.split(part).length - 1;
+
+  it('the Express bench: no file outside the runner’s tests names it, and only the harness names its port', () => {
+    const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && existsSync(join(root, f)) && statSync(join(root, f)).isFile());
+    for (const f of [SELLER, HARNESS]) expect(files.includes(f), f).toBe(true);
+    const others = files.filter((f) => !f.startsWith('packages/runner/test/') && !f.endsWith('.md'));
+    expect(others.includes('packages/runner/package.json')).toBe(true);
+    expect(others.filter((f) => /express-seller|bench-express|BENCH_EXPRESS/.test(text(f)))).toEqual([]);
+    // Built from parts so that this file does not name the port. The lockfile's hashes are left out.
+    const PORT = new RegExp(['(?<![0-9a-zA-Z])185', '70(?![0-9a-zA-Z])'].join(''));
+    expect(files.filter((f) => f !== 'pnpm-lock.yaml' && PORT.test(text(f)))).toEqual([HARNESS]);
+  });
+
+  it('the Express bench: off unless asked for, and one start of this Node with a fixed environment', () => {
+    const harness = text(HARNESS);
+    for (const once of [
+      "const ASKED = process.env.BENCH_EXPRESS_RUN === '1';",
+      'const run = ASKED ? describe : describe.skip;',
+      "run('the Express bench (opt-in)', () => {",
+      'spawn(process.execPath, [file, ...args], {',
+      "env: { NODE_ENV: 'production' },",
+      'shell: false,',
+      'const MAX_REQUESTS = 20;',
+      'new RequestBudget({ requestsPerRoute: MAX_REQUESTS, burst: 1 })',
+      'console.log(',
+    ]) {
+      expect(countIn(harness, once), once).toBe(1);
+    }
+    expect(harness.match(/\bspawn\s*\(/g)?.length).toBe(1);
+    expect(/\bexec(?:File)?(?:Sync)?\s*\(|\bspawnSync\b|\bfork\s*\(/.test(harness)).toBe(false);
+    expect(harness.match(/console\.\w+/g)).toEqual(['console.log']);
+    // Its settings are the only thing read from the environment.
+    expect([...new Set(harness.match(/process\.env[.\w]*/g))].sort()).toEqual([
+      'process.env.BENCH_EXPRESS_DIR',
+      'process.env.BENCH_EXPRESS_GROUP',
+      'process.env.BENCH_EXPRESS_RUN',
+    ]);
+    // The real seller is started only in the opt-in part, after the folder checks and the guard's self-test.
+    const optIn = harness.slice(harness.indexOf("run('the Express bench (opt-in)'"));
+    expect(countIn(harness, 'sellerIn(dir)')).toBe(1);
+    const order = ['checkBench(', 'selfTest(', "'guard-self-test-failed'", 'sellerIn(dir)'].map((s) =>
+      optIn.indexOf(s),
+    );
+    expect(order.every((n) => n > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it('the Express bench: no address but 127.0.0.1, bar the names it must refuse, and no public host', () => {
+    const HOST_NAME = /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|dev|xyz|app|local|sh|co)\b/i;
+    const PUBLIC_HOST = ['x402', 'org'].join('.');
+    // The harness's settings that the seller must refuse, pinned word for word. Nothing is sent to them.
+    const REFUSED = [
+      "const facilitators = ['', 'localhost:1', 'http://localhost:1', 'https://127.0.0.1:1', 'http://127.0.0.1'];",
+      "facilitators.push('http://127.0.0.1:1/', 'http://127.0.0.1:0', 'http://127.0.0.1:65536', 'http://127.0.0.1:01');",
+      "const good = ['--facilitator=http://127.0.0.1:1', '--port=2', '--description=yes'];",
+    ];
+    // The seller's self-test asks for this name only to see the guard refuse it.
+    const BY_NAME = [`const byName = \`http://localhost:${'$'}{port}\`;`, "const NAME = 'localhost';"];
+    for (const [name, pinned] of [
+      [HARNESS, REFUSED],
+      [SELLER, BY_NAME],
+    ] as const) {
+      let source = text(name);
+      for (const p of pinned) {
+        expect(countIn(source, p), p).toBe(1);
+        source = source.replace(p, '');
+      }
+      expect([...new Set(source.match(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g) ?? [])], name).toEqual(['127.0.0.1']);
+      const urls = source.match(/\b[a-z][a-z0-9+.-]*:\/\/[^\s'"`]*/gi) ?? [];
+      // The fake seller in the harness names itself in its terms, from the request it was sent.
+      const away = urls.filter((u) => !u.startsWith(`http://127.0.0.1:${'$'}{`));
+      expect(away, name).toEqual(name === HARNESS ? [`http://${'$'}{req.headers.host}${'$'}{req.url}`] : []);
+      expect(/\blocalhost\b|::/.test(source), name).toBe(false);
+      expect(HOST_NAME.exec(source)?.[0], name).toBe(undefined);
+      expect(source.toLowerCase().includes(PUBLIC_HOST), name).toBe(false);
+    }
+    // Both listen on that address only; the harness's own fetches go to the stand-in it was given.
+    expect(text(SELLER).includes("const HOST = '127.0.0.1';")).toBe(true);
+    expect(text(HARNESS).includes("const HOST = '127.0.0.1';")).toBe(true);
+    expect(text(SELLER).match(/\.listen\([^,]*, \w+/g)).toEqual(['.listen(0, HOST', '.listen(port, HOST']);
+    expect(text(HARNESS).match(/\.listen\([^,]*, \w+/g)).toEqual(['.listen(0, HOST']);
+    const fetches = text(HARNESS).match(/\bfetch\([^)]{0,15}/g) ?? [];
+    expect(fetches.length).toBe(2);
+    expect(fetches.every((f) => f === `fetch(\`${'$'}{facilitator}`)).toBe(true);
+  });
+
+  it('the Express bench: only these modules, the packages only after the guard, and no payment or wallet code', () => {
+    const importsOf = (f: string) =>
+      [...text(f).matchAll(/\b(?:from|import)\s*['"]([^'"]+)['"]/g)].map((m) => m[1] ?? '').sort();
+    expect(importsOf(SELLER)).toEqual([
+      'node:dgram',
+      'node:dns',
+      'node:fs',
+      'node:http',
+      'node:module',
+      'node:net',
+      'node:tls',
+    ]);
+    expect(importsOf(HARNESS)).toEqual([
+      '../src/index.ts',
+      '../src/live-x402-05-run.ts',
+      '../src/live-x402-06-run.ts',
+      '../src/terms.ts',
+      './bench/behaviour-standin.mjs',
+      '@dabsproof/core',
+      '@dabsproof/registry',
+      'node:child_process',
+      'node:crypto',
+      'node:fs',
+      'node:http',
+      'node:net',
+      'node:os',
+      'node:path',
+      'node:url',
+      'vitest',
+    ]);
+    const seller = text(SELLER);
+    // The packages load in one place, after the guard is in; the seller writes only to its own output.
+    expect([...seller.matchAll(/\bimport\(([^)]*)\)/g)].map((m) => m[1])).toEqual([
+      "'express'",
+      "'@x402/core/server'",
+      "'@x402/evm/exact/server'",
+      "'@x402/express'",
+    ]);
+    const guard = seller.indexOf('installGuard().allow(facilitatorPort);');
+    expect(guard > 0 && guard < seller.indexOf('import(')).toBe(true);
+    expect(seller.includes("import { writeSync } from 'node:fs';")).toBe(true);
+    expect(seller.match(/\bwriteSync\([^,]*/g)).toEqual(['writeSync(1']);
+    expect(/process\.env|console/.test(seller)).toBe(false);
+    expect(/\bimport\s*\(/.test(text(HARNESS))).toBe(false);
+    for (const f of [SELLER, HARNESS]) {
+      expect(/\brequire\s*\(|\.key\b|\bmnemonic\b|\bxprv\b|homedir|privateKey|signTypedData/i.test(text(f)), f).toBe(
+        false,
+      );
+    }
+  });
 });
