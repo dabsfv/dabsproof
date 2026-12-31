@@ -1,11 +1,12 @@
-// The CLI, as a pure function so tests can call it. It reads only the manifests or log files named on
-// the command line and sends nothing anywhere. With --format json, standard output holds only the
+// The CLI, as a pure function so tests can call it. It reads only the manifests, log files or source
+// files named on the command line and sends nothing anywhere. With --format json, standard output holds only the
 // JSON document, whatever happens, and nothing is written to standard error.
 import { brand } from '@dabsproof/brand';
 import {
   analyse,
   buildInvalidManifestDocument,
   buildStaticReportDocument,
+  checkCodeFiles,
   checkLogFiles,
   isLogMarker,
   loadManifest,
@@ -13,6 +14,7 @@ import {
   type ReadResult,
   type ReportDocument,
   refusedJson,
+  renderCodeReport,
   renderHtml,
   renderJson,
   renderLogReport,
@@ -37,6 +39,10 @@ export const usage = (): string =>
 export const logsUsage = (): string =>
   `Usage: ${brand.cliName} check-logs <log-file>... --marker <word> [--format terminal|markdown|json|html]
 The marker is a word you put in your paid test request, for example in the query string. It needs at least 8 characters: letters, digits, hyphens and underscores only, starting with a letter or digit.`;
+
+/** The usage of check-code. An argument is never repeated back. */
+export const codeUsage = (): string =>
+  `Usage: ${brand.cliName} check-code <source-file>... [--format terminal|markdown|json|html]`;
 
 /** Takes --format out of the arguments first, so a JSON request is honoured even when the rest is wrong. */
 function takeFormat(argv: readonly string[]): { format: Format; rest: string[] } | null {
@@ -102,12 +108,28 @@ function runLogs(argv: readonly string[], readLog?: (path: string) => ReadResult
   return { stdout, stderr: '', exitCode: checked.report.exitCode };
 }
 
-/** readLog is for tests only: the command itself always reads the files named. */
-export function run(argv: readonly string[], readLog?: (path: string) => ReadResult): RunResult {
-  if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) {
-    return { stdout: `${usage()}\n${logsUsage()}\n`, stderr: '', exitCode: 0 };
+/** check-code followed by one or more files. */
+function runCode(argv: readonly string[], readCode?: (path: string) => ReadResult): RunResult {
+  const taken = takeFormat(argv);
+  const files = taken?.rest.slice(1) ?? [];
+  if (!taken || files.length === 0 || files.some((f) => f === '' || f.startsWith('--'))) {
+    return taken?.format === 'json'
+      ? { stdout: usageErrorJson(codeUsage()), stderr: '', exitCode: 2 }
+      : { stdout: '', stderr: `${codeUsage()}\n`, exitCode: 2 };
   }
-  if ((takeFormat(argv)?.rest ?? argv)[0] === 'check-logs') return runLogs(argv, readLog);
+  const checked = checkCodeFiles(files, readCode);
+  const stdout = renderCodeReport(brand.productName, checked, RENDER[taken.format]);
+  return { stdout, stderr: '', exitCode: checked.report.exitCode };
+}
+
+/** readNamed is for tests only: the command itself always reads the files named. */
+export function run(argv: readonly string[], readNamed?: (path: string) => ReadResult): RunResult {
+  if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) {
+    return { stdout: `${usage()}\n${logsUsage()}\n${codeUsage()}\n`, stderr: '', exitCode: 0 };
+  }
+  const command = (takeFormat(argv)?.rest ?? argv)[0];
+  if (command === 'check-logs') return runLogs(argv, readNamed);
+  if (command === 'check-code') return runCode(argv, readNamed);
   const taken = takeFormat(argv);
   if (!taken) return { stdout: '', stderr: `${usage()}\n`, exitCode: 2 };
   const { format, rest } = taken;

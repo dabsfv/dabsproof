@@ -302,7 +302,7 @@ exports[`JSON format > JSON Schema 1`] = `
           ],
         },
         "formatVersion": {
-          "const": 3,
+          "const": 4,
           "type": "number",
         },
         "information": {
@@ -401,7 +401,7 @@ exports[`JSON format > JSON Schema 1`] = `
           "type": "number",
         },
         "formatVersion": {
-          "const": 3,
+          "const": 4,
           "type": "number",
         },
         "issues": {
@@ -462,7 +462,7 @@ exports[`JSON format > JSON Schema 1`] = `
           "type": "number",
         },
         "formatVersion": {
-          "const": 3,
+          "const": 4,
           "type": "number",
         },
         "kind": {
@@ -497,7 +497,7 @@ exports[`JSON format > JSON Schema 1`] = `
           "type": "number",
         },
         "formatVersion": {
-          "const": 3,
+          "const": 4,
           "type": "number",
         },
         "kind": {
@@ -816,7 +816,7 @@ exports[`JSON format > JSON Schema 1`] = `
           ],
         },
         "formatVersion": {
-          "const": 3,
+          "const": 4,
           "type": "number",
         },
         "kind": {
@@ -1187,7 +1187,7 @@ exports[`JSON format > JSON Schema 1`] = `
           "type": "array",
         },
         "formatVersion": {
-          "const": 3,
+          "const": 4,
           "type": "number",
         },
         "kind": {
@@ -1233,6 +1233,394 @@ exports[`JSON format > JSON Schema 1`] = `
         "kind",
         "files",
         "markerLines",
+        "overall",
+        "exitCode",
+        "notes",
+        "checks",
+        "coverage",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "checks": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "checkId": {
+                "type": "string",
+              },
+              "fix": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "escalation": {
+                        "items": {
+                          "type": "string",
+                        },
+                        "type": "array",
+                      },
+                      "guidance": {
+                        "type": "string",
+                      },
+                      "notAFix": {
+                        "items": {
+                          "type": "string",
+                        },
+                        "type": "array",
+                      },
+                      "steps": {
+                        "items": {
+                          "type": "string",
+                        },
+                        "type": "array",
+                      },
+                      "summary": {
+                        "type": "string",
+                      },
+                      "whatSomeoneCouldDo": {
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "whatSomeoneCouldDo",
+                      "escalation",
+                      "summary",
+                      "steps",
+                      "guidance",
+                      "notAFix",
+                    ],
+                    "type": "object",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "results": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "emptySetting": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "notListed": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer",
+                            },
+                            "places": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "file": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 1,
+                                    "type": "integer",
+                                  },
+                                  "line": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 1,
+                                    "type": "integer",
+                                  },
+                                },
+                                "required": [
+                                  "file",
+                                  "line",
+                                ],
+                                "type": "object",
+                              },
+                              "minItems": 1,
+                              "type": "array",
+                            },
+                            "text": {
+                              "type": "string",
+                            },
+                          },
+                          "required": [
+                            "text",
+                            "places",
+                            "notListed",
+                          ],
+                          "type": "object",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                    },
+                    "fromRequest": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "file": {
+                            "maximum": 9007199254740991,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
+                          "line": {
+                            "maximum": 9007199254740991,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
+                        },
+                        "required": [
+                          "file",
+                          "line",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "fromRequestNotListed": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "label": {
+                      "type": "string",
+                    },
+                    "outcome": {
+                      "enum": [
+                        "found-a-problem",
+                        "found-no-problem",
+                        "could-not-verify",
+                        "not-applicable",
+                      ],
+                      "type": "string",
+                    },
+                    "severity": {
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                    "subCheckId": {
+                      "type": "string",
+                    },
+                    "text": {
+                      "type": "string",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                    "unclear": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "file": {
+                            "anyOf": [
+                              {
+                                "maximum": 9007199254740991,
+                                "minimum": 1,
+                                "type": "integer",
+                              },
+                              {
+                                "type": "null",
+                              },
+                            ],
+                          },
+                          "line": {
+                            "anyOf": [
+                              {
+                                "maximum": 9007199254740991,
+                                "minimum": 1,
+                                "type": "integer",
+                              },
+                              {
+                                "type": "null",
+                              },
+                            ],
+                          },
+                          "reason": {
+                            "enum": [
+                              "No source file was named.",
+                              "No place where a facilitator address is used was found.",
+                              "Environment files are never read.",
+                              "Files with a name that suggests a key are never read.",
+                              "The file could not be opened.",
+                              "This is not a file. Name each source file, never a folder.",
+                              "The file is larger than 1 MB.",
+                              "The file is compressed. Unpack it first.",
+                              "The file is not plain text.",
+                              "The file could not be read as JavaScript or TypeScript. It may use syntax this check does not read, or be nested too deeply.",
+                              "The file took too much work to read to the end.",
+                              "No address is given to the client here, or none may be given. The published client then uses a facilitator address built into it, which you did not choose.",
+                              "The published resource server is given no client here, or may be given none. It then makes one that uses a facilitator address built into it, which you did not choose.",
+                              "The address used here comes from the request, after a test that may limit what it can be. This check does not judge that test.",
+                              "Something in the request chooses which address is used here, or what comes after its host.",
+                              "The address used here comes from somewhere this check does not follow, such as another file, a function or its parameter.",
+                              "The client is used here in a way this check does not follow, or may not be the published client.",
+                              "This check could not tell whether the address fetched here is a facilitator address.",
+                              "An address that looks like a facilitator address is made here, and this check could not tell where it is used.",
+                              "The name of this file is not shown, because it may hold a value that must stay private.",
+                            ],
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "file",
+                          "line",
+                          "reason",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "unclearNotListed": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                  },
+                  "required": [
+                    "subCheckId",
+                    "title",
+                    "outcome",
+                    "label",
+                    "severity",
+                    "text",
+                    "fromRequest",
+                    "fromRequestNotListed",
+                    "unclear",
+                    "unclearNotListed",
+                    "emptySetting",
+                  ],
+                  "type": "object",
+                },
+                "type": "array",
+              },
+              "status": {
+                "type": "string",
+              },
+              "title": {
+                "type": "string",
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer",
+              },
+            },
+            "required": [
+              "checkId",
+              "title",
+              "version",
+              "status",
+              "results",
+              "fix",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
+        "coverage": {
+          "type": "string",
+        },
+        "exitCode": {
+          "anyOf": [
+            {
+              "const": 0,
+              "type": "number",
+            },
+            {
+              "const": 1,
+              "type": "number",
+            },
+            {
+              "const": 2,
+              "type": "number",
+            },
+          ],
+        },
+        "files": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "file": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer",
+              },
+              "linesRead": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null",
+                ],
+              },
+            },
+            "required": [
+              "file",
+              "name",
+              "linesRead",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
+        "formatVersion": {
+          "const": 4,
+          "type": "number",
+        },
+        "kind": {
+          "const": "code-report",
+          "type": "string",
+        },
+        "notes": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "overall": {
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string",
+            },
+            "outcome": {
+              "enum": [
+                "found-a-problem",
+                "found-no-problem",
+                "could-not-verify",
+                "not-applicable",
+              ],
+              "type": "string",
+            },
+          },
+          "required": [
+            "outcome",
+            "label",
+          ],
+          "type": "object",
+        },
+        "places": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+      },
+      "required": [
+        "formatVersion",
+        "kind",
+        "files",
+        "places",
         "overall",
         "exitCode",
         "notes",

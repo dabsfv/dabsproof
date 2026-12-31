@@ -44,8 +44,8 @@ const doc = (rs: readonly LiveCheckResult[]) => buildLiveReportDocument('Product
 const ok = (v: unknown) => ReportJsonSchema.safeParse(v).success;
 
 describe('the live-report kind', () => {
-  it('is format version 3', () => {
-    expect([REPORT_JSON_VERSION, doc([live()]).formatVersion]).toEqual([3, 3]);
+  it('is format version 4', () => {
+    expect([REPORT_JSON_VERSION, doc([live()]).formatVersion]).toEqual([4, 4]);
   });
 
   it.each([
@@ -79,7 +79,7 @@ describe('the live-report kind', () => {
         return rest;
       },
     },
-    { name: 'the wrong version', change: (j: Record<string, unknown>) => ({ ...j, formatVersion: 2 }) },
+    { name: 'the wrong version', change: (j: Record<string, unknown>) => ({ ...j, formatVersion: 3 }) },
     {
       name: 'a missing settlement path on a result that is not input-invalid',
       change: (j: ReturnType<typeof doc>) => ({
@@ -199,7 +199,7 @@ describe('the live-report kind', () => {
   it('refuses a static report kind that carries a live field', () => {
     const live1 = doc([live()]);
     const staticWithLive = {
-      formatVersion: 3,
+      formatVersion: 4,
       kind: 'report',
       manifest: 'm.json',
       routesRead: 0,

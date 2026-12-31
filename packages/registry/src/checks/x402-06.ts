@@ -11,7 +11,7 @@ import {
 
 export const x402_06 = {
   id: 'X402-06',
-  version: 3,
+  version: 4,
   status: 'experimental',
   title: "The seller checks the facilitator's answer",
   severity: 'medium',
@@ -23,7 +23,7 @@ export const x402_06 = {
   preconditions: ['ownership-verified', 'seller-uses-our-standin-facilitator', 'code-access'],
   appliesTo: { x402Versions: [2], schemes: ['exact'], networks: [BASE_SEPOLIA] },
   budget: { draft: true, requestsPerRoute: 8, burst: 0, routes: 1, payments: 2 },
-  evidence: ['request-record', 'settlement-receipt', 'config-finding'],
+  evidence: ['request-record', 'settlement-receipt', 'config-finding', 'code-citation'],
   outcomes: {
     'found-a-problem':
       'Your service sent paid content after the facilitator gave an error, or accepted an answer that did not show a settled payment.',
@@ -64,6 +64,13 @@ export const x402_06 = {
       id: 'X402-06.facilitator-config-source',
       title: "The facilitator's address comes only from your own settings",
       kind: 'static',
+      static: {
+        'found-a-problem':
+          "In at least one place, your code may build the facilitator's address from something in the request. Whoever sends the request may then be able to change where your service asks about payments. This check does not judge any test your code makes on the value first. This was found by reading the code; nothing was run.",
+        'found-no-problem': `In the files read, every facilitator address this check found is fixed in the code or comes from an environment setting. It looked for two things only: the published client, HTTPFacilitatorClient, and a fetch to an address that ends in /verify or /settle. ${COVERS_ONLY}`,
+        'could-not-verify':
+          'The files read did not show where every facilitator address comes from. The reasons are listed. This is not a finding about your service.',
+      },
     },
   ],
   references: [],
@@ -80,6 +87,12 @@ export const x402_06 = {
       date: '2026-12-29',
       change:
         'The live part .facilitator-error now counts a 502, 503 or 504 without paid content as a refusal, as well as a 402, both when the facilitator gives an error and when it gives no answer. A plain 500 is still could not verify, and a reply that carries paid content is still a problem. Its found no problem text says so. The other texts and the .standin-always-valid part are unchanged.',
+    },
+    {
+      version: 4,
+      date: '2026-12-31',
+      change:
+        'The static part .facilitator-config-source now has its own texts for found a problem, found no problem and could not verify. It reads source files the seller names, finds where a facilitator address is used, and follows that address back inside the same file. The evidence list now has code-citation. The live parts and the other texts are unchanged.',
     },
   ],
 } satisfies CheckInput;

@@ -1,5 +1,5 @@
 {
-  "formatVersion": 3,
+  "formatVersion": 4,
   "kind": "report",
   "manifest": "hd-moved.json",
   "routesRead": 8,

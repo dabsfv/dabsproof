@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -192,7 +192,7 @@ describe('step 1.4: with --format json, standard output holds only the JSON docu
     expect(r.stderr).toBe('');
     expect(r.stdout.endsWith('}\n')).toBe(true);
     const doc = JSON.parse(r.stdout);
-    expect(doc.formatVersion).toBe(3);
+    expect(doc.formatVersion).toBe(4);
     expect(doc.kind).toBe(kind);
     expect(doc.exitCode).toBe(code);
   };
@@ -311,7 +311,7 @@ describe('check-logs (X402-05.logging)', () => {
       run(['check-logs', 'app.log', '--marker', MARKER, '--format', 'json'], inMemory(`${CLEAN}h=${header}\n`)).stdout,
     );
     expect([json.formatVersion, json.kind, json.checks[0].results[0].payments]).toEqual([
-      3,
+      4,
       'log-report',
       [{ file: 1, line: 2 }],
     ]);
@@ -355,10 +355,85 @@ describe('check-logs (X402-05.logging)', () => {
     expect([json.exitCode, json.stderr, JSON.parse(json.stdout).kind]).toEqual([2, '', 'usage-error']);
   });
 
-  it('--help names both commands, and the usage of check is unchanged', () => {
+  it('--help names all three commands, and the usage of check is unchanged', () => {
     const help = run(['--help']).stdout;
     expect(help).toContain(' check <manifest.json> [--previous');
     expect(help).toContain(' check-logs <log-file>... --marker <word>');
-    expect(run(['check']).stderr).not.toContain('check-logs');
+    expect(help).toContain(' check-code <source-file>... [--format');
+    expect(run(['check']).stderr).not.toMatch(/check-(logs|code)/);
+  });
+});
+
+describe('check-code (X402-06.facilitator-config-source)', () => {
+  const ALL_FORMATS = ['terminal', 'markdown', 'json', 'html'];
+  const IMPORT = "import { HTTPFacilitatorClient } from '@x402/core/server';\n";
+  let dir = '';
+  const file = (name: string) => join(dir, name);
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'check-code-'));
+    writeFileSync(
+      file('clean.ts'),
+      `${IMPORT}const c: object = new HTTPFacilitatorClient({ url: process.env.PLOVER! });\n`,
+    );
+    writeFileSync(
+      file('fault.js'),
+      `${IMPORT}app.get('/api/paid', (req, res) => {\n  new HTTPFacilitatorClient({ url: req.query.plover });\n});\n`,
+    );
+    writeFileSync(file('none.js'), `${IMPORT}new HTTPFacilitatorClient();\n`);
+    writeFileSync(file('deep.ts'), `const a = ${'['.repeat(50_000)}${']'.repeat(50_000)};\n`);
+    writeFileSync(file('large.js'), ' '.repeat(1024 * 1024 + 1));
+    const mark = JSON.stringify(file('mark'));
+    const leaves = `import { writeFileSync } from 'node:fs';\nwriteFileSync(${mark}, 'ran');\nprocess.exit(9);\n`;
+    for (const name of ['mark.mjs', 'mark.ts']) writeFileSync(file(name), leaves);
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('the built command: exit 0, 1 and 2 in every format, with nothing on standard error, not even a warning', () => {
+    for (const format of ALL_FORMATS) {
+      for (const [name, code] of [
+        ['clean.ts', 0],
+        ['fault.js', 1],
+        ['none.js', 2],
+      ] as const) {
+        const r = spawn('check-code', file(name), '--format', format);
+        expect([r.status, r.stderr], `${name} ${format}`).toEqual([code, '']);
+        expect(r.stdout).toContain(name);
+        expect(r.stdout).not.toContain(dir);
+        expect(r.stdout).not.toMatch(/plover|api\/paid/i);
+      }
+    }
+  });
+
+  it('names the file and the line of the fault, and nothing else from the file', () => {
+    const json = JSON.parse(spawn('check-code', file('clean.ts'), file('fault.js'), '--format', 'json').stdout);
+    expect([json.formatVersion, json.kind, json.places]).toEqual([4, 'code-report', 2]);
+    const result = json.checks[0].results[0];
+    expect(result.fromRequest).toEqual([{ file: 2, line: 3 }]);
+    expect(result.emptySetting.places).toEqual([{ file: 1, line: 2 }]);
+  });
+
+  it('a file nested very deeply, one that is too large, an environment file and a missing one exit 2 with no crash', () => {
+    for (const name of ['deep.ts', 'large.js', 'missing.js', '.env']) {
+      const r = spawn('check-code', file('clean.ts'), file(name));
+      expect([r.status, r.stderr], name).toEqual([2, '']);
+      expect(r.stdout).toContain('could not verify');
+    }
+  });
+
+  it('the files are read as text and never run', () => {
+    const r = spawn('check-code', file('mark.mjs'), file('mark.ts'));
+    expect([r.status, r.stderr]).toEqual([2, '']);
+    expect(existsSync(file('mark'))).toBe(false);
+  });
+
+  it('usage errors: no file, or an unknown option; an argument is never repeated back', () => {
+    for (const args of [[], ['--plover'], ['a.js', '--plover', 'b'], ['a.js', '--format', 'pdf'], ['']]) {
+      const r = run(['check-code', ...args]);
+      expect([r.exitCode, r.stdout], args.join(' ')).toEqual([2, '']);
+      expect(r.stderr).toContain('check-code <source-file>...');
+      expect(r.stderr).not.toContain('plover');
+    }
+    const json = run(['--format', 'json', 'check-code']);
+    expect([json.exitCode, json.stderr, JSON.parse(json.stdout).kind]).toEqual([2, '', 'usage-error']);
   });
 });

@@ -1,5 +1,6 @@
 // Every fixed sentence the report prints. pnpm lint:wording checks all of them.
 import { MANIFEST_TEXT } from '../manifest/messages.js';
+import type { CodeProblem } from '../material/check-code.js';
 import type { LogProblem } from '../material/check-logs.js';
 import { LIVE_NOTE_TEXT, type LiveSettlementLabel } from '../results/live.js';
 
@@ -130,6 +131,51 @@ export const LOG_PROBLEM_TEXT: Readonly<Record<LogProblem, string>> = Object.fre
   'name-withheld': 'The name of this file is not shown, because it may hold a value that must stay private.',
 });
 
+/** Fixed text for a report on source files. The words for a place are the log report's. */
+export const CODE_REPORT_TEXT = Object.freeze({
+  codeReportTitle: 'code check report',
+  source: 'This report comes from reading the source files you named. Nothing was run.',
+  fromCode: 'Found by reading the source files you named, not from a live run.',
+  filesHeading: 'Source files named:',
+  placesLabel: 'Places found where a facilitator address is used:',
+  requestHeading: 'Places where the address may come from the request:',
+  emptySettingHeading:
+    'In these places the address comes from an environment setting. If that setting is empty or missing, the published client uses a facilitator address built into it, which you did not choose. This is information, not a finding:',
+  coverage:
+    'This report covers only the source files named. They were read on this computer as text, and nothing was sent to any server. Other files, and the values of your settings, were not looked at.',
+});
+
+/** One plain sentence for each reason something in the source files could not be judged. */
+export const CODE_PROBLEM_TEXT: Readonly<Record<CodeProblem, string>> = Object.freeze({
+  'no-files': 'No source file was named.',
+  'no-place': 'No place where a facilitator address is used was found.',
+  'env-refused': MANIFEST_TEXT.envRefused,
+  'key-refused': LOG_PROBLEM_TEXT['key-refused'],
+  'cannot-open': LOG_PROBLEM_TEXT['cannot-open'],
+  'not-a-file': 'This is not a file. Name each source file, never a folder.',
+  'too-large': 'The file is larger than 1 MB.',
+  compressed: LOG_PROBLEM_TEXT.compressed,
+  'not-text': LOG_PROBLEM_TEXT['not-text'],
+  'cannot-parse':
+    'The file could not be read as JavaScript or TypeScript. It may use syntax this check does not read, or be nested too deeply.',
+  incomplete: LOG_PROBLEM_TEXT.incomplete,
+  'no-url':
+    'No address is given to the client here, or none may be given. The published client then uses a facilitator address built into it, which you did not choose.',
+  'no-client':
+    'The published resource server is given no client here, or may be given none. It then makes one that uses a facilitator address built into it, which you did not choose.',
+  'request-tested':
+    'The address used here comes from the request, after a test that may limit what it can be. This check does not judge that test.',
+  'request-picks': 'Something in the request chooses which address is used here, or what comes after its host.',
+  'not-followed':
+    'The address used here comes from somewhere this check does not follow, such as another file, a function or its parameter.',
+  'client-not-followed':
+    'The client is used here in a way this check does not follow, or may not be the published client.',
+  'fetch-not-followed': 'This check could not tell whether the address fetched here is a facilitator address.',
+  'address-not-followed':
+    'An address that looks like a facilitator address is made here, and this check could not tell where it is used.',
+  'name-withheld': LOG_PROBLEM_TEXT['name-withheld'],
+});
+
 /** One plain line for each settlement label, shown after "Settlement path:". */
 export const SETTLEMENT_PATH_TEXT: Readonly<Record<LiveSettlementLabel, string>> = Object.freeze({
   'public-facilitator': 'Through a public facilitator (the payment service that checks and settles payments).',
@@ -139,8 +185,8 @@ export const SETTLEMENT_PATH_TEXT: Readonly<Record<LiveSettlementLabel, string>>
 });
 
 /**
- * Every fixed sentence a seller can read: the static report text, the manifest messages, the log report
- * text, and the live report text, settlement lines and note sentences.
+ * Every fixed sentence a seller can read: the static report text, the manifest messages, the log and code
+ * report text, and the live report text, settlement lines and note sentences.
  */
 export const reportSentences = (): string[] => [
   ...Object.values(REPORT_TEXT),
@@ -149,6 +195,8 @@ export const reportSentences = (): string[] => [
   ...Object.values(ROUTE_TERMS_TEXT),
   ...Object.values(LOG_REPORT_TEXT),
   ...Object.values(LOG_PROBLEM_TEXT),
+  ...Object.values(CODE_REPORT_TEXT),
+  ...Object.values(CODE_PROBLEM_TEXT),
   ...Object.values(SETTLEMENT_PATH_TEXT),
   ...Object.values(LIVE_NOTE_TEXT),
 ];

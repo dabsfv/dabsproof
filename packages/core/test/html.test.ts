@@ -1,11 +1,11 @@
-// The HTML renderer, for every report case, static, live and log: a page that loads nothing, with one fixed
+// The HTML renderer, for every report case, static, live, log and code: a page that loads nothing, with one fixed
 // style block named by its hash, and no words of its own. A hostile document shows that every value
 // from the report is escaped and only ever appears as element text.
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { type Block, type Line, lintWording, type ReportDocument, renderHtml } from '../src/index.js';
 import { STYLE, STYLE_HASH } from '../src/report/html.js';
-import { CASES, LIVE_CASES, LOG_CASES } from './golden-cases.js';
+import { CASES, CODE_CASES, LIVE_CASES, LOG_CASES } from './golden-cases.js';
 
 /** The five entities the renderer writes, turned back into their characters (&amp; last). */
 const decode = (s: string) =>
@@ -79,7 +79,7 @@ describe('renderHtml, every report case', () => {
     for (const t of ['url(', '@import', 'http:', 'https:', '<', '@font-face']) expect(STYLE.includes(t), t).toBe(false);
   });
 
-  for (const c of [...CASES, ...LIVE_CASES, ...LOG_CASES]) {
+  for (const c of [...CASES, ...LIVE_CASES, ...LOG_CASES, ...CODE_CASES]) {
     describe(c.name, () => {
       const doc = c.doc();
       const html = renderHtml(doc);

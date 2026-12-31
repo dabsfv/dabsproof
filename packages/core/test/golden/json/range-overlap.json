@@ -1,5 +1,5 @@
 {
-  "formatVersion": 3,
+  "formatVersion": 4,
   "kind": "report",
   "manifest": "range-overlap.json",
   "routesRead": 4,

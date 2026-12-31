@@ -1,0 +1,51 @@
+{
+  "formatVersion": 4,
+  "kind": "code-report",
+  "files": [
+    {
+      "file": 1,
+      "name": "server.ts",
+      "linesRead": 80
+    }
+  ],
+  "places": 0,
+  "overall": {
+    "outcome": "could-not-verify",
+    "label": "could not verify"
+  },
+  "exitCode": 2,
+  "notes": [
+    "This report comes from reading the source files you named. Nothing was run."
+  ],
+  "checks": [
+    {
+      "checkId": "X402-06",
+      "title": "The seller checks the facilitator's answer",
+      "version": 4,
+      "status": "experimental",
+      "results": [
+        {
+          "subCheckId": "X402-06.facilitator-config-source",
+          "title": "The facilitator's address comes only from your own settings",
+          "outcome": "could-not-verify",
+          "label": "could not verify",
+          "severity": null,
+          "text": "The files read did not show where every facilitator address comes from. The reasons are listed. This is not a finding about your service.",
+          "fromRequest": [],
+          "fromRequestNotListed": 0,
+          "unclear": [
+            {
+              "file": null,
+              "line": null,
+              "reason": "No place where a facilitator address is used was found."
+            }
+          ],
+          "unclearNotListed": 0,
+          "emptySetting": null
+        }
+      ],
+      "fix": null
+    }
+  ],
+  "coverage": "This report covers only the source files named. They were read on this computer as text, and nothing was sent to any server. Other files, and the values of your settings, were not looked at."
+}

@@ -33,7 +33,7 @@ export type Block =
   | { type: 'h3'; text: Line }
   | { type: 'rule' };
 
-export const REPORT_JSON_VERSION = 3;
+export const REPORT_JSON_VERSION = 4;
 
 export interface JsonRoute {
   route: string;
@@ -242,7 +242,7 @@ function resultBlocks(entry: CheckEntry, r: CheckResult, all: CheckResult[], sho
   return { blocks, json };
 }
 
-/** The fix section; from is the sentence that says where the finding came from (manifest, live run or logs). */
+/** The fix section; from is the sentence that says where the finding came from (manifest, live run, logs or code). */
 export function fixBlocks(entry: CheckEntry, from: string): { blocks: Block[]; json: NonNullable<JsonCheck['fix']> } {
   const rem = entry.remediation;
   const escalation = (entry.escalation ?? []).map((e) => `${T.escalationLead} ${e.to} ${T.escalationIf} ${e.when}.`);

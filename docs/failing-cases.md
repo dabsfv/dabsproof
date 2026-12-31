@@ -23,11 +23,11 @@ Read this first:
     one that expects the usual result from the seller with the setting off. If either is missing, the cell
     is not yes.
   - **sample lists only:** the check's logic is built and tested with a problem case and a no-problem case
-    on made-up route lists or log files, but never against a running seller with a planted fault.
+    on made-up route lists, log files or code samples, but never against a running seller with a planted fault.
   - **no:** not built, or no problem case exists.
 - **Tests:** for a yes, the file with the failing case, then the file with the usual seller. Sometimes they
-  are one file. For sample lists only, the files that test the logic on made-up route lists
-  or log files.
+  are one file. For sample lists only, the files that test the logic on made-up route lists, log files or
+  code samples.
 - **Seller setting:** the switch that plants the fault.
 - **Not covered:** what the failing case does not show.
 
@@ -44,7 +44,7 @@ change.
 | --- | --- | --- | --- | --- |
 | `X402-01.burst` | yes | `packages/runner/test/x402-01-settle-after.fork.test.mjs`; usual seller: `packages/runner/test/x402-01.fork.test.mjs` | Serves after the facilitator's check and settles 2 seconds later (`DEMO_SETTLE_ORDER=after`) | One planted fault only. The test pins the result and its reason, not how many copies were served. A seller that settles before serving but keeps no record of used payments is not built. |
 | `X402-01.late-replay` | yes | `packages/runner/test/x402-01-repeat-payment.fork.test.mjs`; usual seller: `packages/runner/test/x402-01.fork.test.mjs` | Serves a payment it has already been paid with again (`DEMO_REPEAT_PAYMENT=serve`) | One repeat, sent straight after the paid copy. How a facilitator's settle answers a repeated payment. |
-| `X402-02.code-order` | no | none | none | Not built. Nothing reads a seller's code. |
+| `X402-02.code-order` | no | none | none | Not built. No check reads a seller's code for this. |
 | `X402-02.balance-race` | yes | `packages/runner/test/x402-02.fork.test.mjs`, both cases | Serves before it settles (`DEMO_SETTLE_ORDER=after`), with a buyer wallet funded for one payment | The same planted fault as the burst row. Never run with a public facilitator. |
 | `X402-03.cross-route` | yes | `packages/runner/test/x402-03-cross.fork.test.mjs`, both cases | Two routes share one receiving address (`DEMO_PAYTO=shared`) | One pair of routes on one seller. The static half is tested on made-up route lists only, in `packages/core/test/x402-03.test.ts`. |
 | `X402-03.dup-index` | sample lists only | `packages/core/test/x402-03.test.ts`; `packages/core/test/static-1-3.test.ts` | none | No running seller was tested. |
@@ -62,7 +62,7 @@ change.
 | `X402-05.logging` | sample lists only | `packages/core/test/log-payments.test.ts`; `packages/cli/test/cli.test.ts` | none | Made-up log files only, with payments made up when the tests run. No running seller was tested. Two payment forms only, the `exact` form with an EIP-3009 authorisation and the Permit2 form. |
 | `X402-06.standin-always-valid` | yes | `packages/runner/test/probe.e2e.test.mjs`, both cases | The usual demo seller trusts whatever its facilitator approves, so here the usual seller is the one with the fault. The contrast is a seller that first checks that the payment names the route's terms (`DEMO_PAYMENT_CHECK=strict`). | A stand-in facilitator and a made-up payment only, never a real facilitator. |
 | `X402-06.facilitator-error` | yes | `packages/runner/test/probe.e2e.test.mjs`, both cases | Treats a facilitator error or no answer as paid (`DEMO_FACILITATOR_ERROR=paid`) | A stand-in only, and only an error and a timeout. Against the seller that checks terms first, the error path is never reached, so the result there is could not verify. |
-| `X402-06.facilitator-config-source` | no | none | none | Not built. |
+| `X402-06.facilitator-config-source` | sample lists only | `packages/core/test/facilitator-source.test.ts`; `packages/core/test/facilitator-source-hostile.test.ts`; `packages/cli/test/cli.test.ts` | none | Made-up code samples only. No running seller was tested. Two shapes only: the published client, and a fetch to an address that ends in /verify or /settle. An address is followed inside one file only. |
 | `X402-07.burst-over-cap` | no | none | none | Not built. |
 | `X402-07.single-over-remaining` | no | none | none | Not built. |
 | `X402-09.invalid-signature` | yes | `packages/runner/test/x402-09-invalid-signature.fork.test.mjs`, both cases | Counts any 200 from the facilitator's verify and settle as paid, whatever the reply says (`DEMO_VERIFY_READ=status`) | One planted fault only. An expired payment, another payee, another asset, another network, and any outside seller are not covered. A payment for less than the terms ask has its own row, the next one. |

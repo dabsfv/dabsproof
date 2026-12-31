@@ -74,6 +74,9 @@ importers:
       '@dabsproof/registry':
         specifier: workspace:*
         version: link:../registry
+      acorn:
+        specifier: 8.19.0
+        version: 8.19.0
       zod:
         specifier: 4.6.7
         version: 4.6.7

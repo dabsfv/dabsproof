@@ -45,7 +45,7 @@
     "subChecks": ["X402-05.duplicate-header", "X402-05.legacy-header", "X402-05.logging"]
   },
   "X402-06": {
-    "version": 3,
+    "version": 4,
     "status": "experimental",
     "kind": "both",
     "severity": "medium",

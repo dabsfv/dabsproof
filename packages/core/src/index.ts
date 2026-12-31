@@ -31,6 +31,13 @@ export {
 } from './manifest/schema.js';
 export { serialiseManifest } from './manifest/serialise.js';
 export {
+  type CodeCheck,
+  type CodeProblem,
+  type CodeReport,
+  type CodeUnclear,
+  checkCodeFiles,
+} from './material/check-code.js';
+export {
   checkLogFiles,
   isLogMarker,
   type LogCheck,
@@ -40,8 +47,17 @@ export {
   type LogReport,
   type LogUnclear,
 } from './material/check-logs.js';
+export {
+  findFacilitatorSources,
+  MAX_WORK,
+  SOURCE_PROBLEMS,
+  type SourceFindings,
+  type SourceProblem,
+} from './material/facilitator-source.js';
 export { findLogPayments, type LogFindings } from './material/log-payments.js';
+export { MAX_SOURCE_BYTES, type ParsedSource, parseSource } from './material/parse-source.js';
 export { MAX_TEXT_BYTES, type ReadProblem, type ReadResult, readNamedText } from './material/read-text.js';
+export { buildCodeReportDocument, type CodeReportJson, renderCodeReport } from './report/code.js';
 export {
   type Block,
   buildInvalidManifestDocument,
@@ -74,7 +90,15 @@ export {
   renderLogReport,
 } from './report/material.js';
 export { renderTerminal } from './report/terminal.js';
-export { LOG_PROBLEM_TEXT, LOG_REPORT_TEXT, REPORT_TEXT, ROUTE_TERMS_TEXT, reportSentences } from './report/text.js';
+export {
+  CODE_PROBLEM_TEXT,
+  CODE_REPORT_TEXT,
+  LOG_PROBLEM_TEXT,
+  LOG_REPORT_TEXT,
+  REPORT_TEXT,
+  ROUTE_TERMS_TEXT,
+  reportSentences,
+} from './report/text.js';
 export {
   LIVE_NOTE_CODES,
   LIVE_NOTE_TEXT,

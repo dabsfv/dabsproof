@@ -1,5 +1,5 @@
 {
-  "formatVersion": 3,
+  "formatVersion": 4,
   "kind": "live-report",
   "service": "127.0.0.1:4319",
   "overall": {
@@ -20,7 +20,7 @@
     {
       "checkId": "X402-06",
       "title": "The seller checks the facilitator's answer",
-      "version": 3,
+      "version": 4,
       "status": "experimental",
       "results": [
         {

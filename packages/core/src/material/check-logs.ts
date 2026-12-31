@@ -60,9 +60,9 @@ export const isLogMarker = (word: unknown): word is string =>
 /** At most this many private values are kept for the check of the output; past it, no file name is shown. */
 const MAX_SECRETS = 4_000;
 
-const fileNameOf = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? '';
+export const fileNameOf = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? '';
 
-function countLines(text: string): number {
+export function countLines(text: string): number {
   let n = 0;
   for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) n++;
   return text === '' || text.endsWith('\n') ? n : n + 1;
@@ -86,6 +86,12 @@ function look(text: string, onSecret: (value: string) => void): LogFindings {
   } catch {
     return { payments: [], loneSignatures: [], cutShort: [], incomplete: true };
   }
+}
+
+/** True when what was typed as a file name may itself hold a payment, so that it must not be shown. */
+export function mayHoldPayment(typed: string, onSecret: (value: string) => void): boolean {
+  const found = look(typed, onSecret);
+  return found.incomplete || [found.payments, found.loneSignatures, found.cutShort].some((l) => l.length > 0);
 }
 
 /** The check. read is how a named file is read; a test may give its own, so that no payment is ever in a file. */
@@ -113,10 +119,7 @@ export function checkLogFiles(
   paths.forEach((path, i) => {
     const file = i + 1;
     // A payment typed in place of a file name must not be shown either.
-    const typed = look(path, remember);
-    if (typed.incomplete || [typed.payments, typed.loneSignatures, typed.cutShort].some((l) => l.length > 0)) {
-      withheld.add(file);
-    }
+    if (mayHoldPayment(path, remember)) withheld.add(file);
     const got = read(path);
     if (!got.ok) {
       lines.push(null);

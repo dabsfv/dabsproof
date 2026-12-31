@@ -2,7 +2,7 @@
 // It shows fixed sentences, file names, line numbers and counts, and nothing else from a file. The rendered
 // text is checked against the run's private values before it is returned.
 import { OUTCOME_LABEL, type Outcome } from '@dabsproof/registry';
-import type { LogCheck, LogPlace, LogReport, LogUnclear } from '../material/check-logs.js';
+import type { LogCheck, LogFile, LogPlace, LogReport, LogUnclear } from '../material/check-logs.js';
 import {
   type Block,
   entryFor,
@@ -55,7 +55,33 @@ export interface LogReportJson {
 
 const text = (t: string): Segment => ({ t });
 /** A file name as shown: no control characters, line breaks or backticks. */
-const shown = (name: string): string => name.replace(/[\p{C}\p{Zl}\p{Zp}`]/gu, '?');
+export const shown = (name: string): string => name.replace(/[\p{C}\p{Zl}\p{Zp}`]/gu, '?');
+
+/** "file 2 of 3, app.log, line 12": the place as well as the name, because many files share a name. */
+export function placeLine(files: readonly LogFile[], p: { file: number | null; line: number | null }): Line {
+  if (p.file === null) return [text(T.allFiles)];
+  const name = files[p.file - 1]?.name ?? null;
+  return [
+    text(`${T.fileLabel} ${p.file} ${T.ofLabel} ${files.length}, `),
+    name === null ? text(T.nameWithheld) : { t: shown(name), code: true },
+    ...(p.line === null ? [] : [text(`, ${T.lineLabel} ${p.line}`)]),
+  ];
+}
+
+/** A heading and its list, with a count of what is not listed; nothing at all when the list is empty. */
+export function listOf(lead: string, items: Line[], more: number): Block[] {
+  if (items.length === 0) return [];
+  const list: Block = { type: 'list', lead: [text(lead)], items };
+  return more > 0 ? [list, { type: 'para', text: [text(`${T.moreLabel} ${more}`)] }] : [list];
+}
+
+/** What to list as unclear. Reasons about whole files, or all of them, come first, so no long list hides one. */
+export function unclearToList<U extends { line: number | null }>(all: readonly U[]): { listed: U[]; more: number } {
+  const ordered = [...all].sort((a, b) => Number(a.line !== null) - Number(b.line !== null));
+  const wholeFiles = ordered.filter((u) => u.line === null).length;
+  const listed = ordered.slice(0, Math.max(MAX_LISTED, wholeFiles));
+  return { listed, more: ordered.length - listed.length };
+}
 
 export function buildLogReportDocument(productName: string, report: LogReport): ReportDocument<LogReportJson> {
   const entry = entryFor('X402-05');
@@ -66,31 +92,10 @@ export function buildLogReportDocument(productName: string, report: LogReport): 
   const severity = outcome === 'found-a-problem' ? entry.severity : null;
   const sentence = sub.static[outcome] ?? entry.outcomes[outcome];
 
-  /** "file 2 of 3, app.log, line 12": the place as well as the name, because many files share a name. */
-  const place = (p: { file: number | null; line: number | null }): Line => {
-    if (p.file === null) return [text(T.allFiles)];
-    const name = report.files[p.file - 1]?.name ?? null;
-    return [
-      text(`${T.fileLabel} ${p.file} ${T.ofLabel} ${report.files.length}, `),
-      name === null ? text(T.nameWithheld) : { t: shown(name), code: true },
-      ...(p.line === null ? [] : [text(`, ${T.lineLabel} ${p.line}`)]),
-    ];
-  };
-  const list = (lead: string, items: Line[], more: number): Block[] =>
-    items.length === 0
-      ? []
-      : [
-          { type: 'list', lead: [text(lead)], items },
-          ...(more > 0 ? [{ type: 'para', text: [text(`${T.moreLabel} ${more}`)] } as Block] : []),
-        ];
-
+  const place = (p: { file: number | null; line: number | null }) => placeLine(report.files, p);
   const payments: LogPlace[] = report.payments.slice(0, MAX_LISTED);
   const paymentsNotListed = report.payments.length - payments.length;
-  // Reasons about whole files, or all of them, come first, so that a long list of lines never hides one.
-  const ordered = [...report.unclear].sort((a, b) => Number(a.line !== null) - Number(b.line !== null));
-  const wholeFiles = ordered.filter((u) => u.line === null).length;
-  const unclear: LogUnclear[] = ordered.slice(0, Math.max(MAX_LISTED, wholeFiles));
-  const unclearNotListed = ordered.length - unclear.length;
+  const { listed: unclear, more: unclearNotListed } = unclearToList<LogUnclear>(report.unclear);
 
   const heading = `X402-05.logging: ${label}${severity ? ` (${REPORT_TEXT.severityLabel} ${severity})` : ''}`;
   const fix = outcome === 'found-a-problem' ? fixBlocks(entry, T.fromLogs) : null;
@@ -99,7 +104,7 @@ export function buildLogReportDocument(productName: string, report: LogReport): 
     blocks: [
       { type: 'title', text: [text(`${productName} ${T.logReportTitle}`)] },
       { type: 'para', text: [text(T.source)] },
-      ...list(
+      ...listOf(
         T.filesHeading,
         report.files.map((f, i) => [
           ...place({ file: i + 1, line: null }),
@@ -116,8 +121,8 @@ export function buildLogReportDocument(productName: string, report: LogReport): 
       { type: 'h3', text: [text(heading)] },
       { type: 'para', text: [text(sub.title)] },
       { type: 'para', text: [text(sentence)] },
-      ...list(T.paymentsHeading, payments.map(place), paymentsNotListed),
-      ...list(
+      ...listOf(T.paymentsHeading, payments.map(place), paymentsNotListed),
+      ...listOf(
         T.unclearHeading,
         unclear.map((u) => [...place(u), text(`: ${LOG_PROBLEM_TEXT[u.problem]}`)]),
         unclearNotListed,

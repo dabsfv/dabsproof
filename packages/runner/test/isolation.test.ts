@@ -3457,7 +3457,7 @@ describe('isolation: the bench stand-in', () => {
   });
 });
 
-describe('isolation: the log check', () => {
+describe('isolation: the log check and the code check', () => {
   const core = new URL('../../core/src/', import.meta.url);
   const source = (f: string) => readFileSync(new URL(f, core), 'utf8');
   const importsOf = (f: string) =>
@@ -3475,13 +3475,48 @@ describe('isolation: the log check', () => {
       '@dabsproof/registry',
     ],
     'report/material.ts': ['../material/check-logs.js', './document.js', './text.js', '@dabsproof/registry'],
+    'material/parse-source.ts': ['acorn', 'acorn', 'node:module'],
+    'material/facilitator-source.ts': ['./parse-source.js'],
+    'material/check-code.ts': [
+      '../evidence/logger.js',
+      '../evidence/run-context.js',
+      '../static/analyse.js',
+      './check-logs.js',
+      './facilitator-source.js',
+      './parse-source.js',
+      './read-text.js',
+      '@dabsproof/registry',
+    ],
+    'report/code.ts': [
+      '../material/check-code.js',
+      '../material/check-logs.js',
+      './document.js',
+      './material.js',
+      './text.js',
+      '@dabsproof/registry',
+    ],
   };
 
-  it('its four files import only these modules: one reads files, and none can write, send, start a program or print', () => {
+  it('their files import only these modules: one reads files, and none can write, send, start a program or print', () => {
     for (const [file, imports] of Object.entries(PINNED)) {
       expect(importsOf(file), file).toEqual(imports);
       // Code only: a comment may say console.log.
-      const text = source(file).replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+      let text = source(file).replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+      // The finder looks for these words in a seller's code, so it holds them, but only inside quotes and patterns.
+      if (file === 'material/facilitator-source.ts') {
+        text = text.replaceAll('/^(?:node:)?process$/', '').replace(/'[^'\n]*'/g, "''");
+      }
+      // The parser step holds back one warning of Node's while it removes types, and puts the function back.
+      if (file === 'material/parse-source.ts') {
+        expect(text.match(/\bprocess\b[.\w]*/g)).toEqual([
+          'process.emitWarning',
+          'process.emitWarning',
+          'process',
+          'process.emitWarning',
+          'process.emitWarning',
+        ]);
+        text = text.replace(/\bprocess\b/g, '');
+      }
       expect(
         /\bimport\s*\(|\brequire\b|\beval\b|\bnew Function\b|\bprocess\b|\bconsole\b|\bfetch\b|\bglobalThis\b/.test(
           text,
@@ -3493,6 +3528,17 @@ describe('isolation: the log check', () => {
       "import { closeSync, fstatSync, openSync, readSync, realpathSync, statSync } from 'node:fs';",
     );
     expect(source('material/read-text.ts').match(/\bopenSync\([^)]*\)/g)).toEqual(["openSync(real, 'r')"]);
+  });
+
+  it('one file names the parser and the type remover, and no core file loads code by a name it is given', () => {
+    const files = readdirSync(core, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'));
+    expect(files.length).toBeGreaterThan(20);
+    const naming = files.filter((f) => /'acorn'|stripTypeScriptTypes/.test(source(f)));
+    expect(naming).toEqual(['material/parse-source.ts']);
+    expect(source('material/parse-source.ts')).toContain("import { stripTypeScriptTypes } from 'node:module';");
+    expect(source('material/parse-source.ts')).toContain("{ mode: 'strip' }");
+    // import type { ... } from is fine; import( and node:vm would run something.
+    for (const f of files) expect(/\bimport\((?!\) gives)|node:vm|createRequire/.test(source(f)), f).toBe(false);
   });
 
   it('the command itself always reads the files named: only tests hand run a reader', () => {

@@ -33,7 +33,7 @@ test seller on an outside site.
 | Pay for one route, or one query string, and use the payment on another | [X402-03](checks/x402-03.md) | Live-tested on the demo seller; cross-route also on our own outside test seller; six static parts built, one gives information only, one not built |
 | Get a paid reply from a shared cache without paying | [X402-04](checks/x402-04.md) | Live-tested on the demo seller and on our own outside test seller, with no real cache |
 | Send two different payments in one request, or use a payment taken from a log | [X402-05](checks/x402-05.md) | Live-tested on the demo seller only, on this computer; static part built, tested on made-up log files only |
-| Get content from a seller that trusts whatever its facilitator says, or that treats a facilitator error as paid | [X402-06](checks/x402-06.md) | Live-tested on the demo seller; static part not built |
+| Get content from a seller that trusts whatever its facilitator says, or that treats a facilitator error as paid | [X402-06](checks/x402-06.md) | Live-tested on the demo seller; static part built, tested on made-up code samples only |
 | Go over a pay-by-use cap | [X402-07](checks/x402-07.md) | Not tested |
 | Get content with a payment whose signature is not valid, or with a correctly signed payment for less than the route asks | [X402-09](checks/x402-09.md) | Live-tested on the demo seller on a local fork only; never on an outside seller |
 
@@ -62,7 +62,8 @@ those four items, so it does not show what else the protocol offers. See
 ## How to read a result
 
 - **Found a problem:** the check saw the thing it was looking for. A static result comes from the route
-  manifest or the log files a seller names, with no payment sent, so it has not been confirmed on the service.
+  manifest, the log files or the source files a seller names, with no payment sent, so it has not been
+  confirmed on the service.
 - **Found no problem:** the check did not see it, in what it tried. It says nothing about anything else.
 - **Could not verify:** the check could not finish, could not read the result clearly, or was left out. This
   is not a finding.
@@ -142,7 +143,8 @@ and the facilitator, not a check of its own.
 - One of X402-03's static parts, `unassigned-address`, is not built. Another, `shared-payout`, gives
   information only: it lists routes that share a written-out address on different terms, and does not say
   whether a payment for one works on another.
-- X402-06's static part, `facilitator-config-source`, is not built.
+- X402-06's static part, `facilitator-config-source`, is tested on made-up code samples only. It follows an address
+  inside one file, and knows two shapes: the published client, and a fetch to /verify or /settle.
 - How the public facilitator's settle answers a repeated payment has not been seen.
 - This tool's own runs have not seen how fast the public facilitator answers, or the error texts it sends. The
   owner's November notes recorded one error text.

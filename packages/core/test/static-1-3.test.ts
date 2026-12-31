@@ -257,7 +257,7 @@ describe('.shared-payout is an information line, never a finding', () => {
       expect(render(not)).not.toContain(REPORT_TEXT.sharedPayout);
     }
     const json = JSON.parse(renderJson(listed));
-    expect(json.formatVersion).toBe(3);
+    expect(json.formatVersion).toBe(4);
     expect(json.information).toEqual([
       { text: REPORT_TEXT.sharedPayout, items: ['/a (0x0000…0010)', '/t (tier pro, 0x0000…0010)'] },
     ]);

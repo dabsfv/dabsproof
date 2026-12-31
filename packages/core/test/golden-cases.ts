@@ -3,10 +3,12 @@
 import { brand } from '@dabsproof/brand';
 import {
   analyse,
+  buildCodeReportDocument,
   buildInvalidManifestDocument,
   buildLiveReportDocument,
   buildLogReportDocument,
   buildStaticReportDocument,
+  type CodeReport,
   describeIssues,
   type LiveCheckResult,
   type LogReport,
@@ -205,6 +207,72 @@ export const LOG_CASES: Case[] = [
       { problem: 'name-withheld', file: 3, line: null },
       { problem: 'no-marker', file: null, line: null },
     ],
+    outcome: 'could-not-verify',
+    exitCode: 2,
+  }),
+];
+
+// ---- Code report cases ----
+// Results written here by hand, as for the log report. No source text is needed.
+const codeCase = (name: string, o: Partial<CodeReport>): Case => ({
+  name,
+  doc: () =>
+    buildCodeReportDocument(brand.productName, {
+      files: [{ name: 'server.ts', lines: 80 }],
+      places: 1,
+      fromRequest: [],
+      emptySetting: [],
+      unclear: [],
+      outcome: 'found-no-problem',
+      exitCode: 0,
+      ...o,
+    }),
+});
+
+export const CODE_CASES: Case[] = [
+  codeCase('code-all-clear', {}),
+  codeCase('code-setting', { emptySetting: [{ file: 1, line: 9 }] }),
+  codeCase('code-problem', {
+    files: [
+      { name: 'route.ts', lines: 80 },
+      { name: 'route.ts', lines: 31 },
+    ],
+    places: 4,
+    fromRequest: [
+      { file: 1, line: 12 },
+      { file: 2, line: 3 },
+    ],
+    emptySetting: [{ file: 1, line: 40 }],
+    unclear: [{ problem: 'not-followed', file: 2, line: 20 }],
+    outcome: 'found-a-problem',
+    exitCode: 1,
+  }),
+  codeCase('code-could-not-verify', {
+    files: [
+      { name: 'server.ts', lines: 80 },
+      { name: 'page.tsx', lines: null },
+      { name: null, lines: null },
+    ],
+    places: 5,
+    unclear: [
+      { problem: 'no-url', file: 1, line: 4 },
+      { problem: 'no-client', file: 1, line: 9 },
+      { problem: 'request-tested', file: 1, line: 12 },
+      { problem: 'request-picks', file: 1, line: 15 },
+      { problem: 'not-followed', file: 1, line: 22 },
+      { problem: 'client-not-followed', file: 1, line: 30 },
+      { problem: 'fetch-not-followed', file: 1, line: 41 },
+      { problem: 'address-not-followed', file: 1, line: 52 },
+      { problem: 'cannot-parse', file: 2, line: null },
+      { problem: 'cannot-open', file: 3, line: null },
+      { problem: 'name-withheld', file: 3, line: null },
+    ],
+    outcome: 'could-not-verify',
+    exitCode: 2,
+  }),
+  codeCase('code-no-place', {
+    places: 0,
+    unclear: [{ problem: 'no-place', file: null, line: null }],
     outcome: 'could-not-verify',
     exitCode: 2,
   }),

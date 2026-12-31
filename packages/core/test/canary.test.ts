@@ -4,6 +4,7 @@
 import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  checkCodeFiles,
   checkEvidence,
   checkLogFiles,
   createLogger,
@@ -15,6 +16,7 @@ import {
   inspectPaymentResponse,
   type LogEvent,
   recordRequest,
+  renderCodeReport,
   renderHtml,
   renderJson,
   renderLogReport,
@@ -285,6 +287,36 @@ describe('canary suite', () => {
       expectNoCanary(out, { ...others(c), header });
       expectNoPayer(out, c.payer);
     }
+  });
+
+  it('source files holding secrets, and a payment typed as a source file name: nothing of them comes out', () => {
+    const c = makeCanaries();
+    const header = paymentHeader({ from: c.payer, to: address(), nonce: c.nonce, signature: c.signature });
+    const renders = [renderTerminal, renderMarkdown, renderJson, renderHtml];
+    const secrets = Object.values(c).map((v, i) => `const s${i} = ${JSON.stringify(v)};`);
+    const code = [
+      ...secrets,
+      `const paid = '${header}';`,
+      'app.get(paid, (req) => new HTTPFacilitatorClient({ url: req.query[s0] + paid }));',
+      'new HTTPFacilitatorClient({ url: helper(s1, paid) });',
+    ].join('\n');
+    for (const text of [code, `${code}\nconst = ${JSON.stringify(c.signature)}`]) {
+      for (const name of ['server.js', 'server.ts']) {
+        const check = checkCodeFiles([name], () => ({ ok: true, text }));
+        expect(check.report.outcome).toBe(text === code ? 'found-a-problem' : 'could-not-verify');
+        const out = outputs(check, ...renders.map((r) => renderCodeReport('Product', check, r)));
+        expectNoCanary(out, { ...others(c), header });
+        expectNoPayer(out, c.payer);
+      }
+    }
+    for (const typed of [header, Buffer.from(header, 'base64').toString('utf8'), c.signature, `/tmp/${header}`]) {
+      const check = checkCodeFiles([typed]);
+      expect(check.report.unclear.map((u) => u.problem)).toContain('name-withheld');
+      const out = outputs(check, ...renders.map((r) => renderCodeReport('Product', check, r)));
+      expectNoCanary(out, { ...others(c), header });
+      expectNoPayer(out, c.payer);
+    }
+    expect(written).toEqual([]);
   });
 
   it('a schema failure on evidence holding canaries: fixed message, no cause', () => {

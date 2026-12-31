@@ -1,6 +1,7 @@
 // X402-06 version 2: the two live sub-checks have texts of their own, under the live field; the entry
 // outcomes, the titles and every other part of X402-06 are unchanged. Version 3 changes only the
-// facilitator-error part's found-no-problem text: a 502, 503 or 504 without paid content is a refusal too.
+// facilitator-error part's found-no-problem text: a 502, 503 or 504 without paid content is a refusal too. Version 4
+// gives the static part, facilitator-config-source, its own texts and changes nothing else.
 import { describe, expect, it } from 'vitest';
 import { CheckSchema, COULD_NOT_VERIFY, COVERS_ONLY, checks, getCheck } from '../src/index.js';
 
@@ -34,15 +35,19 @@ const LIVE = {
   },
 };
 
-describe('X402-06 versions 2 and 3: live texts for the two live sub-checks', () => {
-  it('reports version 3, with changelog lines for version 2 (the live texts) and version 3 (gateway errors)', () => {
-    expect(entry?.version).toBe(3);
-    expect(entry?.changelog.at(-1)?.version).toBe(3);
+describe('X402-06 versions 2 to 4: live texts for the two live sub-checks', () => {
+  it('reports version 4, with changelog lines for versions 2 (live texts), 3 (gateway errors) and 4 (static texts)', () => {
+    expect(entry?.version).toBe(4);
+    expect(entry?.changelog.at(-1)?.version).toBe(4);
     expect(entry?.changelog.find((l) => l.version === 2)?.change).toContain('now has its own texts');
     const v3 = entry?.changelog.find((l) => l.version === 3);
     expect(v3?.date).toBe('2026-12-29');
     expect(v3?.change).toContain('502, 503 or 504');
     expect(v3?.change).toContain('A plain 500 is still could not verify');
+    const v4 = entry?.changelog.find((l) => l.version === 4);
+    expect(v4?.date).toBe('2026-12-31');
+    expect(v4?.change).toContain('now has its own texts for found a problem, found no problem and could not verify');
+    expect(v4?.change).toContain('The live parts and the other texts are unchanged');
   });
 
   it.each(Object.entries(LIVE))('%s has exactly its two live texts, and is still kind live', (id, texts) => {
@@ -55,7 +60,16 @@ describe('X402-06 versions 2 and 3: live texts for the two live sub-checks', () 
     expect(Object.fromEntries((entry?.subChecks ?? []).map((s) => [s.id, s.title]))).toEqual(OLD_TITLES);
     expect(entry?.outcomes).toEqual(OLD_OUTCOMES);
     expect(sub('X402-06.facilitator-config-source')?.live).toBeUndefined();
-    expect(sub('X402-06.facilitator-config-source')?.static).toBeUndefined();
+  });
+
+  it('the static part has its own three texts, and they say what the check does not cover', () => {
+    const texts = sub('X402-06.facilitator-config-source')?.static;
+    expect(Object.keys(texts ?? {}).sort()).toEqual(['could-not-verify', 'found-a-problem', 'found-no-problem']);
+    expect(texts?.['found-no-problem'].endsWith(` ${COVERS_ONLY}`)).toBe(true);
+    expect(texts?.['found-no-problem']).toContain('It looked for two things only');
+    expect(texts?.['found-a-problem']).toContain('does not judge any test your code makes on the value first');
+    expect(texts?.['could-not-verify']).toContain('This is not a finding about your service.');
+    expect(entry?.evidence).toContain('code-citation');
   });
 
   it('no live text equals any entry outcome or any static text in the registry', () => {

@@ -4,7 +4,7 @@ import { OUTCOMES } from '@dabsproof/registry';
 import { z } from 'zod';
 import { LIVE_NOTE_CODES, LIVE_NOTE_TEXT, LIVE_SETTLEMENT_LABELS, type LiveSettlementLabel } from '../results/live.js';
 import { fileName, REPORT_JSON_VERSION, type ReportDocument } from './document.js';
-import { LIVE_REPORT_TEXT, LOG_PROBLEM_TEXT, SETTLEMENT_PATH_TEXT } from './text.js';
+import { CODE_PROBLEM_TEXT, LIVE_REPORT_TEXT, LOG_PROBLEM_TEXT, SETTLEMENT_PATH_TEXT } from './text.js';
 
 const Outcome = z.enum(OUTCOMES);
 const Version = z.literal(REPORT_JSON_VERSION);
@@ -309,6 +309,74 @@ const LogReportKind = z
   })
   .strict();
 
+// The report on source files (format version 4): its own kind. As with log files, a place is a file's position in
+// the order given and a line number, and nothing from inside a file is ever here.
+const Place = z.object({ file: Position, line: Position }).strict();
+const CodeReportKind = z
+  .object({
+    formatVersion: Version,
+    kind: z.literal('code-report'),
+    files: LogReportKind.shape.files,
+    places: z.number().int().min(0),
+    overall: z.object({ outcome: Outcome, label: z.string() }).strict(),
+    exitCode: ExitCode,
+    notes: z.array(z.string()),
+    checks: z.array(
+      z
+        .object({
+          checkId: z.string(),
+          title: z.string(),
+          version: z.number().int(),
+          status: z.string(),
+          results: z.array(
+            z
+              .object({
+                subCheckId: z.string(),
+                title: z.string(),
+                outcome: Outcome,
+                label: z.string(),
+                severity: z.string().nullable(),
+                text: z.string(),
+                fromRequest: z.array(Place),
+                fromRequestNotListed: z.number().int().min(0),
+                unclear: z.array(
+                  z
+                    .object({
+                      file: Position.nullable(),
+                      line: Position.nullable(),
+                      reason: z.enum(Object.values(CODE_PROBLEM_TEXT) as [string, ...string[]]),
+                    })
+                    .strict(),
+                ),
+                unclearNotListed: z.number().int().min(0),
+                // Information only: the note is there exactly when there is a place to list.
+                emptySetting: z
+                  .object({ text: z.string(), places: z.array(Place).min(1), notListed: z.number().int().min(0) })
+                  .strict()
+                  .nullable(),
+              })
+              .strict()
+              .refine((r) => (r.outcome === 'found-a-problem') === r.fromRequest.length > 0, {
+                message: 'a problem needs a place where the address may come from the request, and only then',
+                path: ['fromRequest'],
+              })
+              .refine((r) => r.outcome !== 'found-no-problem' || r.unclear.length === 0, {
+                message: 'found no problem leaves nothing unclear',
+                path: ['unclear'],
+              }),
+          ),
+          fix: JsonCheckSchema.shape.fix,
+        })
+        .strict(),
+    ),
+    coverage: z.string(),
+  })
+  .strict()
+  .refine((r) => r.overall.outcome !== 'found-no-problem' || r.places > 0, {
+    message: 'found no problem needs at least one place',
+    path: ['places'],
+  });
+
 export const ReportJsonSchema = z.discriminatedUnion('kind', [
   ReportKind,
   InvalidManifestKind,
@@ -316,6 +384,7 @@ export const ReportJsonSchema = z.discriminatedUnion('kind', [
   UsageErrorKind,
   LiveReportKind,
   LogReportKind,
+  CodeReportKind,
 ]);
 export type ReportJsonOutput = z.infer<typeof ReportJsonSchema>;
 

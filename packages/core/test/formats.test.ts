@@ -4,7 +4,7 @@ import { OUTCOMES } from '@dabsproof/registry';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { type Block, ReportJsonSchema, renderJson, renderMarkdown, renderTerminal } from '../src/index.js';
-import { CASES, LOG_CASES } from './golden-cases.js';
+import { CASES, CODE_CASES, LOG_CASES } from './golden-cases.js';
 
 /** Every piece of text in the document: segments, table cells. */
 function texts(blocks: Block[]): string[] {
@@ -44,10 +44,10 @@ function strings(value: unknown, out: string[] = []): string[] {
 }
 
 /** JSON values that are codes rather than report text. */
-const CODES = new Set<string>([...OUTCOMES, 'report', 'invalid-manifest', 'log-report']);
+const CODES = new Set<string>([...OUTCOMES, 'report', 'invalid-manifest', 'log-report', 'code-report']);
 
 describe('one source of wording', () => {
-  for (const c of [...CASES, ...LOG_CASES]) {
+  for (const c of [...CASES, ...LOG_CASES, ...CODE_CASES]) {
     const doc = c.doc();
     const docTexts = texts(doc.blocks);
     const terminal = renderTerminal(doc);
@@ -92,8 +92,9 @@ describe('one source of wording', () => {
 });
 
 describe('JSON format', () => {
-  it('has formatVersion 3', () => {
-    for (const c of [...CASES, ...LOG_CASES]) expect(JSON.parse(renderJson(c.doc())).formatVersion).toBe(3);
+  it('has formatVersion 4', () => {
+    for (const c of [...CASES, ...LOG_CASES, ...CODE_CASES])
+      expect(JSON.parse(renderJson(c.doc())).formatVersion).toBe(4);
   });
   it('JSON Schema', () => {
     expect(z.toJSONSchema(ReportJsonSchema)).toMatchSnapshot();
