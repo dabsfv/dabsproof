@@ -113,6 +113,28 @@ describe('terms: good headers', () => {
     if (!r.ok) throw new Error(r.reason);
     expect(r.required.resource).toEqual({ url: 'http://127.0.0.1:4319/api/paid', description: 'd', mimeType: 'm' });
   });
+
+  it.each<[string, Record<string, string>]>([
+    ['both missing', {}],
+    ['both empty', { description: '', mimeType: '' }],
+    ['description missing, mimeType set', { mimeType: 'm' }],
+    ['description empty, mimeType set', { description: '', mimeType: 'm' }],
+    ['mimeType missing, description set', { description: 'd' }],
+    ['mimeType empty, description set', { description: 'd', mimeType: '' }],
+    ['description missing, mimeType empty', { mimeType: '' }],
+    ['description empty, mimeType missing', { description: '' }],
+    ['both of 512 characters', { description: 'd'.repeat(512), mimeType: 'm'.repeat(512) }],
+  ])('a resource with %s is kept as sent, and the path rule still holds', (_name, texts) => {
+    const resource = { url: 'http://127.0.0.1:4319/api/paid', ...texts };
+    const r = parse(body({ resource }), { expectedPath: '/api/paid' });
+    if (!r.ok) throw new Error(r.reason);
+    // Strict, so that a missing field may not come back as undefined.
+    expect(r.required.resource).toStrictEqual(resource);
+    expect(Object.isFrozen(r.required.resource)).toBe(true);
+    expect(reasonOf(parse(body({ resource }), { expectedPath: '/api/alpha' }))).toBe('terms-resource-invalid');
+    expect(reasonOf(parse(body({ resource: { ...resource, url: '' } })))).toBe('terms-resource-invalid');
+    expect(reasonOf(parse(body({ resource: { ...resource, url: 'u'.repeat(513) } })))).toBe('terms-resource-invalid');
+  });
 });
 
 describe('terms: terms-header-invalid', () => {
@@ -270,6 +292,17 @@ describe('terms: the other refusals', () => {
       'terms-resource-invalid',
     );
     expect(reasonOf(parse(body(), { expectedPath: 7 }))).toBe('terms-resource-invalid');
+  });
+
+  it.each(['description', 'mimeType'])('a %s that is not text of at most 512 characters is refused', (field) => {
+    const other = field === 'description' ? 'mimeType' : 'description';
+    for (const value of [null, 7, 0, false, {}, [], ['d'], 'd'.repeat(513)]) {
+      // The other field missing, then empty.
+      for (const rest of [{}, { [other]: '' }]) {
+        const resource = { url: 'http://127.0.0.1:4319/api/paid', ...rest, [field]: value };
+        expect(reasonOf(parse(body({ resource }))), JSON.stringify(resource)).toBe('terms-resource-invalid');
+      }
+    }
   });
 
   it('a path that differs is terms-resource-invalid; a host that differs is not', () => {

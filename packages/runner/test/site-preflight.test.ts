@@ -108,6 +108,14 @@ describe('a good preflight', () => {
       expect(codeOf(await preflightSite(site, NONE))).toBe('ok');
     }
   });
+  it.each<[string, Json]>([
+    ['missing', {}],
+    ['empty', { description: '', mimeType: '' }],
+  ])('terms whose description and mimeType are %s are as authorised', async (_name, texts) => {
+    const { site } = await open(page(402, header([OPTION], { resource: { url: PAID, ...texts } })));
+    const r = await preflightSite(site, NONE);
+    expect([codeOf(r), r.routes[0]?.code, r.routes[0]?.terms]).toEqual(['ok', 'as-authorised', [OPTION]]);
+  });
   it('the token’s name and version and the time limit are the signer’s own', () => {
     expect([TOKEN_NAME, TOKEN_VERSION, MAX_PAYMENT_SECONDS]).toEqual([
       TRANSFER_DOMAIN.name,
@@ -148,6 +156,11 @@ const BAD_REPLIES: [string, string, SiteSendResult][] = [
   ['preflight-terms-unreadable', 'terms that are not base64', page(402, 'zqmarker')],
   ['preflight-terms-unreadable', 'x402 version 1', page(402, base64({ x402Version: 1, accepts: [OPTION] }))],
   ['preflight-terms-unreadable', 'no option at all', page(402, header([]))],
+  [
+    'preflight-terms-unreadable',
+    'terms with an empty address',
+    page(402, header([OPTION], { resource: { url: '', description: '', mimeType: '' } })),
+  ],
   [
     'preflight-resource',
     'terms naming another host',
@@ -248,8 +261,8 @@ describe('the plan check, before and after', () => {
 describe('changed terms', () => {
   // Two options, so that their order and number can change too.
   const OTHER = { ...OPTION, amount: '9000' };
-  const again = async (required: string | undefined, status = 402, url = PAID) => {
-    const { site, target } = await open(offer(OPTION, OTHER));
+  const again = async (required: string | undefined, status = 402, url = PAID, first = offer(OPTION, OTHER)) => {
+    const { site, target } = await open(first);
     expect(codeOf(await preflightSite(site, NONE))).toBe('ok');
     const headers: Record<string, string> = required === undefined ? {} : { 'payment-required': required };
     return [codeOf(checkTermsAgain(target, url, { status, headers })), codeOf(await getFromSite(target, PAID))];
@@ -285,6 +298,18 @@ describe('changed terms', () => {
     expect(await again(header([OPTION, OTHER], { resource: { url: BETA } }))).toEqual(STOPPED);
     expect(await again(header([OPTION, OTHER]), 402, `${PAID}?x=1`)).toEqual(STOPPED);
   });
+  it.each<[string, Json]>([
+    ['missing', {}],
+    ['empty', { description: '', mimeType: '' }],
+  ])(
+    'with a description and mimeType that are %s, the same reply is fine and a changed price stops the run',
+    async (_name, texts) => {
+      const terms = (first: Json) => header([first, OTHER], { resource: { url: PAID, ...texts } });
+      const before = page(402, terms(OPTION));
+      expect(await again(terms(OPTION), 402, PAID, before)).toEqual(SAME);
+      expect(await again(terms({ ...OPTION, amount: '9999' }), 402, PAID, before)).toEqual(STOPPED);
+    },
+  );
   it('a target with no finished preflight stops too', async () => {
     const { target } = await open();
     const reply = { status: 402, headers: { 'payment-required': header([OPTION]) } };

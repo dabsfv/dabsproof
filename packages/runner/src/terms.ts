@@ -114,7 +114,10 @@ function termsOf(e: Record<string, unknown>): Terms | null {
   return out as unknown as Terms;
 }
 
-/** The resource's three text fields, or null (none sent), or false (malformed). */
+/**
+ * The resource's three text fields, or null (none sent), or false (malformed). A seller may leave out
+ * description and mimeType or send them empty: missing stays missing, and empty stays empty.
+ */
 function resourceOf(r: unknown, expectedPath: unknown): Resource | null | false {
   if (r === undefined) return null;
   if (!isPlain(r)) return false;
@@ -122,7 +125,7 @@ function resourceOf(r: unknown, expectedPath: unknown): Resource | null | false 
   for (const f of RESOURCE_FIELDS) {
     if (!(f in r)) continue;
     const v = r[f];
-    if (!textUpTo(v, MAX_RESOURCE_CHARS)) return false;
+    if (typeof v !== 'string' || v.length > MAX_RESOURCE_CHARS || (f === 'url' && v === '')) return false;
     out[f] = v;
   }
   if (expectedPath !== undefined) {

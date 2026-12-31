@@ -61,15 +61,19 @@ interface Seller {
   unpaid: number;
   bad: number;
   good: number;
+  /** The resource in each payment, bad or ordinary. */
+  resources: unknown[];
   close: () => Promise<void>;
 }
+/** The description and mimeType in the seller's terms; neither is sent if not given. */
+type Texts = Record<string, string>;
 
 // fake seller begins
-async function startSeller(opts: { unpaid?: Unpaid; bad: Bad; good?: Good }): Promise<Seller> {
-  const s: Seller = { port: 0, payer: '', unpaid: 0, bad: 0, good: 0, close: async () => {} };
+async function startSeller(opts: { unpaid?: Unpaid; bad: Bad; good?: Good; texts?: Texts }): Promise<Seller> {
+  const s: Seller = { port: 0, payer: '', unpaid: 0, bad: 0, good: 0, resources: [], close: async () => {} };
   const terms = (error?: string) => ({
     x402Version: 2,
-    resource: { url: `http://127.0.0.1:${s.port}${ROUTE}` },
+    resource: { url: `http://127.0.0.1:${s.port}${ROUTE}`, ...opts.texts },
     accepts: [
       {
         scheme: 'exact',
@@ -95,7 +99,9 @@ async function startSeller(opts: { unpaid?: Unpaid; bad: Bad; good?: Good }): Pr
       if (opts.unpaid === 'fail') return res.writeHead(500).end('{}');
       return required(res);
     }
-    const from = String(JSON.parse(Buffer.from(header, 'base64').toString('utf8')).payload.authorization.from);
+    const payment = JSON.parse(Buffer.from(header, 'base64').toString('utf8'));
+    s.resources.push(payment.resource);
+    const from = String(payment.payload.authorization.from);
     if (from.toLowerCase() !== s.payer.toLowerCase()) {
       s.bad += 1;
       if (opts.bad === 'reset') return req.socket.destroy();
@@ -128,7 +134,7 @@ async function startSeller(opts: { unpaid?: Unpaid; bad: Bad; good?: Good }): Pr
 
 /** One run's worth of setup: its own seller, key, journal and budgets, removed afterwards. */
 async function withSetup(
-  opts: { unpaid?: Unpaid; bad: Bad; good?: Good },
+  opts: { unpaid?: Unpaid; bad: Bad; good?: Good; texts?: Texts },
   fn: (s: { seller: Seller; input: BadSignatureRunInput }) => Promise<void>,
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), PREFIX)));
@@ -195,6 +201,22 @@ describe('runBadSignatureCheck, end to end', () => {
       expect(input.budget.begin(ROUTE)).toEqual({ ok: false, code: 'route-request-limit' });
     });
   });
+
+  it.each<{ name: string; texts: Texts }>([
+    { name: 'missing', texts: {} },
+    { name: 'empty', texts: { description: '', mimeType: '' } },
+  ])(
+    'terms whose description and mimeType are $name: judged, both payments carrying them as sent',
+    async ({ texts }) => {
+      await withSetup({ bad: 'refuse', good: 'pay', texts }, async ({ seller, input }) => {
+        const r = await runBadSignatureCheck(input);
+        expect([r.invalidSignature.outcome, r.invalidSignature.note]).toEqual(['found-no-problem', null]);
+        expect(seen(seller)).toEqual([2, 1, 1]);
+        const sent = { url: `http://127.0.0.1:${seller.port}${ROUTE}`, ...texts };
+        expect(seller.resources).toStrictEqual([sent, sent]);
+      });
+    },
+  );
 
   it('a seller that serves the bad payment: found-a-problem, and no ordinary payment is made', async () => {
     await withSetup({ bad: 'serve', good: 'pay' }, async ({ seller, input }) => {

@@ -50,6 +50,8 @@ type Behaviour =
 interface World {
   behaviour: Behaviour;
   unpaidOk: boolean;
+  /** The description and mimeType in the seller's terms. */
+  texts: Record<string, string>;
   /** Per request: 'none', or how many payments it carried. */
   log: string[];
   /** Whether any fake payment the seller got held a signature field. */
@@ -57,6 +59,8 @@ interface World {
   /** How many distinct nonces the seller saw, and how many payments. */
   nonces: Set<string>;
   payments: number;
+  /** The resource in each fake payment. */
+  resources: unknown[];
 }
 
 const stops: (() => Promise<void>)[] = [];
@@ -80,7 +84,8 @@ async function startSeller(w: World, standin: StandIn) {
     w.log.push(payments.length === 0 ? 'none' : String(payments.length));
     if (payments.length === 0) {
       if (w.unpaidOk) return res.writeHead(200, { 'content-type': 'application/json' }).end('{"free":true}');
-      const required = { x402Version: 2, resource: { url: `http://127.0.0.1:1${ROUTE}` }, accepts: [TERMS] };
+      const resource = { url: `http://127.0.0.1:1${ROUTE}`, ...w.texts };
+      const required = { x402Version: 2, resource, accepts: [TERMS] };
       return res
         .writeHead(402, { 'content-type': 'application/json', 'PAYMENT-REQUIRED': b64(required) })
         .end(JSON.stringify(required));
@@ -88,6 +93,7 @@ async function startSeller(w: World, standin: StandIn) {
     const decoded = payments.map((p) => JSON.parse(Buffer.from(p, 'base64').toString('utf8')));
     for (const d of decoded) {
       w.payments += 1;
+      w.resources.push(d.resource);
       if ('signature' in (d.payload ?? {})) w.signed = true;
       w.nonces.add(String(d.payload?.authorization?.nonce));
     }
@@ -150,10 +156,12 @@ async function withRun(
   const w: World = {
     behaviour: 'first-only',
     unpaidOk: false,
+    texts: {},
     log: [],
     signed: false,
     nonces: new Set(),
     payments: 0,
+    resources: [],
     ...o,
   };
   const port = await startSeller(w, started);
@@ -218,6 +226,22 @@ describe('runHeaderCheck against a fake seller and the real stand-in', () => {
       duplicate: { verified: ['standard-line-1'], settled: ['standard-line-1'] },
     });
   });
+
+  it.each<{ name: string; texts: Record<string, string> }>([
+    { name: 'missing', texts: {} },
+    { name: 'empty', texts: { description: '', mimeType: '' } },
+  ])(
+    'terms whose description and mimeType are $name: both judged, each fake carrying them as sent',
+    async ({ texts }) => {
+      const { r, w } = await withRun({ behaviour: 'first-only', texts });
+      expect(outcomes(r)).toEqual([
+        ['found-no-problem', null],
+        ['found-no-problem', null],
+      ]);
+      expect(w.log).toEqual(['none', '2', '2']);
+      expect(w.resources).toStrictEqual(Array(4).fill({ url: `http://127.0.0.1:1${ROUTE}`, ...texts }));
+    },
+  );
 
   it('the seller only settles the first payment, with no verify call: both found no problem', async () => {
     const { r, w, marks } = await withRun({ behaviour: 'settle-only' });

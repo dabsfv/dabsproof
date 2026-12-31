@@ -118,7 +118,7 @@ const CHECKS = {
   alwaysValid: 'found-no-problem, note none, delivered 0, refused 1, unclear 0',
   facilitatorError: 'could-not-verify, note standin-not-called, delivered 0, refused 2, unclear 0',
   facilitatorCalls: 'supported 1, verify 0, settle 0, other 0, refused 0',
-  noDescription: 'without payment 402, description empty, mimeType empty, our parser says terms-resource-invalid',
+  noDescription: 'without payment 402, description empty, mimeType empty, our parser says ok',
 };
 /** True of every case: the guard refused nothing, and no part of a fake payment is in the seller's output. */
 const QUIET = 'connections refused by the guard 0, payment text in the seller output no';

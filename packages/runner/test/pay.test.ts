@@ -111,6 +111,8 @@ async function startSeller(opts: {
   paid: PaidMode;
   /** For ok-settled: fields merged over the receipt below; a field set to undefined is left out. */
   receipt?: Record<string, unknown>;
+  /** The resource's description and mimeType; neither is sent if not given. */
+  texts?: Record<string, string>;
 }) {
   const s: Seller = {
     port: 0,
@@ -134,7 +136,7 @@ async function startSeller(opts: {
       const resourcePath = opts.unpaid === 'wrong-path' ? '/api/elsewhere' : path;
       const required = {
         x402Version: 2,
-        resource: { url: `http://127.0.0.1:${s.port}${resourcePath}` },
+        resource: { url: `http://127.0.0.1:${s.port}${resourcePath}`, ...opts.texts },
         accepts: opts.accepts,
       };
       const headers: Record<string, string> = { 'content-type': 'application/json' };
@@ -201,6 +203,7 @@ async function withSetup(
     unpaid?: UnpaidMode;
     paid?: PaidMode;
     receipt?: Record<string, unknown>;
+    texts?: Record<string, string>;
     budget?: RequestBudget;
     paidBudget?: RequestBudget;
   } = {},
@@ -211,6 +214,7 @@ async function withSetup(
     unpaid: o.unpaid ?? 'normal',
     paid: o.paid ?? 'ok-settled',
     ...(o.receipt === undefined ? {} : { receipt: o.receipt }),
+    ...(o.texts === undefined ? {} : { texts: o.texts }),
   });
   const journalDir = join(root, 'journal');
   let journal: ReturnType<typeof openJournal> | undefined;
@@ -295,6 +299,21 @@ describe('pay: one paid request', () => {
       expect(payer.length).toBe(42);
       expect(Object.isFrozen(r) && Object.isFrozen(r.terms) && Object.isFrozen(r.paidRecord)).toBe(true);
     });
+  });
+
+  it.each<{ name: string; texts: Record<string, string> }>([
+    { name: 'missing', texts: {} },
+    { name: 'empty', texts: { description: '', mimeType: '' } },
+  ])('a description and mimeType that are $name: paid, and the resource is sent back as it came', async ({ texts }) => {
+    await withSetup(
+      async ({ seller, input }) => {
+        expect(reasonOf(await payOnce(input))).toBe('paid');
+        expect([seller.unpaid, seller.paid]).toEqual([1, 1]);
+        const { resource } = JSON.parse(Buffer.from(seller.headerTexts[0] ?? '', 'base64').toString('utf8'));
+        expect(resource).toStrictEqual({ url: `http://127.0.0.1:${seller.port}${ROUTE}`, ...texts });
+      },
+      { texts },
+    );
   });
 
   it('a 200 with no PAYMENT-RESPONSE receipt is could-not-verify, and the value counts as spent', async () => {

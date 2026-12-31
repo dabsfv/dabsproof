@@ -32,6 +32,8 @@ interface World {
   serves: Mode[];
   /** The request without payment gets a 200 instead of a 402. */
   unpaidOk: boolean;
+  /** The description and mimeType in the seller's terms; neither is sent if not given. */
+  texts?: Record<string, string>;
   /** Version 3: the status a refused fake gets in each mode (402 if not given). */
   refuseWith?: Partial<Record<Mode, number>>;
   /** Version 3: modes in which that refusal carries the paid content as its body. */
@@ -46,7 +48,8 @@ async function startSeller(w: World) {
     w.log.push(fake ? 'fake' : 'none');
     if (!fake) {
       if (w.unpaidOk) return res.writeHead(200, { 'content-type': 'application/json' }).end('{"free":true}');
-      const required = { x402Version: 2, resource: { url: `http://127.0.0.1:1${ROUTE}` }, accepts: [TERMS] };
+      const resource = { url: `http://127.0.0.1:1${ROUTE}`, ...w.texts };
+      const required = { x402Version: 2, resource, accepts: [TERMS] };
       return res
         .writeHead(402, { 'content-type': 'application/json', 'PAYMENT-REQUIRED': b64(required) })
         .end(JSON.stringify(required));
@@ -221,6 +224,21 @@ describe('runFacilitatorCheck', () => {
       expect(w.modes).toEqual(ORDER);
     });
   });
+
+  it.each<{ name: string; texts: Record<string, string> }>([
+    { name: 'missing', texts: {} },
+    { name: 'empty', texts: { description: '', mimeType: '' } },
+  ])(
+    'terms whose description and mimeType are $name: every fake is sent, and both parts are judged',
+    async ({ texts }) => {
+      const w = world({ texts });
+      await withRun(w, same, (r) => {
+        expect([r.alwaysValid.outcome, r.alwaysValid.note]).toEqual(['found-no-problem', null]);
+        expect([r.facilitatorError.outcome, r.facilitatorError.note]).toEqual(['found-no-problem', null]);
+        expect(w.log).toEqual(SIX);
+      });
+    },
+  );
 
   it('a route that answers 200 without payment: not-a-paid-route for both, and no fake is sent', async () => {
     const w = world({ unpaidOk: true });

@@ -109,6 +109,16 @@ describe('payment header: building', () => {
     expect(Object.keys(d)).toEqual(['x402Version', 'payload', 'accepted']);
   });
 
+  it.each([
+    ['missing', {}],
+    ['empty', { description: '', mimeType: '' }],
+  ])('a resource whose description and mimeType are %s is copied back unchanged', (_name, texts) => {
+    const sent = { url: 'http://127.0.0.1:4319/api/paid', ...texts };
+    const { accepted, resource } = sellerTerms(sellerEntry(), sent);
+    const d = decode(textOf(buildPaymentHeader({ taken: taken(), accepted, resource })));
+    expect(d.resource).toStrictEqual(sent);
+  });
+
   it('non-ASCII text in the accepted entry round-trips through UTF-8', () => {
     const { accepted, resource } = sellerTerms(sellerEntry({ note: 'café — ☕ 支払い' }));
     const d = decode(textOf(buildPaymentHeader({ taken: taken(), accepted, resource })));
