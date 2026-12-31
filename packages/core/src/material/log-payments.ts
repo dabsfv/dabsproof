@@ -54,6 +54,16 @@ const BASE64_OBJECT = /e[wy]/g;
 const OBJECT_START = /^\{\s*["'A-Za-z}]/;
 const PAYMENT_WORDS = /["'](?:x402Version|signature|authorization|permit2Authorization)["']/;
 
+// What the reader matches at one place. They are made once, because a hostile text has millions of places.
+const BARE_KEY = /[A-Za-z_$][\w$]{0,127}|\[[^\]\n]{1,80}\]/y;
+const BARE_VALUE = /[^\s,{}[\]"'`]{1,1024}/y;
+/** Node ends a long list with a line such as "... 5 more items". */
+const MORE_ITEMS = /\.\.\. \d+ more items?/y;
+/** What Node prints in place of a value: [Object], [Array], [Circular *1], [Function: name]. */
+const PLACEHOLDER = /\[(?:Object|Array|Circular|Function|Getter|Symbol|class)[^\]\n]{0,80}\]/y;
+/** A label before an object, as in [Foo] { ... }. */
+const LABEL = /\[[A-Z][^\]\n]{0,80}\]/y;
+
 const isSpace = (c: string | undefined): boolean => c === ' ' || c === '\n' || c === '\r' || c === '\t';
 
 /** Reads one object, as JSON or as Node prints it, from a { in the text. */
@@ -79,10 +89,20 @@ class ObjectReader {
   }
   private match(re: RegExp): string | null {
     re.lastIndex = this.at;
-    const m = re.exec(this.text);
-    if (m === null || this.at + m[0].length > this.end) return null;
-    this.at += m[0].length;
-    return m[0];
+    if (!re.test(this.text) || re.lastIndex > this.end) return null;
+    const start = this.at;
+    this.at = re.lastIndex;
+    return this.text.slice(start, this.at);
+  }
+  /** Moves past the match and any space after it, if an object does, or does not, come next. */
+  private matchBefore(re: RegExp, object: boolean): boolean {
+    const start = this.at;
+    if (this.match(re) !== null) {
+      this.skipSpace();
+      if ((this.at < this.end && this.text[this.at] === '{') === object) return true;
+    }
+    this.at = start;
+    return false;
   }
 
   /** A quoted string on one line, or null. The place moves on either way, so failed reads count as work. */
@@ -113,7 +133,7 @@ class ObjectReader {
       if (c === '"' || c === "'" || c === '`') {
         const k = this.quoted();
         key = k?.kind === 'text' ? k.value : null;
-      } else key = this.match(/[A-Za-z_$][\w$]{0,127}|\[[^\]\n]{1,80}\]/y);
+      } else key = this.match(BARE_KEY);
       if (key === null || !this.take(':')) return null;
       const value = this.value(depth + 1);
       if (value === null) return null;
@@ -129,9 +149,8 @@ class ObjectReader {
     const items: Node[] = [];
     if (this.take(']')) return { kind: 'list', items };
     for (;;) {
-      // Node ends a long list with a line such as "... 5 more items".
       this.skipSpace();
-      if (this.match(/\.\.\. \d+ more items?/y) === null) {
+      if (this.text[this.at] !== '.' || this.match(MORE_ITEMS) === null) {
         const value = this.value(depth + 1);
         if (value === null) return null;
         items.push(value);
@@ -147,14 +166,13 @@ class ObjectReader {
     const c = this.text[this.at];
     if (c === '"' || c === "'" || c === '`') return this.quoted();
     if (c === '{') return this.object(depth);
-    // What Node prints in place of a value: [Object], [Array], [Circular *1], [Function: name].
-    if (this.match(/\[(?:Object|Array|Circular|Function|Getter|Symbol|class)[^\]\n]{0,80}\](?!\s*\{)/y) !== null) {
-      return { kind: 'other' };
+    if (c === '[') {
+      if (this.matchBefore(PLACEHOLDER, false)) return { kind: 'other' };
+      if (this.matchBefore(LABEL, true)) return this.object(depth);
+      return this.list(depth);
     }
-    if (c === '[' && this.match(/\[[A-Z][^\]\n]{0,80}\](?=\s*\{)/y) !== null) return this.object(depth);
-    if (c === '[') return this.list(depth);
     const start = this.at;
-    const bare = this.match(/[^\s,{}[\]"'`]{1,1024}/y);
+    const bare = this.match(BARE_VALUE);
     if (bare === null) return null;
     // A class name before an object, as in Headers { ... }.
     this.skipSpace();

@@ -213,13 +213,17 @@ describe('signature-shaped values with no payment around them', () => {
 });
 
 describe('untrusted text', () => {
-  it('text made to be slow is given up on, and says so', () => {
-    const started = Date.now();
+  it('text made to be slow is given up on, and says so', { timeout: 20_000 }, () => {
+    // The limit is a count of steps, so where the finder stops is the same on every machine. One of these needs
+    // 1.3 million of the 5.8 million steps allowed; twelve need 15.7 million, and only 14.5 million are allowed.
+    // So the work is fixed, and the longer timeout above only allows for a slow machine.
     const nested = `${'{"signature":['.repeat(19)}${'1,'.repeat(33_000)}`;
-    const r = find(nested.repeat(30));
-    expect(r.payments).toEqual([]);
-    expect(Date.now() - started).toBeLessThan(20_000);
-    expect(r.incomplete).toBe(true);
+    const header = exactHeader();
+    expect(find(`${nested}\n${header}`)).toEqual({ ...CLEAR, payments: [2] });
+    // Given up on before it reaches the payment, so the payment is not found, and the result must not be clear.
+    const { report } = check({ 'a.log': `${CLEAN}${nested.repeat(12)}\n${header}` });
+    expect(report.payments).toEqual([]);
+    expect([report.outcome, report.exitCode, problems(report)]).toEqual(['could-not-verify', 2, ['incomplete']]);
   });
 
   it('many opening braces before one very long word do not make it slow', () => {
