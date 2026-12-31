@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  ws: 8.23.0
+  ws: 8.23.4
 
 importers:
 
@@ -1215,7 +1215,7 @@ packages:
   isows@1.0.7:
     resolution: {integrity: sha512-I1fSfDCZL5P0v33sVqeTDSpcstAg/N+wF5HS033mogOVIp4B+oHC7oOCsA3axAbBSGTJ8QubbNmnIRN/h8U7hg==}
     peerDependencies:
-      ws: 8.23.0
+      ws: 8.23.4
 
   joycon@3.1.1:
     resolution: {integrity: sha512-34wB/Y7MW7bzjKRjUKTa46I2Z7eV62Rkhva+KkopW7Qvv/OSWBqvkSY7vusOPrNuZcUG3tApvdVgNB8POj3SPw==}
@@ -1639,8 +1639,8 @@ packages:
     engines: {node: '>=20.11'}
     hasBin: true
 
-  ws@8.23.0:
-    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -2348,9 +2348,9 @@ snapshots:
   fsevents@2.3.3:
     optional: true
 
-  isows@1.0.7(ws@8.23.0):
+  isows@1.0.7(ws@8.23.4):
     dependencies:
-      ws: 8.23.0
+      ws: 8.23.4
 
   joycon@3.1.1: {}
 
@@ -2727,9 +2727,9 @@ snapshots:
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
       abitype: 1.2.3(typescript@7.1.2)(zod@4.6.7)
-      isows: 1.0.7(ws@8.23.0)
+      isows: 1.0.7(ws@8.23.4)
       ox: 0.14.67(typescript@7.1.2)(zod@4.6.7)
-      ws: 8.23.0
+      ws: 8.23.4
     optionalDependencies:
       typescript: 7.1.2
     transitivePeerDependencies:
@@ -2772,6 +2772,6 @@ snapshots:
 
   why-is-node-running@3.2.1: {}
 
-  ws@8.23.0: {}
+  ws@8.23.4: {}
 
   zod@4.6.7: {}
