@@ -1,6 +1,7 @@
 // The mapping validator. It has no checks of its own: it loads the mapping with core's loader or
 // schema, runs core's analyse(), decides with core's exit code, and words the result with core's
-// report. A test proves its results are identical to analyse() for every fixture.
+// report. It also refuses when an earlier mapping does not match core's schema. A test proves its
+// results are identical to analyse() for every fixture.
 import { brand } from '@dabsproof/brand';
 import {
   analyse,
@@ -17,7 +18,7 @@ import {
 } from '@dabsproof/core';
 
 export interface ValidateOptions {
-  /** Earlier mappings, for the stale-mapping check. */
+  /** Earlier mappings, for the stale-mapping check. If one does not match the format, the decision is refuse. */
   previous?: readonly Manifest[];
   /** Refuse when anything could not be verified (exit code 2), not only on a problem. */
   strict?: boolean;
@@ -64,15 +65,26 @@ export function validateMapping(input: MappingInput | string, options: ValidateO
     }
     manifest = r.data;
   }
-  const previous = [...(options.previous ?? [])];
-  const report = analyse(manifest, { previous });
-  const text = renderTerminal(
-    buildStaticReportDocument(brand.productName, shownName, report, {
-      read: previous.map((_, i) => `previous-${i + 1}.json`),
-      unreadable: [],
-    }),
-  );
-  const refuse = report.exitCode === 1 || (options.strict === true && report.exitCode === 2);
+  // Checked like a manifest file: the stale-mapping check compares terms as text, so a value written
+  // another way would hide a moved address. Each is named by its place in the list.
+  const previous: Manifest[] = [];
+  const read: string[] = [];
+  const unreadable: { path: string; reason: string }[] = [];
+  for (const [i, earlier] of [...(options.previous ?? [])].entries()) {
+    const path = `previous-${i + 1}.json`;
+    const r = ManifestSchema.safeParse(earlier);
+    if (r.success) {
+      previous.push(r.data);
+      read.push(path);
+    } else {
+      const issues = describeIssues(r.error.issues).join('; ');
+      unreadable.push({ path, reason: `${MANIFEST_TEXT.wrongFormat} ${issues}` });
+    }
+  }
+  const report = analyse(manifest, { previous, previousUnreadable: unreadable.length });
+  const text = renderTerminal(buildStaticReportDocument(brand.productName, shownName, report, { read, unreadable }));
+  // Unlike other parts that could not be verified, an unreadable earlier manifest refuses without strict too.
+  const refuse = report.exitCode === 1 || unreadable.length > 0 || (options.strict === true && report.exitCode === 2);
   return {
     decision: refuse ? 'refuse' : 'start',
     exitCode: report.exitCode,

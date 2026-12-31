@@ -6,6 +6,10 @@ import { MANIFEST_TEXT as M } from './messages.js';
 export const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 export const ROUTE = /^\/[^\s`]*$/;
 export const EVM_NETWORK = /^eip155:\d+$/;
+// The static checks compare prices and networks as text, so each value has one spelling only. These refuse
+// only a well-formed value with a leading zero; anything else keeps its own message.
+const NO_LEADING_ZERO_PRICE = /^(?!0\d+$)/;
+const NO_LEADING_ZERO_NETWORK = /^(?!eip155:0\d+$)/;
 export const SCHEMES = ['exact', 'upto'] as const;
 export type Scheme = (typeof SCHEMES)[number];
 
@@ -60,10 +64,10 @@ export const ManifestRouteSchema = z
       .regex(/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/, M.tier)
       .optional(),
     scheme: z.enum(SCHEMES, { error: M.scheme }).optional(),
-    // Whole number of the asset's smallest units.
-    price: z.string().regex(/^\d+$/, M.price),
+    // Whole number of the asset's smallest units, with no leading zero ("0" alone is allowed).
+    price: z.string().regex(/^\d+$/, M.price).regex(NO_LEADING_ZERO_PRICE, M.priceLeadingZero),
     asset: Address,
-    network: z.string().regex(EVM_NETWORK, M.network),
+    network: z.string().regex(EVM_NETWORK, M.network).regex(NO_LEADING_ZERO_NETWORK, M.networkLeadingZero),
     address: Address.optional(),
     index: Index.optional(),
     perResource: PerResourceSchema.optional(),

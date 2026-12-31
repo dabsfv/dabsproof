@@ -1,6 +1,6 @@
 // Step 1.1 schema rules, in both directions.
 import { describe, expect, it } from 'vitest';
-import { describeIssues, MANIFEST_TEXT, ManifestSchema } from '../src/index.js';
+import { analyse, describeIssues, MANIFEST_TEXT, ManifestSchema } from '../src/index.js';
 import { fake } from './fixtures.js';
 
 const base = { route: '/api/a', price: '1000', asset: fake(1), network: 'eip155:84532' };
@@ -60,6 +60,36 @@ describe('uniqueness', () => {
         { ...base, address: fake(11), scheme: 'exact' },
       ]),
     ).toBe(false);
+  });
+});
+
+describe('leading zeros', () => {
+  // The static checks compare prices and networks as text, so one value must have one spelling.
+  const a = { ...base, address: fake(10) };
+  const b = { ...a, route: '/api/b' };
+  it('refuses a price with a leading zero, and says which value to correct', () => {
+    expect(lines([a, { ...b, price: '01000' }])).toEqual([`routes.1.price: ${MANIFEST_TEXT.priceLeadingZero}`]);
+    expect(lines([{ ...a, price: '00' }])).toEqual([`routes.0.price: ${MANIFEST_TEXT.priceLeadingZero}`]);
+  });
+  it('still accepts a price of "0", and zeros that do not lead', () => {
+    for (const price of ['0', '10', '1000']) expect(ok([{ ...a, price }]), price).toBe(true);
+  });
+  it('refuses an eip155 chain number with a leading zero, and says which value to correct', () => {
+    expect(lines([a, { ...b, network: 'eip155:084532' }])).toEqual([
+      `routes.1.network: ${MANIFEST_TEXT.networkLeadingZero}`,
+    ]);
+    for (const network of ['eip155:84532', 'eip155:10', 'eip155:0'])
+      expect(ok([{ ...a, network }]), network).toBe(true);
+  });
+  it('leaves other values and other network namespaces with the message they had', () => {
+    for (const price of ['', '-1', '1.5', '0x10', '01.5', '$0.001'])
+      expect(lines([{ ...a, price }]), price).toEqual([`routes.0.price: ${MANIFEST_TEXT.price}`]);
+    for (const network of ['solana:mainnet', 'solana:01', 'cosmos:0123', 'eip155:', 'eip155:0x1'])
+      expect(lines([{ ...a, network }]), network).toEqual([`routes.0.network: ${MANIFEST_TEXT.network}`]);
+  });
+  it('control: two routes at one address, both priced "1000", are still found a problem', () => {
+    const report = analyse(ManifestSchema.parse({ manifestVersion: 1, routes: [a, b] }));
+    expect(report.results.find((r) => r.subCheckId === 'X402-03.cross-route')?.outcome).toBe('found-a-problem');
   });
 });
 
