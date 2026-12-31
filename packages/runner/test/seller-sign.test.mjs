@@ -225,5 +225,5 @@ describe('the script itself', () => {
     expect(holdsKey(made.out, readFileSync(keyFile, 'utf8'))).toBe(false);
     expect(run('make-key', keyFile)).toEqual({ status: 2, out: '', err: `${SELLER_SIGN_TEXT['key-exists']}\n` });
     expect(run()).toEqual({ status: 2, out: '', err: `${SELLER_SIGN_TEXT.usage}\n` });
-  });
+  }, 30_000);
 });

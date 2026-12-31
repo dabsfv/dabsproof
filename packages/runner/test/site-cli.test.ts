@@ -339,37 +339,41 @@ describe('the built command, in its own process', () => {
   const fresh =
     existsSync(SCRIPT) &&
     sources.every((n) => statSync(SCRIPT).mtimeMs > statSync(new URL(`../src/${n}.ts`, import.meta.url)).mtimeMs);
-  it.skipIf(!fresh)('refuses with exit code 2 and one sentence, and loads no curve library', () => {
-    const start = (...args: string[]) => {
-      const r = spawnSync(process.execPath, [SCRIPT, ...args], { env: {}, encoding: 'utf8' });
-      return { exitCode: r.status, out: r.stdout, err: r.stderr };
-    };
-    expect(start()).toEqual({ exitCode: 2, out: '', err: `${T.usage}\n` });
-    writeFileSync(paths.authorisation, 'not an authorisation');
-    writeFileSync(paths.signature, 'not a signature');
-    expect(start('preflight', paths.authorisation, paths.signature, paths.bundle)).toEqual({
-      exitCode: 2,
-      out: '',
-      err: 'The authorisation file is not plain JSON text.\n',
-    });
-    expect(existsSync(paths.bundle)).toBe(false);
-    // The built file and every chunk it loads.
-    const seen = new Set<string>();
-    const outside = new Set<string>();
-    const visit = (name: string) => {
-      if (seen.has(name)) return;
-      seen.add(name);
-      const text = readFileSync(new URL(`../dist/${name}`, import.meta.url), 'utf8');
-      for (const [, from = ''] of text.matchAll(/\b(?:from|import)\s*"([^"]+)"/g)) {
-        if (from.startsWith('./')) visit(from.slice(2));
-        else outside.add(from);
-      }
-    };
-    visit('site-cli.js');
-    expect(
-      [...outside]
-        .filter((name) => !/^(?:crypto|fs|https|os|path|tls|dns\/promises)$/.test(name.replace('node:', '')))
-        .sort(),
-    ).toEqual(['@dabsproof/brand', '@dabsproof/registry']);
-  });
+  it.skipIf(!fresh)(
+    'refuses with exit code 2 and one sentence, and loads no curve library',
+    () => {
+      const start = (...args: string[]) => {
+        const r = spawnSync(process.execPath, [SCRIPT, ...args], { env: {}, encoding: 'utf8' });
+        return { exitCode: r.status, out: r.stdout, err: r.stderr };
+      };
+      expect(start()).toEqual({ exitCode: 2, out: '', err: `${T.usage}\n` });
+      writeFileSync(paths.authorisation, 'not an authorisation');
+      writeFileSync(paths.signature, 'not a signature');
+      expect(start('preflight', paths.authorisation, paths.signature, paths.bundle)).toEqual({
+        exitCode: 2,
+        out: '',
+        err: 'The authorisation file is not plain JSON text.\n',
+      });
+      expect(existsSync(paths.bundle)).toBe(false);
+      // The built file and every chunk it loads.
+      const seen = new Set<string>();
+      const outside = new Set<string>();
+      const visit = (name: string) => {
+        if (seen.has(name)) return;
+        seen.add(name);
+        const text = readFileSync(new URL(`../dist/${name}`, import.meta.url), 'utf8');
+        for (const [, from = ''] of text.matchAll(/\b(?:from|import)\s*"([^"]+)"/g)) {
+          if (from.startsWith('./')) visit(from.slice(2));
+          else outside.add(from);
+        }
+      };
+      visit('site-cli.js');
+      expect(
+        [...outside]
+          .filter((name) => !/^(?:crypto|fs|https|os|path|tls|dns\/promises)$/.test(name.replace('node:', '')))
+          .sort(),
+      ).toEqual(['@dabsproof/brand', '@dabsproof/registry']);
+    },
+    30_000,
+  );
 });

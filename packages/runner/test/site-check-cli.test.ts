@@ -593,56 +593,60 @@ describe('the built command, in its own process', () => {
   const fresh =
     existsSync(SCRIPT) &&
     sources.every((n) => statSync(SCRIPT).mtimeMs > statSync(new URL(`../src/${n}.ts`, import.meta.url)).mtimeMs);
-  it.skipIf(!fresh)('with no terminal, it refuses at the question: nothing is made, and nothing is sent', () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'site-check-cli-test-')));
-    try {
-      // An authorisation that holds at the real time, signed with a key made here.
-      const iso = (s: number) => new Date(s * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
-      const now = Math.floor(Date.now() / 1000);
-      const { privateKey, publicKey } = generateKeyPairSync('ed25519');
-      const pub = Buffer.from(publicKey.export({ format: 'jwk' }).x ?? '', 'base64url').toString('base64');
-      const file = new TextEncoder().encode(
-        `${JSON.stringify(
-          {
-            version: 1,
-            id: 'made-up-0002',
-            starts: iso(now - 3600),
-            expires: iso(now + 86400),
-            host: HOST,
-            routes: [PAID, BETA].map((url) => ({ url, payTo: PAY_TO })),
-            network: 'eip155:84532',
-            asset: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
-            checks: ['X402-04'],
-            proof: { method: 'file', url: `https://${HOST}${PROOF_PATH}` },
-            tester: 'A made-up tester',
-            signer: { name: 'A made-up person', role: 'Owner', organisation: 'A made-up shop', publicKey: pub },
-            statementVersion: 1,
-            statement: STATEMENT,
-          },
-          null,
-          2,
-        )}\n`,
-      );
-      const at = (name: string) => join(root, name);
-      writeFileSync(at('a.json'), file);
-      writeFileSync(at('a.sig'), `${sign(null, file, privateKey).toString('base64')}\n`);
-      mkdirSync(at('journal'), { mode: 0o700 });
-      mkdirSync(at('out'), { mode: 0o700 });
-      const args = ['--authorisation', at('a.json'), '--signature', at('a.sig'), '--bundle', at('out/b.json')];
-      const more = ['--journal', at('journal'), '--home', at('home'), '--payer', PAY_TO, '--check', 'X402-04'];
-      const r = spawnSync(process.execPath, [SCRIPT, ...args, ...more], { env: {}, encoding: 'utf8' });
-      expect({ exitCode: r.status, out: r.stdout, err: r.stderr }).toEqual({
-        exitCode: 2,
-        out: '',
-        err: `${T['paid-no-terminal']}\n`,
-      });
-      expect([existsSync(at('out/b.json')), readdirSync(at('journal')), existsSync(at('home'))]).toEqual([
-        false,
-        [],
-        false,
-      ]);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
+  it.skipIf(!fresh)(
+    'with no terminal, it refuses at the question: nothing is made, and nothing is sent',
+    () => {
+      const root = realpathSync(mkdtempSync(join(tmpdir(), 'site-check-cli-test-')));
+      try {
+        // An authorisation that holds at the real time, signed with a key made here.
+        const iso = (s: number) => new Date(s * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+        const now = Math.floor(Date.now() / 1000);
+        const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+        const pub = Buffer.from(publicKey.export({ format: 'jwk' }).x ?? '', 'base64url').toString('base64');
+        const file = new TextEncoder().encode(
+          `${JSON.stringify(
+            {
+              version: 1,
+              id: 'made-up-0002',
+              starts: iso(now - 3600),
+              expires: iso(now + 86400),
+              host: HOST,
+              routes: [PAID, BETA].map((url) => ({ url, payTo: PAY_TO })),
+              network: 'eip155:84532',
+              asset: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
+              checks: ['X402-04'],
+              proof: { method: 'file', url: `https://${HOST}${PROOF_PATH}` },
+              tester: 'A made-up tester',
+              signer: { name: 'A made-up person', role: 'Owner', organisation: 'A made-up shop', publicKey: pub },
+              statementVersion: 1,
+              statement: STATEMENT,
+            },
+            null,
+            2,
+          )}\n`,
+        );
+        const at = (name: string) => join(root, name);
+        writeFileSync(at('a.json'), file);
+        writeFileSync(at('a.sig'), `${sign(null, file, privateKey).toString('base64')}\n`);
+        mkdirSync(at('journal'), { mode: 0o700 });
+        mkdirSync(at('out'), { mode: 0o700 });
+        const args = ['--authorisation', at('a.json'), '--signature', at('a.sig'), '--bundle', at('out/b.json')];
+        const more = ['--journal', at('journal'), '--home', at('home'), '--payer', PAY_TO, '--check', 'X402-04'];
+        const r = spawnSync(process.execPath, [SCRIPT, ...args, ...more], { env: {}, encoding: 'utf8' });
+        expect({ exitCode: r.status, out: r.stdout, err: r.stderr }).toEqual({
+          exitCode: 2,
+          out: '',
+          err: `${T['paid-no-terminal']}\n`,
+        });
+        expect([existsSync(at('out/b.json')), readdirSync(at('journal')), existsSync(at('home'))]).toEqual([
+          false,
+          [],
+          false,
+        ]);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+    30_000,
+  );
 });

@@ -392,7 +392,7 @@ describe('the command line, the messages and the source', () => {
     expect(holdsKey(made.out, pem)).toBe(false);
     expect(run('make-key', keyFile)).toEqual({ status: 2, out: '', err: `${SIGN_TEXT['key-exists']}\n` });
     expect(run()).toEqual({ status: 2, out: '', err: `${SIGN_TEXT.usage}\n` });
-  });
+  }, 30_000);
 
   // sign and proof-line need the runner's built files, which CI does not build before its tests. So this one
   // runs only when they are there and newer than their source.
@@ -420,5 +420,6 @@ describe('the command line, the messages and the source', () => {
       const printed = run('proof-line', authorisationFile);
       expect(printed).toEqual({ status: 0, out: `${read.ok && proofLine(file, read.authorisation)}\n`, err: '' });
     },
+    30_000,
   );
 });

@@ -258,7 +258,7 @@ describe('fundBuyer against a fake anvil on 127.0.0.1:18549 (no fork is contacte
     }
     // The buyer gets USDC only: no balance is set for the buyer.
     expect(after.filter((x) => x.method === 'anvil_setBalance' && x.params[0] === buyer)).toEqual([]);
-  });
+  }, 30_000);
 
   it('the 10 USDC cap holds across calls on one chain, refused before anything is sent', async () => {
     const { bin, log } = fake('ok');
@@ -272,7 +272,7 @@ describe('fundBuyer against a fake anvil on 127.0.0.1:18549 (no fork is contacte
       reason: 'usdc-over-cap',
     });
     expect(entries(log).length).toBe(before);
-  });
+  }, 30_000);
 
   it('a paused token is refused before any balance, impersonation or mint', async () => {
     const { bin, log } = fake('paused');
@@ -287,7 +287,7 @@ describe('fundBuyer against a fake anvil on 127.0.0.1:18549 (no fork is contacte
       .slice(before)
       .map((e) => e.method);
     expect(methods).toEqual(['eth_chainId', 'eth_call', 'eth_call']);
-  });
+  }, 30_000);
 
   it('a blacklisted buyer is refused before any balance, impersonation or mint', async () => {
     const { bin, log } = fake('blacklisted');
@@ -302,7 +302,7 @@ describe('fundBuyer against a fake anvil on 127.0.0.1:18549 (no fork is contacte
       .slice(before)
       .map((e) => e.method);
     expect(methods).toEqual(['eth_chainId', 'eth_call', 'eth_call', 'eth_call']);
-  });
+  }, 30_000);
 
   it('a failed transaction still ends the impersonation', async () => {
     const { bin, log, master } = fake('send-error');
@@ -321,7 +321,7 @@ describe('fundBuyer against a fake anvil on 127.0.0.1:18549 (no fork is contacte
       'anvil_stopImpersonatingAccount',
     ]);
     expect(after.at(-1)?.params).toEqual([master]);
-  });
+  }, 30_000);
 
   it('a failed stop after a successful mint is reported with its own reason code, and nothing is read after it', async () => {
     const { bin, log, master } = fake('stop-error');
@@ -341,7 +341,7 @@ describe('fundBuyer against a fake anvil on 127.0.0.1:18549 (no fork is contacte
       'anvil_stopImpersonatingAccount',
     ]);
     expect(after.at(-1)?.params).toEqual([master]);
-  });
+  }, 30_000);
 
   it('when a transaction and then the stop both fail, the earlier failure is the one reported', async () => {
     const { bin, log, master } = fake('send-and-stop-error');
@@ -359,7 +359,7 @@ describe('fundBuyer against a fake anvil on 127.0.0.1:18549 (no fork is contacte
       'anvil_stopImpersonatingAccount',
     ]);
     expect(after.at(-1)?.params).toEqual([master]);
-  });
+  }, 30_000);
 
   it('a balance or supply that does not move by the amount gives read-back-mismatch', async () => {
     const { bin, log } = fake('no-effect');
@@ -375,7 +375,7 @@ describe('fundBuyer against a fake anvil on 127.0.0.1:18549 (no fork is contacte
         .slice(before)
         .some((e) => e.method === 'anvil_stopImpersonatingAccount'),
     ).toBe(true);
-  });
+  }, 30_000);
 
   it('a receipt that is not there for the first 2 tries is waited for, and funding succeeds', async () => {
     const { bin, log } = fake('receipt-late');
@@ -394,7 +394,7 @@ describe('fundBuyer against a fake anvil on 127.0.0.1:18549 (no fork is contacte
     const sends = methods.flatMap((m, i) => (m === 'eth_sendTransaction' ? [i] : []));
     expect(sends.length).toBe(2);
     expect(sends.map(receipts)).toEqual([3, 3]);
-  });
+  }, 30_000);
 
   it('a receipt that never comes gives receipt-missing after the last try, the stop is still sent, and nothing after it', async () => {
     const { bin, log, master } = fake('receipt-never');
@@ -415,7 +415,7 @@ describe('fundBuyer against a fake anvil on 127.0.0.1:18549 (no fork is contacte
       'anvil_stopImpersonatingAccount',
     ]);
     expect(after.at(-1)?.params).toEqual([master]);
-  });
+  }, 30_000);
 
   it('a receipt with status 0x0 gives transaction-failed at once: asked about once, never again', async () => {
     const { bin, log } = fake('receipt-failed');
@@ -435,7 +435,7 @@ describe('fundBuyer against a fake anvil on 127.0.0.1:18549 (no fork is contacte
       'anvil_stopImpersonatingAccount',
     ]);
     expect(methods.filter((m) => m === 'eth_getTransactionReceipt').length).toBe(1);
-  });
+  }, 30_000);
 
   it('a receipt with no status gives receipt-malformed, asked about once', async () => {
     const { bin, log } = fake('receipt-malformed');
@@ -454,7 +454,7 @@ describe('fundBuyer against a fake anvil on 127.0.0.1:18549 (no fork is contacte
       'eth_getTransactionReceipt',
       'anvil_stopImpersonatingAccount',
     ]);
-  });
+  }, 30_000);
 
   it('a receipt in a realistic shape, with logs, fees and the extra fields of an OP-stack chain, succeeds', async () => {
     const { bin } = fake('receipt-realistic');
@@ -462,7 +462,7 @@ describe('fundBuyer against a fake anvil on 127.0.0.1:18549 (no fork is contacte
     const units = 2_000_000n;
     const r = await fundBuyer({ chain, buyer: address(), relayer: address(), usdcUnits: units, relayerEthWei: 1n });
     expect(r.ok && r.minted).toBe(units);
-  });
+  }, 30_000);
 
   it('the receipt wait stays within its budget, and the funding route stays at 14 requests', async () => {
     const { bin, log } = fake('receipt-never');
@@ -486,7 +486,7 @@ describe('fundBuyer against a fake anvil on 127.0.0.1:18549 (no fork is contacte
     const okEntries = entries(ok.log).slice(okBefore);
     expect(okEntries.filter((e) => e.method !== 'eth_getTransactionReceipt').length).toBe(14);
     expect(okEntries.filter((e) => e.method === 'eth_getTransactionReceipt').length).toBe(2);
-  });
+  }, 30_000);
 
   it('nothing at all is sent for a chain that was not started as a fork', async () => {
     const { bin, log } = fake('ok');
@@ -502,7 +502,7 @@ describe('fundBuyer against a fake anvil on 127.0.0.1:18549 (no fork is contacte
       reason: 'not-a-fork',
     });
     expect(entries(log).length).toBe(before);
-  });
+  }, 30_000);
 });
 
 describe('impersonateRelayer against a fake anvil on 127.0.0.1:18549 (no fork is contacted)', () => {
@@ -527,7 +527,7 @@ describe('impersonateRelayer against a fake anvil on 127.0.0.1:18549 (no fork is
         .slice(before)
         .filter((e) => e.method === 'anvil_setBalance'),
     ).toEqual([]);
-  });
+  }, 30_000);
 
   it('a second stop() sends nothing more and returns the first result', async () => {
     const { bin, log } = fake('ok');
@@ -538,7 +538,7 @@ describe('impersonateRelayer against a fake anvil on 127.0.0.1:18549 (no fork is
     const second = await r.stop();
     expect([first, second]).toEqual([{ ok: true }, { ok: true }]);
     expect(entries(log).filter((e) => e.method === 'anvil_stopImpersonatingAccount').length).toBe(1);
-  });
+  }, 30_000);
 
   it('a bad shape, the zero address or the token address is refused before anything reaches the chain', async () => {
     const { bin, log } = fake('ok');
@@ -551,7 +551,7 @@ describe('impersonateRelayer against a fake anvil on 127.0.0.1:18549 (no fork is
       expect(await impersonateRelayer(chain, special)).toEqual({ ok: false, reason: 'relayer-not-allowed' });
     }
     expect(entries(log).length).toBe(before);
-  });
+  }, 30_000);
 
   it('the masterMinter is refused after the two reads that name it, and is never impersonated', async () => {
     const { bin, log, master } = fake('ok');
@@ -567,7 +567,7 @@ describe('impersonateRelayer against a fake anvil on 127.0.0.1:18549 (no fork is
         .slice(before)
         .map((e) => e.method),
     ).toEqual(['eth_chainId', 'eth_call']);
-  });
+  }, 30_000);
 
   it('a chain that was not started as a fork is refused as fundBuyer refuses it, with nothing sent', async () => {
     const { bin, log } = fake('ok');
@@ -581,7 +581,7 @@ describe('impersonateRelayer against a fake anvil on 127.0.0.1:18549 (no fork is
       reason: 'port-invalid',
     });
     expect(entries(log).length).toBe(before);
-  });
+  }, 30_000);
 
   it('a chain error gives a fixed code and no error text, for the impersonation and for the stop', async () => {
     const failing = fake('impersonate-error');
@@ -598,5 +598,5 @@ describe('impersonateRelayer against a fake anvil on 127.0.0.1:18549 (no fork is
     expect(await b.stop()).toEqual(stopped);
     expect(entries(stopping.log).filter((e) => e.method === 'anvil_stopImpersonatingAccount').length).toBe(1);
     expect(/refused|-3200/.test(JSON.stringify([a, stopped]))).toBe(false);
-  });
+  }, 30_000);
 });

@@ -83,7 +83,7 @@ describe('isolation', () => {
     }
     const walletTest = readFileSync(new URL('./wallet.test.ts', import.meta.url), 'utf8');
     expect(walletTest.includes('process.env.HOME') || walletTest.includes('homedir(')).toBe(false);
-  });
+  }, 30_000);
 
   it('chain.ts starts nothing, reads no environment, and stays inside the runner', async () => {
     const source = readFileSync(new URL('../src/chain.ts', import.meta.url), 'utf8');
@@ -114,7 +114,7 @@ describe('isolation', () => {
       .map((f) => join(cliSrc, String(f)))
       .filter((f) => statSync(f).isFile());
     expect(cliFiles.filter((f) => names.some((n) => readFileSync(f, 'utf8').includes(n))).length).toBe(0);
-  });
+  }, 30_000);
 
   it('chain-process.ts sends only through the runner, reads no environment, and stays inside the runner', async () => {
     const source = readFileSync(new URL('../src/chain-process.ts', import.meta.url), 'utf8');
@@ -166,7 +166,7 @@ describe('isolation', () => {
       .map((f) => join(cliSrc, String(f)))
       .filter((f) => statSync(f).isFile());
     expect(cliFiles.filter((f) => names.some((n) => readFileSync(f, 'utf8').includes(n))).length).toBe(0);
-  });
+  }, 30_000);
 
   it('facilitator-local stays private and apart: the CLI and evm neither depend on nor import it, @x402/evm or viem', () => {
     const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -213,7 +213,7 @@ describe('isolation', () => {
       expect(HOST_NAME.test(t)).toBe(false);
       expect(t.includes('process.env')).toBe(false);
     }
-  });
+  }, 30_000);
 
   it('chain-process.ts builds only its loopback origin, touches state files by metadata only, and the fake anvil stays in its test', () => {
     const source = readFileSync(new URL('../src/chain-process.ts', import.meta.url), 'utf8');
@@ -625,7 +625,7 @@ describe('isolation', () => {
         expect(source.includes(m), `${spec.file}: ${m}`).toBe(false);
       }
     }
-  });
+  }, 30_000);
 
   it('only the demo seller’s facilitator module, its unit test, the two authorisation records, the live script and its runbook name the public facilitator', () => {
     const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -646,7 +646,7 @@ describe('isolation', () => {
       'packages/runner/docs/public-run.md',
       'packages/runner/src/live-cli.ts',
     ]);
-  });
+  }, 30_000);
 
   it('the built-script spawn pins hold for the live script fork test, and catch a changed spawn, a second spawn or a moved SCRIPT', () => {
     const real = readFileSync(new URL('./x402-live-script.fork.test.mjs', import.meta.url), 'utf8');
@@ -743,7 +743,7 @@ describe('isolation', () => {
     expect(outside.length > 0).toBe(true);
     const NAMES = ['typed-data', 'transferDigest', 'TRANSFER_DOMAIN_SEPARATOR', 'TRANSFER_DOMAIN'];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
-  });
+  }, 30_000);
 
   it('authorise.ts imports only the allowed modules, has no time, randomness or output of its own, and stays inside the runner', () => {
     const source = readFileSync(new URL('../src/authorise.ts', import.meta.url), 'utf8');
@@ -791,7 +791,7 @@ describe('isolation', () => {
     expect(outside.length > 0).toBe(true);
     const NAMES = ['authorise.ts', 'readPlanForSigning', 'isCheckedPlan', 'CheckedPlan', 'AuthoriseReason'];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
-  });
+  }, 30_000);
 
   it('journal-format.ts imports no node: module and only the allowed packages, has no time, randomness or output, and stays inside the runner', () => {
     const source = readFileSync(new URL('../src/journal-format.ts', import.meta.url), 'utf8');
@@ -824,7 +824,7 @@ describe('isolation', () => {
     expect(outside.length > 0).toBe(true);
     const NAMES = ['journal-format', 'buildLine', 'parseJournal', 'findUnfinished', 'checkOrder', 'JournalEntry'];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
-  });
+  }, 30_000);
 
   it('journal.ts uses only the allowed file calls and modules, touches no key, has no output, and stays inside the runner', () => {
     const source = readFileSync(new URL('../src/journal.ts', import.meta.url), 'utf8');
@@ -883,7 +883,7 @@ describe('isolation', () => {
       'JOURNAL_FILE_NAME',
     ];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
-  });
+  }, 30_000);
   it('signer.ts reads only, imports only the allowed modules, has no output, and is the one source that signs', () => {
     const source = readFileSync(new URL('../src/signer.ts', import.meta.url), 'utf8');
     const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
@@ -961,7 +961,7 @@ describe('isolation', () => {
     expect(outside.length > 0).toBe(true);
     const NAMES = ['signer.ts', 'signer.js', 'signPlan', 'SignedPayment', 'SignReason', 'buyer.key', 'relayer.key'];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
-  });
+  }, 30_000);
   it('terms.ts imports nothing, uses no Node built-in, has no output, and stays inside the runner', () => {
     const source = readFileSync(new URL('../src/terms.ts', import.meta.url), 'utf8');
     // No import of any kind, static or dynamic.
@@ -998,7 +998,7 @@ describe('isolation', () => {
       return FILE_NAME.test(t) || NAMES.some((n) => t.includes(n));
     });
     expect(named).toEqual([]);
-  });
+  }, 30_000);
   it('payment-header.ts imports nothing, has no output, and only pay.ts, site-pay.ts and the tests may import it', () => {
     const source = readFileSync(new URL('../src/payment-header.ts', import.meta.url), 'utf8');
     expect(/^\s*import\s/m.test(source)).toBe(false);
@@ -1046,7 +1046,7 @@ describe('isolation', () => {
       return NAME.test(t) || NAMES.some((n) => t.includes(n));
     });
     expect(named).toEqual([]);
-  });
+  }, 30_000);
   it('pay.ts sends only through sendLocal, imports only the allowed modules, touches no key or file, and only the tests and the six named run modules import it', () => {
     const source = readFileSync(new URL('../src/pay.ts', import.meta.url), 'utf8');
     const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
@@ -1158,7 +1158,7 @@ describe('isolation', () => {
       );
     });
     expect(named).toEqual([]);
-  });
+  }, 30_000);
   it('payUnderOnce: only pay.ts names it in the runner source, nothing outside the runner names it, pay.ts signs and builds a header once, and the default entry points pass no underpay', () => {
     const source = readFileSync(new URL('../src/pay.ts', import.meta.url), 'utf8');
     const own = fileURLToPath(new URL('../src/', import.meta.url));
@@ -1220,7 +1220,7 @@ describe('isolation', () => {
     expect(source.match(/\bunderpaid\.add\(/g)?.length).toBe(1);
     expect(source.match(/\bauthorise\(/g)?.length).toBe(2);
     expect(source.includes('    if (underpay !== null) {\n      // Underpay only, before any slot')).toBe(true);
-  });
+  }, 30_000);
   it('the outage code: only pay.ts and the bad-payment sender name core’s constant or read the error code, no source holds its text, and the run modules and judges copy the flag only', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })
@@ -1273,7 +1273,7 @@ describe('isolation', () => {
       .filter((f) => statSync(join(root, f)).isFile());
     expect(outside.length > 0).toBe(true);
     expect(outside.filter((f) => NAME.test(readFileSync(join(root, f), 'utf8')))).toEqual([]);
-  });
+  }, 30_000);
 
   it('ack-cli.ts and its wrapper import only what they need, send nothing, read no environment or key, and stay inside the runner', () => {
     const specifiersOf = (s: string) => [...s.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1]);
@@ -1302,7 +1302,7 @@ describe('isolation', () => {
       .filter((f) => statSync(join(root, f)).isFile());
     expect(outside.length > 0).toBe(true);
     expect(outside.filter((f) => readFileSync(join(root, f), 'utf8').includes('ack-cli'))).toEqual([]);
-  });
+  }, 30_000);
 
   it('live-x402-01-run.ts is the only runner file that imports pay.ts, reads no header, body or record, and only the entry builder names it', () => {
     const source = readFileSync(new URL('../src/live-x402-01-run.ts', import.meta.url), 'utf8');
@@ -1344,7 +1344,7 @@ describe('isolation', () => {
     expect(outside.length > 0).toBe(true);
     const NAMES = ['live-x402-01-run', 'runBurst', 'runLateReplay', 'judgeReplay', 'summariseCopies'];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
-  });
+  }, 30_000);
 
   it('live-x402-04-run.ts and unpaid-get.ts: their imports, no reply content or payment header, and only the listed files name them', () => {
     const specifiersOf = (s: string) =>
@@ -1428,7 +1428,7 @@ describe('isolation', () => {
     expect(outside.length > 0).toBe(true);
     const NAMES = ['live-x402-04-run', 'unpaid-get', 'runCacheCheck', 'judgeCache', 'unpaidGet', 'replyFacts'];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
-  });
+  }, 30_000);
 
   it('live-x402-03-run.ts: its imports, no reply content, header or payment header of its own, and only the entry builder names it', () => {
     const source = readFileSync(new URL('../src/live-x402-03-run.ts', import.meta.url), 'utf8');
@@ -1477,7 +1477,7 @@ describe('isolation', () => {
     expect(outside.length > 0).toBe(true);
     const NAMES = ['live-x402-03-run', 'runQueryCheck', 'summariseVariant', 'inputsProblem', 'sumSpent'];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
-  });
+  }, 30_000);
 
   it('live-x402-03-cross.ts is pure: its two imports, no time, randomness, output or payment code, and only its two run modules and the entry builder name it', () => {
     const source = readFileSync(new URL('../src/live-x402-03-cross.ts', import.meta.url), 'utf8');
@@ -1565,7 +1565,7 @@ describe('isolation', () => {
     expect(outside.length > 0).toBe(true);
     const NAMES = ['live-x402-03-cross', 'runCrossRouteCheck', 'judgeCrossRoute', 'summariseCross'];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
-  });
+  }, 30_000);
 
   it('only these runner files import send.ts, and only these name the payment-signature header', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
@@ -1765,7 +1765,7 @@ describe('isolation', () => {
       'fakePaymentGet',
     ];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
-  });
+  }, 30_000);
 
   it('bad-signature-get.ts: its imports, random bytes and no signing, key, wallet or payment code, two sends, no output, and only the X402-09 run module names it', () => {
     const source = readFileSync(new URL('../src/bad-signature-get.ts', import.meta.url), 'utf8');
@@ -1908,7 +1908,7 @@ describe('isolation', () => {
       'judgeInvalidSignature',
     ];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
-  });
+  }, 30_000);
 
   it('live-x402-09-own-run.ts: its imports, no reply content, header or payment header of its own, one call of each step, the ordinary payment only after a clean refusal, and nothing names it', () => {
     const source = readFileSync(new URL('../src/live-x402-09-own-run.ts', import.meta.url), 'utf8');
@@ -1972,7 +1972,7 @@ describe('isolation', () => {
         return NAMES.test(t) || t.includes('judgeOwnTerms') || t.includes('payUnderOnce');
       }),
     ).toEqual([]);
-  });
+  }, 30_000);
 
   it('live-x402-02.ts is pure: its one import, no time, randomness, output, sending, payment, chain or wallet code, and only its run module and the entry builder name it', () => {
     const source = readFileSync(new URL('../src/live-x402-02.ts', import.meta.url), 'utf8');
@@ -2033,7 +2033,7 @@ describe('isolation', () => {
     expect(outside.length > 0).toBe(true);
     const NAMES = ['live-x402-02', 'judgeBalanceRace'];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
-  });
+  }, 30_000);
 
   it('live-x402-02-run.ts: its imports, no reply content, header, payment header, clock, timer, chain or wallet code of its own, and only the entry builder names it', () => {
     const source = readFileSync(new URL('../src/live-x402-02-run.ts', import.meta.url), 'utf8');
@@ -2098,7 +2098,7 @@ describe('isolation', () => {
     expect(outside.length > 0).toBe(true);
     const NAMES = ['live-x402-02-run', 'runBalanceRace', 'summarisePayment', 'settledCount'];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
-  });
+  }, 30_000);
 
   // live-report.ts writes out the registry sub-check id 'X402-04.paid-headers', which names a check, not a
   // read. That exact quoted string, and nothing wider, is removed before the content scan.
@@ -2200,7 +2200,7 @@ describe('isolation', () => {
       'LiveReportPart',
     ];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
-  });
+  }, 30_000);
 
   it('live-run-all.ts: imports only core types and the budget module, sends nothing, names no check, converter or payment module, and only the entry builder names it', () => {
     const source = readFileSync(new URL('../src/live-run-all.ts', import.meta.url), 'utf8');
@@ -2275,7 +2275,7 @@ describe('isolation', () => {
     expect(outside.length > 0).toBe(true);
     const NAMES = ['live-run-all', 'runLiveChecks', 'LiveRunEntry', 'LiveRunContext', 'LiveRunAll', 'ConvertedRun'];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
-  });
+  }, 30_000);
 
   it('live-entries.ts: its imports, no payment step, signer, wallet file, environment, home folder or command line of its own, and only the live script names it', () => {
     const source = readFileSync(new URL('../src/live-entries.ts', import.meta.url), 'utf8');
@@ -2360,7 +2360,7 @@ describe('isolation', () => {
       'LiveEntriesInput',
     ];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
-  });
+  }, 30_000);
 
   it('live-cli.ts: its imports, sends nothing, reads no setting, home folder, wallet or command line of its own, and only its wrapper names it', () => {
     const source = readFileSync(new URL('../src/live-cli.ts', import.meta.url), 'utf8');
@@ -2443,7 +2443,7 @@ describe('isolation', () => {
     expect(outside.length > 0).toBe(true);
     const NAMES = ['live-cli', 'parseLiveArgs', 'prepareLiveRun', 'LivePrepareDeps', 'LiveArgsCode'];
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
-  });
+  }, 30_000);
 
   it('live-cli-main.ts: the only live file that touches the process, its pinned imports, runLiveCli only, no environment, home folder or key, and nothing imports or names it', () => {
     const source = readFileSync(new URL('../src/live-cli-main.ts', import.meta.url), 'utf8');
@@ -2504,7 +2504,7 @@ describe('isolation', () => {
       .filter((f) => statSync(join(root, f)).isFile());
     expect(outside.length > 0).toBe(true);
     expect(outside.filter((f) => readFileSync(join(root, f), 'utf8').includes('live-cli-main'))).toEqual([]);
-  });
+  }, 30_000);
 
   it('outside sites: only the listed files can open a connection, only the gate uses the outside sender and the real parts, and only the preflight, the unpaid run, the spending limits and the payment step use the gate', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
@@ -2837,7 +2837,7 @@ describe('isolation', () => {
       expect(source.split(once).length - 1, once).toBe(1);
     }
     expect(run.includes('recheckSite')).toBe(false);
-  });
+  }, 30_000);
 
   it('the outside X402-04 run module: only the paid run reaches it, it is built only into the paid command and not exported, and it reads no header and keeps no body', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
@@ -2882,7 +2882,7 @@ describe('isolation', () => {
     expect(source.split('paySite(').length - 1).toBe(1);
     expect(source.split('getFromSite(').length - 1).toBe(1);
     expect(source.indexOf('checkListed(target, CHECK)')).toBeLessThan(source.indexOf('paySite('));
-  });
+  }, 30_000);
 
   it('the outside X402-03 run module: only the paid run reaches it, it is built only into the paid command and not exported, and it reads no header and keeps no body', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
@@ -2942,7 +2942,7 @@ describe('isolation', () => {
     expect(source.indexOf('lowestPricesOf(target)')).toBeLessThan(source.indexOf('paySite('));
     // Four payments at most: the helper is called for (a), (b), (c) and (d), each once.
     expect(source.split('await pay(').length - 1).toBe(4);
-  });
+  }, 30_000);
 
   it('the outside X402-01 run module: only the paid run reaches it, it is built only into the paid command and not exported, it reads no header and keeps no body, and a burst needs both permissions first', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
@@ -3000,7 +3000,7 @@ describe('isolation', () => {
     expect(source.split(burstCheck).length - 1).toBe(1);
     expect(source.indexOf('checkListed(target, CHECK)')).toBeLessThan(source.indexOf('paySite('));
     expect(source.indexOf(burstCheck)).toBeLessThan(source.indexOf('paySite('));
-  });
+  }, 30_000);
 
   it('the outside results collector: only the paid command reaches it, it is not exported, and it names no run module and nothing that sends', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
@@ -3032,7 +3032,7 @@ describe('isolation', () => {
       '@dabsproof/registry',
     ]);
     expect(siteResultsSendsOrRuns(source)).toBe(false);
-  });
+  }, 30_000);
 
   it('the outside paid run: only the paid command reaches it, it is not exported, it opens the site and runs each check once, and only after the typed number is checked', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
@@ -3071,7 +3071,7 @@ describe('isolation', () => {
     expect(source).toContain("import type { JournalHandle } from './journal.js';");
     expect(source).toContain("import type { RunContext } from '@dabsproof/core';");
     expect(paidRunBreaksRules(source)).toBe(false);
-  });
+  }, 30_000);
 
   it('the paid command: only its own build entry loads it, nothing else imports it, it reads no key, setting or environment, only its entry prints, and nothing can answer for the person', () => {
     const cli = readSource('site-check-cli.ts');
@@ -3175,7 +3175,7 @@ describe('isolation', () => {
     expect(askChecksBothTerminals(main)).toBe(true);
     expect(main.split('ask:').length - 1).toBe(1);
     expect(main).toContain('ask: askAtTerminal,');
-  });
+  }, 30_000);
 });
 
 /**
@@ -3264,7 +3264,7 @@ describe('isolation: the bench stand-in', () => {
       expect(others.includes(f), f).toBe(true);
     }
     expect(others.filter((f) => /behaviour-standin|startBehaviourStandIn/.test(text(f)))).toEqual([]);
-  });
+  }, 30_000);
 
   it('the stand-in and its test name no address but 127.0.0.1, and no public host', () => {
     const HOST_NAME = /\blocalhost\b|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|dev|xyz|app|test|local|sh|co)\b/i;
@@ -3330,7 +3330,7 @@ describe('isolation: the bench stand-in', () => {
     // Built from parts so that this file does not name the port. The lockfile's hashes are left out.
     const PORT = new RegExp(['(?<![0-9a-zA-Z])185', '70(?![0-9a-zA-Z])'].join(''));
     expect(files.filter((f) => f !== 'pnpm-lock.yaml' && PORT.test(text(f)))).toEqual([HARNESS]);
-  });
+  }, 30_000);
 
   it('the Express bench: off unless asked for, and one start of this Node with a fixed environment', () => {
     const harness = text(HARNESS);

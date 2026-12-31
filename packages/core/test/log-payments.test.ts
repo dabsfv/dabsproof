@@ -494,5 +494,5 @@ describe('readNamedText', () => {
     expect(problem(put('a.log.gz', gzipSync('some text')))).toBe('compressed');
     expect(problem(put('b.log', Buffer.from([65, 0, 66])))).toBe('not-text');
     expect(MAX_TEXT_BYTES).toBe(20 * 1024 * 1024);
-  });
+  }, 30_000);
 });

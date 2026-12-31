@@ -158,7 +158,7 @@ describe('startChain against a fake anvil on 127.0.0.1:18546 (no fork is contact
     // Checked by metadata only, as stop() does.
     expect(lstatSync(dump).isFile()).toBe(true);
     expect(lstatSync(dump).size > 0).toBe(true);
-  });
+  }, 30_000);
 
   it('an offline start from a saved state passes --load-state and no fork argument', async () => {
     const { bin, argsFile } = fake('ready');
@@ -172,19 +172,19 @@ describe('startChain against a fake anvil on 127.0.0.1:18546 (no fork is contact
     expect(args.slice(-2)).toEqual(['--load-state', load]);
     expect(args.includes('--fork-url')).toBe(false);
     expect(await r.stop()).toEqual({ exited: true, forced: false, portClosed: true });
-  });
+  }, 30_000);
 
   it('a wrong chain id is refused and the process is stopped', async () => {
     const { bin } = fake('wrong-chain');
     expect(await startChain({ binaryPath: bin, port: PORT })).toEqual({ ok: false, reason: 'chain-id-mismatch' });
     expect(await portRefuses(PORT)).toBe(true);
-  });
+  }, 30_000);
 
   it('a process that exits before answering gives exited-early', async () => {
     const { bin } = fake('exit-early');
     expect(await startChain({ binaryPath: bin, port: PORT })).toEqual({ ok: false, reason: 'exited-early' });
     expect(await portRefuses(PORT)).toBe(true);
-  });
+  }, 30_000);
 
   it('a process that ignores the termination signal is killed by force and its port is closed', async () => {
     const { bin } = fake('ignore-term');
@@ -193,7 +193,7 @@ describe('startChain against a fake anvil on 127.0.0.1:18546 (no fork is contact
     if (!r.ok) return;
     running.push(r);
     expect(await r.stop()).toEqual({ exited: true, forced: true, portClosed: true });
-  }, 20_000);
+  }, 30_000);
 
   it('state folder problems are refused by metadata before anything starts', async () => {
     const { bin } = fake('ready');

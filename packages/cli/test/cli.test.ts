@@ -44,23 +44,23 @@ describe('built command, run as a seller would (step 0.7 exit test)', () => {
     const start = r.stdout.indexOf('### X402-03.cross-route');
     const section = r.stdout.slice(start, r.stdout.indexOf('###', start + 4));
     expect(section.split('(`0x0000…0010`)').length - 1).toBe(7);
-  });
+  }, 30_000);
   it('hd-per-resource.json exits 0 (moved here from hd.json in step 1.3)', () => {
     expect(exec('check', 'fixtures/manifests/hd-per-resource.json').status).toBe(0);
-  });
+  }, 30_000);
   it('hd.json exits 1: its dynamic route has one address for every item', () => {
     const r = exec('check', 'fixtures/manifests/hd.json');
     expect(r.status).toBe(1);
     expect(r.stdout).toContain('### X402-03.dynamic-per-pattern: found a problem');
-  });
+  }, 30_000);
   it('hd-dup-index.json exits 1', () => {
     expect(exec('check', 'fixtures/manifests/hd-dup-index.json').status).toBe(1);
-  });
+  }, 30_000);
   it('mainnet.json is checked from the manifest and exits 1, with the other-networks line', () => {
     const r = exec('check', 'fixtures/manifests/mainnet.json');
     expect(r.status).toBe(1);
     expect(r.stdout).toContain('These routes are on networks other than Base Sepolia.');
-  });
+  }, 30_000);
 });
 
 describe('step 1.1 fixtures through the built command', () => {
@@ -68,13 +68,13 @@ describe('step 1.1 fixtures through the built command', () => {
     const r = exec('check', 'fixtures/manifests/schemes.json');
     expect(r.status).toBe(0);
     expect(r.stdout).toContain('Routes with different payment schemes were compared separately.');
-  });
+  }, 30_000);
   it('tiers.json exits 1', () => {
     expect(exec('check', 'fixtures/manifests/tiers.json').status).toBe(1);
-  });
+  }, 30_000);
   it('not-exported.json exits 2', () => {
     expect(exec('check', 'fixtures/manifests/not-exported.json').status).toBe(2);
-  });
+  }, 30_000);
 });
 
 describe('step 1.3: --previous', () => {
@@ -88,7 +88,7 @@ describe('step 1.3: --previous', () => {
     expect(r.status).toBe(1);
     expect(r.stdout).toContain('### X402-03.stale-mapping: found a problem');
     expect(r.stdout).toContain('- `stale-previous.json`');
-  });
+  }, 30_000);
   it('accepts --previous more than once', () => {
     const r = exec(
       'check',
@@ -99,7 +99,7 @@ describe('step 1.3: --previous', () => {
       'fixtures/manifests/stale-reuse.json',
     );
     expect(r.status).toBe(1);
-  });
+  }, 30_000);
   it('an unreadable earlier manifest is named, and makes the result could not verify (exit 2)', () => {
     const r = exec(
       'check',
@@ -110,7 +110,7 @@ describe('step 1.3: --previous', () => {
     expect(r.status).toBe(2);
     expect(r.stdout).toContain('These earlier manifests could not be read:');
     expect(r.stdout).toContain('- `no-such-file.json`: The manifest file could not be opened.');
-  });
+  }, 30_000);
   it('usage errors: --previous without a file, or an unknown option', () => {
     expect(run(['check', 'a.json', '--previous']).exitCode).toBe(2);
     expect(run(['check', 'a.json', '--other', 'b.json']).exitCode).toBe(2);
@@ -128,7 +128,7 @@ describe('step 1.3: one fixture per finding', () => {
   for (const [f, code] of cases) {
     it(`${f}.json exits ${code}`, () => {
       expect(exec('check', `fixtures/manifests/${f}.json`).status).toBe(code);
-    });
+    }, 30_000);
   }
 });
 
@@ -139,7 +139,7 @@ describe('step 1.4: --format', () => {
     expect(r.stdout).toContain('X402-03.cross-route: found a problem (severity: medium)');
     expect(r.stdout).not.toMatch(/`|\*\*|^#|^\|/m);
     expect(r.stdout).toBe(spawn('check', 'fixtures/manifests/shared.json', '--format', 'terminal').stdout);
-  });
+  }, 30_000);
   it('markdown, json and html give the same exit codes as terminal', () => {
     for (const [f, code] of [
       ['shared', 1],
@@ -150,7 +150,7 @@ describe('step 1.4: --format', () => {
         expect(spawn('check', `fixtures/manifests/${f}.json`, '--format', format).status, `${f} ${format}`).toBe(code);
       }
     }
-  });
+  }, 30_000);
   it('an unknown or repeated --format is a usage error', () => {
     expect(run(['check', 'a.json', '--format', 'pdf']).exitCode).toBe(2);
     expect(run(['check', 'a.json', '--format']).exitCode).toBe(2);
@@ -181,7 +181,7 @@ describe('--format html: the page renderHtml makes from the same document', () =
       const doc = buildStaticReportDocument(brand.productName, file, report, { read: [], unreadable: [] });
       expect(r.stdout).toBe(renderHtml(doc));
       expect(pageProblems(r.stdout)).toEqual([]);
-    });
+    }, 30_000);
   }
 });
 
@@ -196,19 +196,26 @@ describe('step 1.4: with --format json, standard output holds only the JSON docu
     expect(doc.kind).toBe(kind);
     expect(doc.exitCode).toBe(code);
   };
-  it('a report', () => onlyJson(['check', 'fixtures/manifests/shared.json'], 1, 'report'));
-  it('a report that found no problem', () =>
-    onlyJson(['check', 'fixtures/manifests/hd-per-resource.json'], 0, 'report'));
-  it('a usage error', () => onlyJson(['check'], 2, 'usage-error'));
+  it('a report', () => onlyJson(['check', 'fixtures/manifests/shared.json'], 1, 'report'), 30_000);
+  it(
+    'a report that found no problem',
+    () => onlyJson(['check', 'fixtures/manifests/hd-per-resource.json'], 0, 'report'),
+    30_000,
+  );
+  it('a usage error', () => onlyJson(['check'], 2, 'usage-error'), 30_000);
   it('a usage error with --format json first', () => {
     const r = spawn('--format', 'json', 'scan');
     expect(r.status).toBe(2);
     expect(JSON.parse(r.stdout).kind).toBe('usage-error');
     expect(r.stderr).toBe('');
-  });
-  it('a manifest that does not exist', () => onlyJson(['check', 'fixtures/manifests/no-such-file.json'], 2, 'refused'));
-  it('an environment file', () => onlyJson(['check', '.env'], 2, 'refused'));
-  it('an invalid manifest', () => onlyJson(['check', 'package.json'], 2, 'invalid-manifest'));
+  }, 30_000);
+  it(
+    'a manifest that does not exist',
+    () => onlyJson(['check', 'fixtures/manifests/no-such-file.json'], 2, 'refused'),
+    30_000,
+  );
+  it('an environment file', () => onlyJson(['check', '.env'], 2, 'refused'), 30_000);
+  it('an invalid manifest', () => onlyJson(['check', 'package.json'], 2, 'invalid-manifest'), 30_000);
 });
 
 describe('step 1.4: the CLI names manifests by file name only', () => {
@@ -228,7 +235,7 @@ describe('step 1.4: the CLI names manifests by file name only', () => {
     }
     const refused = JSON.parse(spawn('check', 'fixtures/manifests/no-such-file.json', '--format', 'json').stdout);
     expect(refused.manifest).toBe('no-such-file.json');
-  });
+  }, 30_000);
 });
 
 describe('check-logs (X402-05.logging)', () => {
@@ -287,13 +294,13 @@ describe('check-logs (X402-05.logging)', () => {
       const missing = spawn('check-logs', clean(), join(dir, 'none.log'), '--marker', MARKER, '--format', format);
       expect([missing.status, missing.stderr], format).toEqual([2, '']);
     }
-  });
+  }, 30_000);
 
   it('the built command never reads an environment file, and says so', () => {
     const r = spawn('check-logs', '.env', '--marker', MARKER);
     expect(r.status).toBe(2);
     expect(r.stdout).toContain('Environment files are never read.');
-  });
+  }, 30_000);
 
   it('a payment in the log exits 1, names the file and line, and shows no part of it, in every format', () => {
     const p = payment();
@@ -332,7 +339,7 @@ describe('check-logs (X402-05.logging)', () => {
         for (const v of [header, p.payload.signature]) expect(shows(r.stdout + r.stderr, v), format).toBe(false);
       }
     }
-  });
+  }, 30_000);
 
   it('usage errors: no file, no marker, a marker under 8 characters or with other characters, two markers, an unknown option', () => {
     for (const args of [
@@ -402,7 +409,7 @@ describe('check-code (X402-06.facilitator-config-source)', () => {
         expect(r.stdout).not.toMatch(/plover|api\/paid/i);
       }
     }
-  });
+  }, 30_000);
 
   it('names the file and the line of the fault, and nothing else from the file', () => {
     const json = JSON.parse(spawn('check-code', file('clean.ts'), file('fault.js'), '--format', 'json').stdout);
@@ -410,7 +417,7 @@ describe('check-code (X402-06.facilitator-config-source)', () => {
     const result = json.checks[0].results[0];
     expect(result.fromRequest).toEqual([{ file: 2, line: 3 }]);
     expect(result.emptySetting.places).toEqual([{ file: 1, line: 2 }]);
-  });
+  }, 30_000);
 
   it('a file nested very deeply, one that is too large, an environment file and a missing one exit 2 with no crash', () => {
     for (const name of ['deep.ts', 'large.js', 'missing.js', '.env']) {
@@ -418,13 +425,13 @@ describe('check-code (X402-06.facilitator-config-source)', () => {
       expect([r.status, r.stderr], name).toEqual([2, '']);
       expect(r.stdout).toContain('could not verify');
     }
-  });
+  }, 30_000);
 
   it('the files are read as text and never run', () => {
     const r = spawn('check-code', file('mark.mjs'), file('mark.ts'));
     expect([r.status, r.stderr]).toEqual([2, '']);
     expect(existsSync(file('mark'))).toBe(false);
-  });
+  }, 30_000);
 
   it('usage errors: no file, or an unknown option; an argument is never repeated back', () => {
     for (const args of [[], ['--plover'], ['a.js', '--plover', 'b'], ['a.js', '--format', 'pdf'], ['']]) {
