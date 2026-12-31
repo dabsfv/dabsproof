@@ -3243,3 +3243,71 @@ function siteResultsSendsOrRuns(source: string): boolean {
     source.includes(name),
   );
 }
+
+describe('isolation: the bench stand-in', () => {
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
+  const STANDIN = 'packages/runner/test/bench/behaviour-standin.mjs';
+  const ITS_TEST = 'packages/runner/test/bench-behaviour-standin.test.mjs';
+  const text = (f: string) => readFileSync(join(root, f), 'utf8');
+
+  it('no src file, package script, workflow or other file outside the runner’s tests names it', () => {
+    // Tracked files and new files not yet committed (ignored files excluded). Written pages are left out.
+    const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter((f) => f !== '' && existsSync(join(root, f)) && statSync(join(root, f)).isFile());
+    for (const f of [STANDIN, ITS_TEST]) expect(files.includes(f), f).toBe(true);
+    const others = files.filter((f) => !f.startsWith('packages/runner/test/') && !f.endsWith('.md'));
+    for (const f of ['packages/runner/src/index.ts', 'packages/runner/package.json', '.github/workflows/ci.yml']) {
+      expect(others.includes(f), f).toBe(true);
+    }
+    expect(others.filter((f) => /behaviour-standin|startBehaviourStandIn/.test(text(f)))).toEqual([]);
+  });
+
+  it('the stand-in and its test name no address but 127.0.0.1, and no public host', () => {
+    const HOST_NAME = /\blocalhost\b|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|dev|xyz|app|test|local|sh|co)\b/i;
+    // Built from parts so that this file does not hold the text it looks for.
+    const PUBLIC_HOST = ['x402', 'org'].join('.');
+    // The test's one list of hosts the stand-in must refuse, pinned here word for word. Nothing is sent to them.
+    const REFUSED =
+      "const REFUSED_HOSTS = ['localhost', '0.0.0.0', '127.0.0.2', '::1', '::', ' 127.0.0.1', '', 2130706433, null, undefined];";
+    const test = text(ITS_TEST);
+    expect(test.split(REFUSED).length - 1).toBe(1);
+    expect(test.match(/\bREFUSED_HOSTS\b/g)?.length).toBe(2);
+    expect(test.includes('for (const host of REFUSED_HOSTS) {')).toBe(true);
+    for (const [name, source] of [
+      [STANDIN, text(STANDIN)],
+      [ITS_TEST, test.replace(REFUSED, '')],
+    ] as const) {
+      expect([...new Set(source.match(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g) ?? [])], name).toEqual(['127.0.0.1']);
+      const urls = source.match(/\b[a-z][a-z0-9+.-]*:\/\/[^\s'"`]*/gi) ?? [];
+      expect(urls.length, name).toBe(1);
+      expect(urls[0]?.startsWith(`http://127.0.0.1:${'$'}{`), name).toBe(true);
+      expect(HOST_NAME.test(source), name).toBe(false);
+      expect(source.includes('::'), name).toBe(false);
+      expect(source.toLowerCase().includes(PUBLIC_HOST), name).toBe(false);
+    }
+    // The stand-in listens once, on that address, and sends no request; its test sends only to a stand-in.
+    expect(text(STANDIN).match(/\.listen\([^)]*/g)).toEqual(['.listen(0, HOST, (']);
+    expect(text(STANDIN).includes("const HOST = '127.0.0.1';")).toBe(true);
+    expect(/\bfetch\b|\brequest\s*\(|\bconnect\s*\(/.test(text(STANDIN))).toBe(false);
+    const calls = test.match(/\bfetch\s*\(/g)?.length ?? 0;
+    expect(calls > 0).toBe(true);
+    expect(test.match(/\bfetch\(`\$\{s\.origin\}(?:\/|\$\{path\})/g)?.length).toBe(calls);
+  });
+
+  it('they import only these modules, so no payment, signing, wallet, journal, authorisation or outside-site code', () => {
+    const importsOf = (f: string) =>
+      [...text(f).matchAll(/\b(?:from|import)\s*['"]([^'"]+)['"]/g)].map((m) => m[1] ?? '').sort();
+    expect(importsOf(STANDIN)).toEqual(['node:crypto', 'node:http']);
+    expect(importsOf(ITS_TEST)).toEqual(['./bench/behaviour-standin.mjs', 'node:crypto', 'vitest']);
+    for (const f of [STANDIN, ITS_TEST]) {
+      expect(/\bimport\s*\(|\brequire\b|\bprocess\.(?!stdout\b|stderr\b)/.test(text(f)), f).toBe(false);
+      expect(/\.key\b|\bmnemonic\b|\bxprv\b|homedir/i.test(text(f)), f).toBe(false);
+    }
+    // The stand-in itself prints nothing and touches neither the process nor a file.
+    expect(/console|process\b|node:fs/.test(text(STANDIN))).toBe(false);
+  });
+});
