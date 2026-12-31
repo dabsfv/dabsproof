@@ -64,6 +64,51 @@ describe('decisions', () => {
   });
 });
 
+describe('a changing part of a route not written in square brackets', () => {
+  // The checks did not count these as changing, so the fix kit started and gave one address for every item.
+  const terms = { price: '1000', asset: allowListed('hd').routes[0]?.asset, network: 'eip155:84532' };
+  const mapping = (route: string, end = '10') =>
+    ({
+      manifestVersion: 1,
+      routes: [{ ...terms, route, address: `0x${'0'.repeat(38)}${end}` }],
+    }) as unknown as Manifest;
+  const issue = `routes.0.route: ${MANIFEST_TEXT.routeParam}`;
+  afterEach(() => resetPayToState());
+
+  for (const route of ['/a/:id', '/a/*', '/v1/x:run', '/a/{id}']) {
+    it(`${route} in the mapping: refuses to start and gives out no address`, () => {
+      const v = validateMapping(mapping(route));
+      expect([v.exitCode, v.decision, v.manifest]).toEqual([1, 'refuse', null]);
+      expect(v.text).toContain(issue);
+      expect(() => createPayToManager({ mapping: mapping(route) })).toThrow(FIXKIT_TEXT.mappingRefused);
+      const lines: string[] = [];
+      const options = { mapping: mapping(route), env: { NEXT_RUNTIME: 'nodejs' }, log: (l: string) => lines.push(l) };
+      expect(registerPayTo(options)).toEqual({ status: 'refused', code: 'mapping-refused' });
+      expect(lines.join('\n')).toContain(issue);
+      expect(() => payToFor({ route }, options)).toThrow(FIXKIT_TEXT.fallbackRefused);
+    });
+
+    it(`${route} in an earlier manifest: could not verify, and refuses to start`, () => {
+      // No address has moved, so only the way the route is written can refuse this.
+      const now = mapping('/new', '20');
+      const previous = [mapping(route)];
+      const v = validateMapping(now, { previous });
+      expect([v.exitCode, v.decision]).toEqual([2, 'refuse']);
+      expect(v.results.find((r) => r.subCheckId === 'X402-03.stale-mapping')?.outcome).toBe('could-not-verify');
+      expect(v.text).toContain(`previous-1.json: ${MANIFEST_TEXT.wrongFormat} ${issue}`);
+      expect(() => createPayToManager({ mapping: now, previous })).toThrow(FIXKIT_TEXT.mappingRefused);
+    });
+  }
+
+  it('control: in square brackets, one address for every item is still found a problem and refused', () => {
+    for (const route of ['/a/[id]', '/a/[...path]']) {
+      const v = validateMapping(mapping(route));
+      expect(v.results.find((r) => r.subCheckId === 'X402-03.dynamic-per-pattern')?.outcome).toBe('found-a-problem');
+      expect([v.exitCode, v.decision]).toEqual([1, 'refuse']);
+    }
+  });
+});
+
 describe('earlier manifests are checked against the same schema as a manifest file', () => {
   // One address moved from /old to /new. "previous" is typed, but a seller's own JSON is not checked by types.
   const usdc = allowListed('hd').routes[0]?.asset;

@@ -93,6 +93,52 @@ describe('leading zeros', () => {
   });
 });
 
+describe('the changing part of a route', () => {
+  // The static checks count only [id] as changing, so one address for every item was missed in any other spelling.
+  const at = (route: string) => ({ ...base, route, address: fake(10) });
+  const perPattern = (route: string) =>
+    analyse(ManifestSchema.parse({ manifestVersion: 1, routes: [at(route)] })).results.find(
+      (r) => r.subCheckId === 'X402-03.dynamic-per-pattern',
+    )?.outcome;
+  const refused = ['/a/:id', '/a/*', '/v1/x:run', '/a/{id}', '/a/{id', '/a/id}', '/:id/b', '/a*b', '/a/:_x', '/a/:été'];
+  it('says how to write it', () => {
+    expect(MANIFEST_TEXT.routeParam).toBe(
+      'write a part that changes in square brackets, for example /api/item/[id], or /api/files/[...path] for several parts',
+    );
+  });
+  for (const route of refused) {
+    it(`refuses ${route}, and says which route to correct`, () => {
+      expect(lines([at('/ok'), at(route)])).toEqual([`routes.1.route: ${MANIFEST_TEXT.routeParam}`]);
+    });
+  }
+  it('refuses them beside a part in square brackets, and inside one', () => {
+    for (const route of ['/a/[id]/:x', '/a/[id]/*', '/a/[id:int]', '/a/[{id}]'])
+      expect(lines([at(route)]), route).toEqual([`routes.0.route: ${MANIFEST_TEXT.routeParam}`]);
+  });
+  it('refuses them in notExported too', () => {
+    expect(lines([], { notExported: [{ route: '/a/:id', reason: 'price-function' }] })).toEqual([
+      `notExported.0.route: ${MANIFEST_TEXT.routeParam}`,
+    ]);
+  });
+  it('refuses them on a per-item route', () => {
+    expect(lines([{ ...base, route: '/a/:id', perResource: { baseIndex: 5 } }])).toContain(
+      `routes.0.route: ${MANIFEST_TEXT.routeParam}`,
+    );
+  });
+  it('still accepts square brackets, and still finds one address for every item', () => {
+    for (const route of ['/a/[id]', '/a/[...path]', '/a/[[...path]]', '/a/[id]/b'])
+      expect(perPattern(route), route).toBe('found-a-problem');
+  });
+  it('still accepts a fixed route, and a colon that starts no name', () => {
+    for (const route of ['/', '/a', '/a/b.json', '/at/12:30', '/a/b:', '/a:/b'])
+      expect(perPattern(route), route).toBe('not-applicable');
+  });
+  it('leaves a value that is not a path with the message it had, once', () => {
+    for (const route of ['', 'a/:id', '/a b/:id', '/a`/*', 'GET /a/{id}', '/a/:id\n'])
+      expect(lines([at(route)]), route).toEqual([`routes.0.route: ${MANIFEST_TEXT.route}`]);
+  });
+});
+
 describe('notExported', () => {
   it('takes only the fixed reason codes', () => {
     expect(ok([], { notExported: [{ route: '/api/x', reason: 'price-function' }] })).toBe(true);

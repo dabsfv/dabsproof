@@ -8,6 +8,8 @@ export const MANIFEST_TEXT = Object.freeze({
   wrongFormat: 'The manifest does not match the expected format.',
   address: 'an address is 0x followed by 40 hex characters',
   route: 'a route is a path starting with /, with no spaces or backticks',
+  routeParam:
+    'write a part that changes in square brackets, for example /api/item/[id], or /api/files/[...path] for several parts',
   price: "a price is a whole number of the asset's smallest units",
   priceLeadingZero: 'write this price without leading zeros, for example 1000 and not 01000',
   network: 'a network looks like eip155:84532',

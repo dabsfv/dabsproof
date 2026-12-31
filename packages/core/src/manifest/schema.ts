@@ -5,6 +5,11 @@ import { MANIFEST_TEXT as M } from './messages.js';
 
 export const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 export const ROUTE = /^\/[^\s`]*$/;
+/**
+ * False if a route holds :name, *, { or } anywhere. isDynamic() below counts only square brackets as a part that
+ * changes, so any other spelling would pass as one fixed page. A colon before a digit, as in /at/12:30, is no name.
+ */
+export const paramsInBrackets = (route: string): boolean => !/:[^/\d]|[*{}]/.test(route);
 export const EVM_NETWORK = /^eip155:\d+$/;
 // The static checks compare prices and networks as text, so each value has one spelling only. These refuse
 // only a well-formed value with a leading zero; anything else keeps its own message.
@@ -42,7 +47,11 @@ export const NOT_EXPORTED_TEXT: Readonly<Record<NotExportedReason, string>> = Ob
 });
 
 const Address = z.string().regex(ADDRESS, M.address);
-const Route = z.string().regex(ROUTE, M.route);
+// A value that is not a path keeps its own message only.
+const Route = z
+  .string()
+  .regex(ROUTE, M.route)
+  .refine((r) => !ROUTE.test(r) || paramsInBrackets(r), { message: M.routeParam });
 /** Non-hardened BIP-32 child indexes only: 0 to 2^31 - 1. */
 export const MAX_INDEX = 2 ** 31 - 1;
 const Index = z.number().int().min(0).max(MAX_INDEX, M.indexLimit);

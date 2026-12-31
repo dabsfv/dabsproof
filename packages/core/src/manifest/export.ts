@@ -12,6 +12,7 @@ import {
   ManifestSchema,
   type NotExported,
   type NotExportedReason,
+  paramsInBrackets,
   ROUTE,
   SCHEMES,
   type Scheme,
@@ -92,6 +93,7 @@ export function exportManifest(routes: RoutesConfigLike, options: ExportOptions)
   const seen = new Set<string>();
   for (const [route, config] of pairs) {
     if (!ROUTE.test(route)) throw new Error(`route: ${M.route}`);
+    if (!paramsInBrackets(route)) throw new Error(`route: ${M.routeParam}`);
     const list = Array.isArray(config.accepts) ? config.accepts : [config.accepts];
     for (const option of list) {
       const t = termsOf(route, option, options);

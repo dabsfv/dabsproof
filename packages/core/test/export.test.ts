@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { exportManifest, type RoutesConfigLike } from '../src/index.js';
+import { exportManifest, MANIFEST_TEXT, type RoutesConfigLike } from '../src/index.js';
 import { fake } from './fixtures.js';
 
 const opt = (extra: object = {}) => ({
@@ -38,6 +38,35 @@ describe('exportManifest: shapes', () => {
     expect(() => exportManifest({ '/a': { accepts: opt() } }, { ...o, decimals: 6.5 })).toThrow(/^decimals: /);
     expect(() => exportManifest({ 'zq route': { accepts: opt() } }, o)).toThrow(/^route: /);
     expect(() => exportManifest({ 'zq route': { accepts: opt() } }, o)).not.toThrow(/zq/);
+  });
+  it('refuses a changing part not in square brackets with the plain message only, exported or not', () => {
+    const thrown = (run: () => unknown): unknown => {
+      try {
+        run();
+      } catch (e) {
+        return e instanceof Error ? e.message : e;
+      }
+      return 'nothing was thrown';
+    };
+    const plain = `route: ${MANIFEST_TEXT.routeParam}`;
+    for (const route of ['/a/:id', '/a/*', '/v1/x:run', '/a/{id}']) {
+      expect(
+        thrown(() => exportManifest({ '/ok': { accepts: opt() }, [route]: { accepts: opt() } }, o)),
+        route,
+      ).toBe(plain);
+      expect(
+        thrown(() => exportManifest({ [route]: { accepts: opt({ price: () => '$1' }) } }, o)),
+        route,
+      ).toBe(plain);
+      expect(
+        thrown(() => exportManifest({ accepts: opt() }, { ...o, path: route })),
+        route,
+      ).toBe(plain);
+    }
+  });
+  it('still exports a changing part in square brackets', () => {
+    const m = exportManifest({ '/a/[id]': { accepts: opt() }, '/b/[...path]': { accepts: opt() } }, o);
+    expect(m.routes.map((r) => r.route)).toEqual(['/a/[id]', '/b/[...path]']);
   });
 });
 
