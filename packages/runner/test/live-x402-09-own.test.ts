@@ -123,6 +123,13 @@ describe('judgeOwnTerms: each branch', () => {
       outcome: 'could-not-verify',
       note: 'reply-unclear',
     },
+    {
+      name: 'a 400',
+      under: facts({ status: 400 }),
+      working: 'paid',
+      outcome: 'could-not-verify',
+      note: 'reply-unclear',
+    },
   ])('$name: $outcome, $note', ({ under, working, outcome, note }) => {
     const r = judge(under, working);
     expect([r.outcome, r.note]).toEqual([outcome, note]);

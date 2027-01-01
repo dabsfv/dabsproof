@@ -84,6 +84,13 @@ describe('judgeInvalidSignature: each branch', () => {
       note: 'reply-unclear',
     },
     {
+      name: 'a 400',
+      bad: facts({ status: 400 }),
+      working: 'not-made',
+      outcome: 'could-not-verify',
+      note: 'reply-unclear',
+    },
+    {
       name: 'a lost reply or timeout',
       bad: facts({ status: null, bodySha256: null, bodyLength: null }),
       working: 'not-made',
