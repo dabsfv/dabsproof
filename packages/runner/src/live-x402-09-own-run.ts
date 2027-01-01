@@ -7,8 +7,9 @@
 //   2. payUnderOnce: its own request without payment, then ONE payment correctly made for
 //      OWN_TERMS_UNDERPAY base units, less than the route asks;
 //   3. only if at least one of those two payments was refused cleanly (a 402 without the
-//      facilitator-unavailable code), ONE ordinary payment through payOnce, to see that the route
-//      still takes good payments.
+//      facilitator-unavailable code) or got a 2xx (a lower payment still pending left out), ONE ordinary
+//      payment through payOnce: after a refusal, to see that the route still takes good payments; after a
+//      2xx, to see what the paid content is, so that the replies can be matched.
 // Requests per run: at most BAD_PAYMENT_RUN_REQUESTS under the route, one at a time (burst 0); payments
 // per run: at most BAD_PAYMENT_RUN_PAYMENTS. The ordinary payment's spent-so-far includes the lower
 // payment's spent value, so the run cap holds across both, and each payment has its own attempt number
@@ -19,15 +20,19 @@
 // answer to the next. An outage, a reply that did not come, or a stopped run is could-not-verify, never a
 // problem. The target must be a loopback address: the sender and both payment steps check it, with
 // nothing sent otherwise. This module reads no reply content, no header and no payment of its own (only
-// the fixed facts core keeps: status, digest and length), keeps no state between calls, and never throws.
+// the fixed facts core keeps: status, digest, length, and whether a settlement receipt said success and passed the
+// payment step's tests), keeps no state between calls, and never throws.
 import { type BadSignatureGetResult, badSignatureGet } from './bad-signature-get.js';
 import {
+  gotSuccess,
   judgeInvalidSignature,
   judgeOwnTerms,
   type Live09Result,
   notRun,
+  type PaidReply,
   refusedCleanly,
   type UnderpaymentFacts,
+  underpaymentGotSuccess,
   underpaymentRefusedCleanly,
   type WorkingPayment,
 } from './live-x402-09.js';
@@ -69,19 +74,34 @@ export function closingOf(r: PayResult | null): WorkingPayment {
   return r.ok && r.outcome === 'paid' ? 'paid' : 'not-paid';
 }
 
+/** The digest and length of the reply to the ordinary payment, only if closingOf says it was paid; else null. */
+export function paidReplyOf(r: PayResult | null): PaidReply | null {
+  if (r === null || !r.ok || closingOf(r) !== 'paid') return null;
+  const { bodySha256, bodyLength } = replyFacts(r.paidRecord);
+  return { bodySha256, bodyLength };
+}
+
 /**
  * The lower payment as the judge needs it. A refusal before the paid request is not sent; a stop at
- * stage send may have sent, so it counts as sent with no status.
+ * stage send may have sent, so it counts as sent with no status. receipt is the seller's own word, that its
+ * settlement receipt said success, whatever else it said. settled is that receipt passing the tests the ordinary
+ * payment's must pass, which is the payment step saying paid: a transaction, the signed network, and no amount other
+ * than the one this lower payment signed. It must also give no error reason, which the payment step does not ask.
  */
 export function underpaymentFacts(r: PayResult): UnderpaymentFacts {
   if (!r.ok) return { sent: r.stage === 'send', status: null, bodySha256: null, bodyLength: null };
   const facts = replyFacts(r.paidRecord);
+  const settlement = r.paidRecord?.settlement;
+  const receipt = settlement?.decoded === true && settlement.success === true;
+  const settled = receipt && r.outcome === 'paid' && settlement.errorReason === undefined;
   return {
     sent: r.outcome !== 'send-failed',
     status: r.status,
     bodySha256: facts.bodySha256,
     bodyLength: facts.bodyLength,
     ...(r.unavailable === true ? { unavailable: r.unavailable } : {}),
+    ...(receipt ? { receipt } : {}),
+    ...(settled ? { settled } : {}),
     ...(r.pending === true ? { pending: r.pending } : {}),
   };
 }
@@ -137,6 +157,7 @@ export async function runBadPaymentCheck(input: BadPaymentRunInput): Promise<Bad
       budget: fixed.budget,
       route: fixed.route,
       path: fixed.path,
+      headers: fixed.headers,
       payer: fixed.payer,
       policy: fixed.policy,
       ctx: fixed.ctx,
@@ -147,7 +168,9 @@ export async function runBadPaymentCheck(input: BadPaymentRunInput): Promise<Bad
     const under = underpaymentFacts(u);
     let closing: PayResult | null = null;
     let reason: string | null = null;
-    if (refusedCleanly(bad) || underpaymentRefusedCleanly(under)) {
+    const refused = refusedCleanly(bad) || underpaymentRefusedCleanly(under);
+    const succeeded = gotSuccess(bad) || underpaymentGotSuccess(under);
+    if (refused || succeeded) {
       const policy = policyAfter(fixed.policy, u.spent);
       if (policy === null) {
         reason = 'spent-not-added';
@@ -157,10 +180,10 @@ export async function runBadPaymentCheck(input: BadPaymentRunInput): Promise<Bad
         made.push(closing);
       }
     }
-    const working = closingOf(closing);
+    const ordinary = { working: closingOf(closing), paidReply: paidReplyOf(closing) };
     return {
-      invalidSignature: judgeInvalidSignature({ checkVersion, settlementPath: label, bad, working }),
-      ownTerms: judgeOwnTerms({ checkVersion, settlementPath: label, under, working }),
+      invalidSignature: judgeInvalidSignature({ checkVersion, settlementPath: label, bad, ...ordinary }),
+      ownTerms: judgeOwnTerms({ checkVersion, settlementPath: label, under, ...ordinary }),
       spent: total(),
       journaled: made.every((r) => r.journaled),
       reason: made.map((r) => r.reason).find((r) => r !== null) ?? reason,

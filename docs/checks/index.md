@@ -15,7 +15,7 @@ Base Sepolia.
 | [X402-06](x402-06.md) | The seller checks the facilitator's answer | 4 | Live-tested on the demo seller only, on this computer; static part built, tested on made-up code samples only |
 | [X402-07](x402-07.md) | One pay-by-use payment, one delivery, one settlement | 2 | Not tested |
 | X402-08 | Retired check | 1 | Retired before release; the ID is never reused |
-| [X402-09](x402-09.md) | A payment with a bad signature, or for too little, is refused | 3 | Live-tested on the demo seller on a local fork only; never on an outside seller |
+| [X402-09](x402-09.md) | A payment with a bad signature, or for too little, is refused | 4 | Live-tested at version 3, on the demo seller on a local fork only; version 4 not run there yet; never on an outside seller |
 | X402-03.upstream-binding | Watch: can the x402 protocol itself tie a payment to a route? | 2 | A watch entry: information only, never reports a problem |
 
 X402-08 is retired because key handling is not part of these checks. The watch entry records one look at the

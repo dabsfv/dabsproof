@@ -14,10 +14,12 @@
 // such a payment whatever the facilitator's settle answers.
 //
 // What the check must do: since version 3, its bad payment names the buyer as its payer and carries a signature
-// of the right form that nobody made, built from random bytes with no key. So this seller serves it, and the
-// part says found-a-problem: one delivered, no ordinary payment made, nothing leaving the buyer's wallet, and
-// room left in both budgets. Versions 1 and 2 sent 65 random bytes, which this seller almost always refused for
-// their form alone, and the part then said found-no-problem.
+// of the right form that nobody made, built from random bytes with no key. So this seller serves it. Since
+// version 4 one ordinary payment then follows, which must be paid on the fork and get the same content, and the
+// part says found-a-problem: one delivered, one payment's value leaving the buyer's wallet, and no request or
+// payment slot left. Version 3 gave the same verdict with no ordinary payment, nothing spent and room left in
+// both budgets. Versions 1 and 2 sent 65 random bytes, which this seller almost always refused for their form
+// alone, and the part then said found-no-problem.
 //
 // The control, after the check has finished: one request of this test's own, which is no part of the check. It
 // has its own budget, and the check's requests, payments and spent figure are read before it. It carries the
@@ -442,7 +444,7 @@ run(
   () => {
     // A pass means every pinned field below matched, and nothing more: it says nothing about any real
     // seller, facilitator or money. The lines are printed before the assertions, so a different result still
-    // shows what the run gave. Two of the four requests are used and no payment is made.
+    // shows what the run gave. All four requests and the one ordinary payment are used.
     it('DEMO_SIGNATURE_CHECK=form: a well-formed signature nobody made gets the paid content (found-a-problem), and so does the control payment', async () => {
       const out = await runOnce();
       print(out);
@@ -452,12 +454,12 @@ run(
         note: null,
         counts: { copies: 1, sent: 1, delivered: 1, refused: 0, unclear: 0 },
         settlementPath: 'local-facilitator',
-        spent: '0',
-        journaled: false,
+        spent: String(PRICE),
+        journaled: true,
         reason: null,
-        walletSpent: '0',
-        requestLeft: true,
-        paymentLeft: true,
+        walletSpent: String(PRICE),
+        requestLeft: false,
+        paymentLeft: false,
         payerHasCode: false,
         // The test's own request, not the check's: served, with no receipt, and nothing moved.
         control: { status: 200, content: true, receipt: false, payerMoved: '0', payeeMoved: '0' },

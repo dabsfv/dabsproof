@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createRunContext, FACILITATOR_UNAVAILABLE } from '@dabsproof/core';
+import { createRunContext, FACILITATOR_UNAVAILABLE, SETTLEMENT_PENDING } from '@dabsproof/core';
 import { publicKeyToAddress } from '@dabsproof/evm';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -22,6 +22,7 @@ import {
   BAD_SIGNATURE_RUN_PAYMENTS,
   BAD_SIGNATURE_RUN_REQUESTS,
   type BadSignatureRunInput,
+  paidReplyOf,
   runBadSignatureCheck,
   workingOf,
 } from '../src/live-x402-09-run.js';
@@ -38,14 +39,28 @@ const T0 = 1_700_000_000;
 // A fake settlement transaction hash, 32 bytes of 0xef, made at run time.
 const TX_HASH = `0x${'ef'.repeat(32)}`;
 const PAID_TEXT = '{"content":"demo-paid-content"}';
+/** What a seller that refuses with a 200 says: nothing was served. */
+const ERROR_TEXT = '{"error":"payment not valid"}';
 
-describe('workingOf', () => {
+describe('workingOf and paidReplyOf', () => {
   it('paid only when the payment step says paid; none made is not-made', () => {
     expect(workingOf(null)).toBe('not-made');
     expect(workingOf({ ok: true, outcome: 'paid' } as PayResult)).toBe('paid');
     expect(workingOf({ ok: true, outcome: 'payment-refused' } as PayResult)).toBe('not-paid');
     expect(workingOf({ ok: true, outcome: 'could-not-verify' } as PayResult)).toBe('not-paid');
     expect(workingOf({ ok: false, reason: 'burst-limit' } as PayResult)).toBe('not-paid');
+  });
+
+  it('paidReplyOf: the digest and length of the reply to a paid payment, and null for any other', () => {
+    const kept = { status: 200, responseHeaders: [], body: { sha256: 'digest-p', length: 31 } };
+    const of = (o: object) =>
+      paidReplyOf({ ok: true, outcome: 'paid', paidRecord: kept, ...o } as unknown as PayResult);
+    expect(of({})).toEqual({ bodySha256: 'digest-p', bodyLength: 31 });
+    expect(of({ outcome: 'could-not-verify' })).toBe(null);
+    expect(of({ outcome: 'payment-refused' })).toBe(null);
+    expect(of({ pending: true })).toBe(null);
+    expect(paidReplyOf({ ok: false, reason: 'burst-limit' } as PayResult)).toBe(null);
+    expect(paidReplyOf(null)).toBe(null);
   });
 
   it('the stated numbers: four requests under the route and one payment', () => {
@@ -55,8 +70,18 @@ describe('workingOf', () => {
 
 /** How the seller answers: the request without payment, the bad payment, and the ordinary payment. */
 type Unpaid = 'terms' | 'fail';
-type Bad = 'refuse' | 'serve' | 'fail' | 'reset' | 'outage';
-type Good = 'pay' | 'refuse';
+type Bad =
+  | 'refuse'
+  | 'refuse-paid'
+  | 'refuse-receipt'
+  | 'serve'
+  | 'error'
+  | 'empty'
+  | 'error-receipt'
+  | 'fail'
+  | 'reset'
+  | 'outage';
+type Good = 'pay' | 'refuse' | 'pending';
 interface Seller {
   port: number;
   payer: string;
@@ -69,6 +94,8 @@ interface Seller {
   payers: string[];
   /** The accepted entry each payment echoes, in order. */
   accepted: unknown[];
+  /** The x-demo-tier header of each request, in order. */
+  tiers: unknown[];
   close: () => Promise<void>;
 }
 /** A seller's one rule for taking a payment, used for both payments instead of bad and good. */
@@ -100,6 +127,7 @@ async function startSeller(opts: Opts): Promise<Seller> {
     resources: [],
     payers: [],
     accepted: [],
+    tiers: [],
     close: async () => {},
   };
   const terms = (error?: string) => ({
@@ -114,6 +142,7 @@ async function startSeller(opts: Opts): Promise<Seller> {
     return res.writeHead(402, { 'content-type': 'application/json', 'PAYMENT-REQUIRED': b64 }).end(JSON.stringify(t));
   };
   const handler = (req: IncomingMessage, res: ServerResponse) => {
+    s.tiers.push(req.headers['x-demo-tier']);
     const header = req.headers['payment-signature'];
     if (typeof header !== 'string') {
       s.unpaid += 1;
@@ -121,6 +150,19 @@ async function startSeller(opts: Opts): Promise<Seller> {
       return required(res);
     }
     const payment = readPayment(header);
+    const receiptOf = (o: object = {}) => ({
+      'content-type': 'application/json',
+      'PAYMENT-RESPONSE': Buffer.from(
+        JSON.stringify({
+          success: true,
+          transaction: TX_HASH,
+          network: 'eip155:84532',
+          payer: payment.payload.authorization.from,
+          ...o,
+        }),
+        'utf8',
+      ).toString('base64'),
+    });
     s.resources.push(payment.resource);
     const from = payment.payload.authorization.from;
     s.payers.push(from);
@@ -133,16 +175,17 @@ async function startSeller(opts: Opts): Promise<Seller> {
       if (opts.bad === 'fail') return res.writeHead(500).end('{}');
       if (opts.bad === 'outage') return required(res, FACILITATOR_UNAVAILABLE);
       if (taken === undefined && opts.bad === 'refuse') return required(res);
+      if (opts.bad === 'error') return res.writeHead(200, { 'content-type': 'application/json' }).end(ERROR_TEXT);
+      if (opts.bad === 'error-receipt') return res.writeHead(200, receiptOf()).end(ERROR_TEXT);
+      if (opts.bad === 'refuse-paid') return res.writeHead(402).end(PAID_TEXT);
+      if (opts.bad === 'refuse-receipt') return res.writeHead(402, receiptOf()).end(ERROR_TEXT);
+      if (opts.bad === 'empty') return res.writeHead(200).end();
       return res.writeHead(200, { 'content-type': 'application/json' }).end(PAID_TEXT);
     }
     s.good += 1;
     if (opts.good === 'refuse' || taken === false) return required(res);
-    const receipt = { success: true, transaction: TX_HASH, network: 'eip155:84532', payer: from };
     return res
-      .writeHead(200, {
-        'content-type': 'application/json',
-        'PAYMENT-RESPONSE': Buffer.from(JSON.stringify(receipt), 'utf8').toString('base64'),
-      })
+      .writeHead(200, receiptOf(opts.good === 'pending' ? { errorReason: SETTLEMENT_PENDING } : {}))
       .end(PAID_TEXT);
   };
   const server = createServer(handler);
@@ -241,12 +284,53 @@ describe('runBadSignatureCheck, end to end', () => {
     },
   );
 
-  it('a seller that serves the bad payment: found-a-problem, and no ordinary payment is made', async () => {
+  it('a 200 with the paid content for the bad payment: found-a-problem, once the ordinary payment shows what that is', async () => {
     await withSetup({ bad: 'serve', good: 'pay' }, async ({ seller, input }) => {
       const r = await runBadSignatureCheck(input);
       expect([r.invalidSignature.outcome, r.invalidSignature.note]).toEqual(['found-a-problem', null]);
-      expect([r.spent, r.journaled, r.reason]).toEqual(['0', false, null]);
-      expect(seen(seller)).toEqual([1, 1, 0]);
+      expect([r.spent, r.journaled, r.reason]).toEqual(['1000', true, null]);
+      expect(seen(seller)).toEqual([2, 1, 1]);
+      expect(input.budget.begin(ROUTE)).toEqual({ ok: false, code: 'route-request-limit' });
+    });
+  });
+
+  it.each<{ name: string; bad: Bad; good: Good; note: string }>([
+    { name: 'a 200 with an error in its body', bad: 'error', good: 'pay', note: 'success-not-matched' },
+    { name: 'the same with a success receipt', bad: 'error-receipt', good: 'pay', note: 'success-not-matched' },
+    { name: 'an empty 200', bad: 'empty', good: 'pay', note: 'reply-unclear' },
+    { name: 'a 402 with the paid content in its body', bad: 'refuse-paid', good: 'pay', note: 'refusal-not-clear' },
+    { name: 'the paid content, ordinary payment refused', bad: 'serve', good: 'refuse', note: 'success-not-matched' },
+    { name: 'the paid content, ordinary payment pending', bad: 'serve', good: 'pending', note: 'settlement-pending' },
+  ])('$name: could-not-verify, $note, within the four requests and one payment', async ({ bad, good, note }) => {
+    await withSetup({ bad, good }, async ({ seller, input }) => {
+      const r = await runBadSignatureCheck(input);
+      expect([r.invalidSignature.outcome, r.invalidSignature.note]).toEqual(['could-not-verify', note]);
+      expect([r.spent, r.journaled]).toEqual(['1000', true]);
+      expect(seen(seller)).toEqual([2, 1, 1]);
+    });
+  });
+
+  it('a 402 with a success receipt for the bad payment: the receipt is not counted (found-no-problem)', async () => {
+    await withSetup({ bad: 'refuse-receipt', good: 'pay' }, async ({ seller, input }) => {
+      const r = await runBadSignatureCheck(input);
+      expect([r.invalidSignature.outcome, r.invalidSignature.note]).toEqual(['found-no-problem', null]);
+      expect(seen(seller)).toEqual([2, 1, 1]);
+    });
+  });
+
+  it("the caller's header reaches all four requests", async () => {
+    await withSetup({ bad: 'refuse', good: 'pay' }, async ({ seller, input }) => {
+      const r = await runBadSignatureCheck({ ...input, headers: { 'x-demo-tier': 'gold' } });
+      expect(r.invalidSignature.outcome).toBe('found-no-problem');
+      expect(seller.tiers).toEqual(['gold', 'gold', 'gold', 'gold']);
+    });
+  });
+
+  it('a payment header among the caller headers: nothing is sent', async () => {
+    await withSetup({ bad: 'serve', good: 'pay' }, async ({ seller, input }) => {
+      const r = await runBadSignatureCheck({ ...input, headers: { 'X-PAYMENT': 'made-up' } });
+      expect([r.invalidSignature.outcome, r.spent]).toEqual(['could-not-verify', '0']);
+      expect(seen(seller)).toEqual([0, 0, 0]);
     });
   });
 
@@ -264,12 +348,12 @@ describe('runBadSignatureCheck, end to end', () => {
       rule: (p, payer) =>
         hasForm(p.payload.signature) && p.payload.authorization.from.toLowerCase() === payer.toLowerCase(),
     },
-  ])('a seller that $name: found-a-problem, and nothing is spent', async ({ rule }) => {
+  ])('a seller that $name: found-a-problem', async ({ rule }) => {
     await withSetup({ bad: 'refuse', good: 'pay', rule }, async ({ seller, input }) => {
       const r = await runBadSignatureCheck(input);
       expect([r.invalidSignature.outcome, r.invalidSignature.note]).toEqual(['found-a-problem', null]);
-      expect([r.spent, r.journaled, r.reason]).toEqual(['0', false, null]);
-      expect(seen(seller)).toEqual([1, 1, 0]);
+      expect([r.spent, r.journaled, r.reason]).toEqual(['1000', true, null]);
+      expect(seen(seller)).toEqual([2, 1, 1]);
     });
   });
 
@@ -479,7 +563,7 @@ describe('the bad payment and the ordinary one name the same entry', () => {
     await withSetup({ bad: 'refuse', good: 'pay', rule, accepts }, async ({ seller, input }) => {
       const r = await runBadSignatureCheck(input);
       expect([r.invalidSignature.outcome, r.invalidSignature.note]).toEqual(['found-a-problem', null]);
-      expect(seen(seller)).toEqual([1, 1, 0]);
+      expect(seen(seller)).toEqual([2, 1, 1]);
     });
   });
 });

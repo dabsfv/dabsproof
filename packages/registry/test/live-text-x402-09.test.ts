@@ -3,6 +3,10 @@
 // its title is the same. The entry outcomes now cover both bad payments.
 // Version 3: the invalid-signature part sends a well-formed signature that names the test wallet as payer.
 // Every text, title and budget pinned here is as it was in version 2; only the version and changelog differ.
+// Version 4: a 2xx to a bad payment is a problem only if it matches the paid reply or, for own-terms, carries a
+// success receipt. Both parts' texts for found a problem now say that the seller returned the same reply as to the
+// paid ordinary request, and the own-terms one names the receipt too. The titles, the budget and the texts for
+// found no problem are as they were.
 import { describe, expect, it } from 'vitest';
 import { CheckSchema, COVERS_ONLY, checks, getCheck } from '../src/index.js';
 
@@ -10,10 +14,11 @@ const c = getCheck('X402-09');
 const entry = c?.status === 'experimental' || c?.status === 'active' ? c : undefined;
 const sub = (id: string) => entry?.subChecks.find((s) => s.id === id);
 
-// The version 1 entry outcomes for found a problem and found no problem, copied here so that a change to
-// the invalid-signature part's texts fails this file.
-const V1_OUTCOMES = {
-  'found-a-problem': 'The seller returned the paid content for a payment whose signature was not valid.',
+// The invalid-signature part's texts, copied here so that a change to them fails this file: the version 4 text for
+// found a problem, and the version 1 entry outcome for found no problem.
+const INVALID_SIGNATURE = {
+  'found-a-problem':
+    'The seller returned the same reply as to the paid ordinary request for a payment whose signature was not valid.',
   'found-no-problem': `The seller refused one payment whose signature was not valid, and then took one ordinary payment. ${COVERS_ONLY}`,
 };
 const TITLES = {
@@ -22,17 +27,18 @@ const TITLES = {
 };
 const OWN_TERMS = {
   'found-a-problem':
-    'The seller returned the paid content for a correctly signed payment for less than the route asks.',
+    'The seller returned the same reply as to the paid ordinary request, or a receipt that says the payment settled, for a correctly signed payment for less than the route asks.',
   'found-no-problem': `The seller refused one correctly signed payment for less than the route asks, and then took one ordinary payment. ${COVERS_ONLY}`,
 };
 
 describe('X402-09 version 2: the own-terms part', () => {
-  it('reports version 3, and keeps the version 2 changelog line that adds the own-terms part', () => {
-    expect(entry?.version).toBe(3);
+  it('reports version 4, and keeps the version 2 changelog line that adds the own-terms part', () => {
+    expect(entry?.version).toBe(4);
     expect(entry?.changelog.map((l) => [l.version, l.date])).toEqual([
       [1, '2026-12-20'],
       [2, '2026-12-21'],
       [3, '2027-01-01'],
+      [4, '2027-01-01'],
     ]);
     const change = entry?.changelog.find((l) => l.version === 2)?.change ?? '';
     expect(change).toContain('Adds the own-terms part');
@@ -49,6 +55,37 @@ describe('X402-09 version 2: the own-terms part', () => {
     expect(change.endsWith('The own-terms payment, the budget and the result texts are unchanged.')).toBe(true);
   });
 
+  it('the version 4 changelog line says what now counts as a problem, and what is unchanged', () => {
+    const change = entry?.changelog.find((l) => l.version === 4)?.change ?? '';
+    expect(change).toContain('only if its body is the same as the paid reply to the ordinary payment');
+    expect(change).toContain('or, in the own-terms part only, if it carries a receipt that says the payment settled');
+    expect(change).toContain('Any other success reply is could not verify.');
+    expect(change).toContain('The ordinary payment now follows a success reply as well as a clean refusal.');
+    expect(change).toContain(
+      "if it carries a receipt that says the payment settled and passes the tests of the ordinary payment's receipt, with no error reason",
+    );
+    expect(change).toContain(
+      'A 402 that comes with that same body or, in the own-terms part, with a receipt that says success is could not verify too.',
+    );
+    expect(change).toContain(
+      'A receipt on the reply to the invalid-signature payment is not counted, on a success reply or on a 402.',
+    );
+    expect(change).toContain(
+      'The texts for found a problem now say that the seller returned the same reply as to the paid ordinary request.',
+    );
+    expect(change).toContain("now sends the caller's own request headers, as the other payments do");
+    expect(change.endsWith('The two bad payments and the budget are unchanged.')).toBe(true);
+  });
+
+  it('the entry outcomes say what version 4 judges', () => {
+    expect(entry?.outcomes['found-a-problem']).toBe(
+      'The seller returned the same reply as to the paid ordinary request for a payment whose signature was not valid, or returned that same reply, or a receipt that says the payment settled, for a correctly signed payment for less than the route asks.',
+    );
+    expect(entry?.outcomes['could-not-verify']).toContain(
+      'a success reply to a bad payment that could not be matched to the paid reply, a refusal that came with the paid reply or a success receipt,',
+    );
+  });
+
   it('has the two live parts, in order, with their titles, under an entry title that names both', () => {
     expect(entry?.title).toBe('A payment with a bad signature, or for too little, is refused');
     expect(Object.fromEntries((entry?.subChecks ?? []).map((s) => [s.id, s.title]))).toEqual(TITLES);
@@ -56,8 +93,8 @@ describe('X402-09 version 2: the own-terms part', () => {
     expect(entry?.kind).toBe('live');
   });
 
-  it('keeps the invalid-signature texts word for word, and gives the own-terms part its own', () => {
-    expect(sub('X402-09.invalid-signature')?.live).toEqual(V1_OUTCOMES);
+  it('gives each part its own texts, and the invalid-signature one for found no problem is the version 1 text', () => {
+    expect(sub('X402-09.invalid-signature')?.live).toEqual(INVALID_SIGNATURE);
     expect(sub('X402-09.own-terms')?.live).toEqual(OWN_TERMS);
     for (const s of entry?.subChecks ?? []) expect(s.static, s.id).toBeUndefined();
   });

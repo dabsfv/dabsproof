@@ -3,7 +3,9 @@
 // nothing else. First, one GET with no payment header, which must answer 402 with terms. Then one GET
 // carrying ONE payment built from the accepted entry the ordinary payment would choose (chosenEntry below):
 // the route's own payee, amount, network and asset, the seller's accepted entry echoed back, and a fresh time
-// window from the caller's clock. If the run could not pay any entry, no payment is sent. Its payer is the
+// window from the caller's clock. Both GETs carry the caller's own headers, as the other payments do; they are read
+// once, into a copy, and if any of them is named as a payment header nothing is sent at all.
+// If the run could not pay any entry, no payment is sent. Its payer is the
 // run's own test address, which the caller gives as text. Its nonce is 32 random bytes, and its signature is
 // 65 bytes with the right form that nobody made (formedSignature below). All are used for this one payment
 // and never kept, returned or printed.
@@ -62,6 +64,8 @@ export interface BadSignatureGetInput {
   budget: unknown;
   route: unknown;
   path: unknown;
+  /** As in the payment step's input: plain request headers, sent on both requests. None may name a payment. */
+  headers?: unknown;
   /** The run's own test address, as text: the address only, never a key or anything that signs. */
   payer: unknown;
   /** The run's payment policy (payees, caps, excluded addresses), read only to choose the entry. */
@@ -95,6 +99,16 @@ const hex = (bytes: Uint8Array) => `0x${Buffer.from(bytes).toString('hex')}`;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isAddress = (v: unknown): v is string => typeof v === 'string' && ADDRESS.test(v);
+/**
+ * The caller's headers, each read once, into a copy of their own; null if they are not plain text headers, or if
+ * any name contains "payment", in any letter case.
+ */
+function headersOf(v: unknown): Record<string, string> | null {
+  if (!isObject(v)) return null;
+  const copy: Record<string, unknown> = { ...v };
+  const allowed = Object.entries(copy).every(([name, value]) => typeof value === 'string' && !/payment/i.test(name));
+  return allowed ? (copy as Record<string, string>) : null;
+}
 /** A decimal string within uint256, or null. */
 const uint = (v: unknown): bigint | null =>
   typeof v === 'string' && DECIMAL.test(v) && BigInt(v) < 1n << 256n ? BigInt(v) : null;
@@ -203,7 +217,9 @@ export async function badSignatureGet(input: BadSignatureGetInput): Promise<BadS
   let unpaidStatus: number | null = null;
   let sent = false;
   try {
-    const { target, budget, route, path, payer, policy, ctx, clock } = input;
+    const { target, budget, route, path, headers = {}, payer, policy, ctx, clock } = input;
+    const own = headersOf(headers);
+    if (own === null) return notSent(false, null);
     const checked = checkTarget((target as { origin?: unknown } | null)?.origin, { local: true });
     if (!checked.ok || typeof route !== 'string' || !route.startsWith('/') || typeof path !== 'string') {
       return notSent(false, null);
@@ -219,9 +235,9 @@ export async function badSignatureGet(input: BadSignatureGetInput): Promise<BadS
     const signature = formedSignature();
     if (signature === null) return notSent(false, null);
 
-    // 1: no payment header. From here a request may leave the machine.
+    // 1: the caller's headers only, and no payment header. From here a request may leave the machine.
     unpaidSent = true;
-    const unpaid = await sendLocal(checked.target, budget as Budget, route, path, {});
+    const unpaid = await sendLocal(checked.target, budget as Budget, route, path, own);
     if (!unpaid.ok) return notSent(!NOTHING_SENT.includes(unpaid.code), null);
     unpaidStatus = unpaid.status;
     if (unpaidStatus !== 402) return notSent(true, unpaidStatus);
@@ -232,9 +248,9 @@ export async function badSignatureGet(input: BadSignatureGetInput): Promise<BadS
     const header = paymentFor(ctx as Context, now, payer, signature, terms, accepted, parsed.required.resource);
     if (header === null) return notSent(true, unpaidStatus);
 
-    // 2: one payment signed by nobody, same route and path.
+    // 2: one payment signed by nobody, same route, path and caller's headers.
     sent = true;
-    const requestHeaders = { 'payment-signature': header };
+    const requestHeaders = { ...own, 'payment-signature': header };
     const reply = await sendLocal(checked.target, budget as Budget, route, path, requestHeaders);
     if (!reply.ok) {
       // A send code given before anything left the machine means the payment was not sent.

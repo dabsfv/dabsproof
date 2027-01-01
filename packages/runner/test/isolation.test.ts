@@ -1447,9 +1447,14 @@ describe('isolation', () => {
       'live-x402-03-run.ts',
       'live-x402-04-run.ts',
       'live-x402-09-own-run.ts',
+      'live-x402-09-run.ts',
     ]);
     const ownRun = readFileSync(new URL('../src/live-x402-09-own-run.ts', import.meta.url), 'utf8');
     expect(ownRun.match(/^import [^;]*? from '\.\/unpaid-get\.js';$/gm)).toEqual([
+      "import { replyFacts } from './unpaid-get.js';",
+    ]);
+    const badRun = readFileSync(new URL('../src/live-x402-09-run.ts', import.meta.url), 'utf8');
+    expect(badRun.match(/^import [^;]*? from '\.\/unpaid-get\.js';$/gm)).toEqual([
       "import { replyFacts } from './unpaid-get.js';",
     ]);
     const fakeGet = readFileSync(new URL('../src/fake-payment-get.ts', import.meta.url), 'utf8');
@@ -1896,6 +1901,7 @@ describe('isolation', () => {
         'budget: fixed.budget',
         'route: fixed.route',
         'path: fixed.path',
+        'headers: fixed.headers',
         'payer: fixed.payer',
         'policy: fixed.policy',
         'ctx: fixed.ctx',
@@ -1933,10 +1939,10 @@ describe('isolation', () => {
     expect(naming.map((f) => basename(f)).sort()).toEqual(['live-x402-09-own-run.ts', 'live-x402-09-run.ts']);
   });
 
-  it('live-x402-09-run.ts: its imports, no reply content, header or payment header of its own, one payment only after a clean refusal, and nothing names it', () => {
+  it('live-x402-09-run.ts: its imports, no reply content, header or payment header of its own, one payment only after a clean refusal or a 2xx, and nothing names it', () => {
     const source = readFileSync(new URL('../src/live-x402-09-run.ts', import.meta.url), 'utf8');
     const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
-    expect(specifiers.sort()).toEqual(['./bad-signature-get.js', './live-x402-09.js', './pay.js']);
+    expect(specifiers.sort()).toEqual(['./bad-signature-get.js', './live-x402-09.js', './pay.js', './unpaid-get.js']);
     expect(/\bimport\s*\(|\brequire\s*\(/.test(source)).toBe(false);
     expect(/\bbody\b|\brecord\b|responseHeaders|\bfetch\b/.test(source)).toBe(false);
     for (const banned of [
@@ -1957,12 +1963,14 @@ describe('isolation', () => {
       'openJournal',
       'buyer.key',
       'wallet',
+      'unpaidGet',
     ]) {
       expect(source.includes(banned), `live-x402-09-run.ts: ${banned}`).toBe(false);
     }
     expect(source.match(/badSignatureGet\(/g)?.length).toBe(1);
     expect(source.match(/payOnce\(/g)?.length).toBe(1);
-    expect(source.includes('if (refusedCleanly(bad)) r = await payOnce(fixed);')).toBe(true);
+    expect(source.match(/\breplyFacts\(/g)?.length).toBe(1);
+    expect(source.includes('if (refusedCleanly(bad) || gotSuccess(bad)) r = await payOnce(fixed);')).toBe(true);
     // Not wired into any entry yet: no other runner source names it, and nothing outside the runner names
     // the new modules.
     const own = fileURLToPath(new URL('../src/', import.meta.url));
@@ -1989,7 +1997,7 @@ describe('isolation', () => {
     expect(outside.filter((f) => NAMES.some((n) => readFileSync(join(root, f), 'utf8').includes(n)))).toEqual([]);
   }, 30_000);
 
-  it('live-x402-09-own-run.ts: its imports, no reply content, header or payment header of its own, one call of each step, the ordinary payment only after a clean refusal, and nothing names it', () => {
+  it('live-x402-09-own-run.ts: its imports, no reply content, header or payment header of its own, one call of each step, the ordinary payment only after a clean refusal or a 2xx, and nothing names it', () => {
     const source = readFileSync(new URL('../src/live-x402-09-own-run.ts', import.meta.url), 'utf8');
     const specifiers = [...source.matchAll(/^import [^;]*? from ['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
     expect(specifiers.sort()).toEqual(['./bad-signature-get.js', './live-x402-09.js', './pay.js', './unpaid-get.js']);
@@ -2023,9 +2031,12 @@ describe('isolation', () => {
     expect(source.match(/\bbadSignatureGet\(/g)?.length).toBe(1);
     expect(source.match(/\bpayUnderOnce\(/g)?.length).toBe(1);
     expect(source.match(/\bpayOnce\(/g)?.length).toBe(1);
-    expect(source.match(/\breplyFacts\(/g)?.length).toBe(1);
+    // Once for the lower payment's reply and once for the ordinary payment's.
+    expect(source.match(/\breplyFacts\(/g)?.length).toBe(2);
     expect(source.includes('const u = await payUnderOnce({ ...fixed, underpay: OWN_TERMS_UNDERPAY });')).toBe(true);
-    expect(source.includes('if (refusedCleanly(bad) || underpaymentRefusedCleanly(under)) {')).toBe(true);
+    expect(source.includes('const refused = refusedCleanly(bad) || underpaymentRefusedCleanly(under);')).toBe(true);
+    expect(source.includes('const succeeded = gotSuccess(bad) || underpaymentGotSuccess(under);')).toBe(true);
+    expect(source.includes('if (refused || succeeded) {')).toBe(true);
     expect(source.includes('closing = await payOnce({ ...fixed, att, policy });')).toBe(true);
     expect(source.includes("export const OWN_TERMS_UNDERPAY = '500';")).toBe(true);
     // Not wired into any entry yet: no other runner source names it, and nothing outside the runner names

@@ -14,7 +14,7 @@
 // terms, then one payment that copies those terms and names the buyer as its payer, but is signed by nobody:
 // its signature has the right form and was built from random bytes with no key. Then the own-terms part: one
 // request for the terms, then one payment correctly signed by the buyer for 500 base units, less than the
-// 1000 the route asks. If either bad payment is refused, one ordinary payment for 1000 follows.
+// 1000 the route asks. If either bad payment is refused or gets a 2xx, one ordinary payment for 1000 follows.
 //
 // Test a, the seller with no switch: the seller sends the facilitator its own terms, so both bad payments
 // are refused with a 402, and the ordinary payment is paid on the fork. Both parts are found-no-problem.
@@ -26,12 +26,16 @@
 // invalid-signature part is found-no-problem; the lower payment matches its own terms, so the local
 // facilitator accepts and settles it and the seller sends the paid content, and the own-terms part is
 // found-a-problem. The ordinary payment is still made, so 1500 leaves the buyer's wallet, all on the fork.
+// That reply carries a receipt that says the payment settled. Since version 4 that is enough on its own if the
+// receipt names a transaction on the right network, gives no amount but the one signed and gives no error reason.
+// This seller's receipt gives only the transaction, the network and the payer.
 //
 // The invalid-signature fork test's runs, in x402-09-invalid-signature.fork.test.mjs, were made when the
 // registry was at version 1 of X402-09; that part is unchanged in version 2. Version 3 changed the payment it
 // sends, from a random signature and payer to a well-formed signature and the buyer as payer. The
 // own-terms payment is the same in version 3, and so is every value pinned here, but both parts now name the
-// same wallet, so a seller's answer to one can affect the other.
+// same wallet, so a seller's answer to one can affect the other. Version 4 changed when a 2xx is a problem, and
+// makes the ordinary payment after a 2xx too. Both payments and every value pinned here are the same.
 //
 // A pass means every pinned field matched, and nothing more: it says nothing about any real seller,
 // facilitator or money, or about mainnet. Any other result fails and is a finding about the check or the
@@ -428,7 +432,7 @@ run(
           note: null,
           counts: { copies: 1, sent: 1, delivered: 1, refused: 0, unclear: 0 },
         },
-        // The ordinary payment is still made, because the payment signed by nobody was refused.
+        // The ordinary payment is made: the payment signed by nobody was refused, and the lower one got a 200.
         spent: String(UNDERPAY + PRICE),
         walletSpent: String(UNDERPAY + PRICE),
         requestLeft: false,

@@ -156,8 +156,8 @@ describe('the note code left-out', () => {
     );
   });
 
-  it('is one of core’s 38 note codes', () => {
-    expect(LIVE_NOTE_CODES.length).toBe(38);
+  it('is one of core’s 40 note codes', () => {
+    expect(LIVE_NOTE_CODES.length).toBe(40);
     expect(LIVE_NOTE_CODES.includes('left-out')).toBe(true);
   });
 });
@@ -224,6 +224,36 @@ describe('the note code facilitator-unavailable', () => {
     expect(ok(result({ outcome: 'could-not-verify', counts: counts(10, 10, 1, 8, 1), note }))).toBe(true);
     for (const outcome of ['found-a-problem', 'found-no-problem', 'not-applicable']) {
       expect(ok(result({ outcome, note })), outcome).toBe(false);
+    }
+  });
+});
+
+describe.each([
+  {
+    note: 'success-not-matched',
+    sentence:
+      'The success reply to a bad payment could not be matched to the paid reply, so this check cannot judge it. This is not a finding about your service.',
+    given: counts(1, 1, 1, 0, 0),
+  },
+  {
+    note: 'refusal-not-clear',
+    sentence:
+      'The refusal of a bad payment came with the paid reply or a success receipt, so this check cannot judge it. This is not a finding about your service.',
+    given: counts(1, 1, 0, 1, 0),
+  },
+] as const)('the note code $note', ({ note, sentence, given }) => {
+  it('has exactly its fixed sentence', () => {
+    expect(LIVE_NOTE_TEXT[note]).toBe(sentence);
+  });
+
+  it('is accepted with could-not-verify only, on both X402-09 parts', () => {
+    for (const subCheckId of ['X402-09.invalid-signature', 'X402-09.own-terms']) {
+      const r = (outcome: string) =>
+        result({ checkId: 'X402-09', checkVersion: 4, subCheckId, outcome, counts: given, note });
+      expect(ok(r('could-not-verify')), subCheckId).toBe(true);
+      for (const outcome of ['found-a-problem', 'found-no-problem', 'not-applicable']) {
+        expect(ok(r(outcome)), `${subCheckId} ${outcome}`).toBe(false);
+      }
     }
   });
 });

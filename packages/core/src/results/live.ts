@@ -55,6 +55,8 @@ export const LIVE_NOTE_CODES = [
   'facilitator-unavailable',
   'served-without-settlement',
   'settlement-pending',
+  'success-not-matched',
+  'refusal-not-clear',
   // Core's own: given by the report to a result it could not read, never by a check.
   'result-unreadable',
   // Core's own: for a check the caller left out of a run, so nothing was sent for it.
@@ -103,6 +105,8 @@ export const LIVE_NOTE_TEXT: Readonly<Record<LiveNoteCode, string>> = Object.fre
   'facilitator-unavailable': `The seller said its payment service gave no usable answer, so a refusal could not be told apart from an outage. ${NOT_A_FINDING}`,
   'served-without-settlement': `Content came back, but our test facilitator settled no payment for that request, so this check cannot judge it. ${NOT_A_FINDING}`,
   'settlement-pending': `The payment service said a payment's settlement was still pending, so it was not counted as paid or refused. ${NOT_A_FINDING}`,
+  'success-not-matched': `The success reply to a bad payment could not be matched to the paid reply, so this check cannot judge it. ${NOT_A_FINDING}`,
+  'refusal-not-clear': `The refusal of a bad payment came with the paid reply or a success receipt, so this check cannot judge it. ${NOT_A_FINDING}`,
   'result-unreadable': `A result from a check could not be read, so nothing is known about it. ${NOT_A_FINDING}`,
   'left-out': `This check was left out of this run, so this report says nothing about it. ${NOT_A_FINDING}`,
   'outside-no-query': `This part cannot run on an outside site, so this report says nothing about it. ${NOT_A_FINDING}`,

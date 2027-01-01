@@ -71,6 +71,35 @@ describe('check pages', () => {
     expectNothingForbidden(page);
   });
 
+  it('the README and the threat model say of X402-09 exactly what the index says, with the version', () => {
+    /** The last cell of the one table row that links to the check's page. */
+    const tested = (path: string) => {
+      const rows = read(path)
+        .split('\n')
+        .filter((l) => l.startsWith('|') && l.includes('x402-09.md)'));
+      expect(rows.length, path).toBe(1);
+      return rows[0]?.split('|').at(-2)?.trim();
+    };
+    const said = tested('docs/checks/index.md');
+    expect(said).toContain('Live-tested at version ');
+    for (const path of ['README.md', 'docs/threat-model.md']) expect(tested(path), path).toBe(said);
+  });
+
+  it('the X402-09 page says what a problem means, when a 402 is not clear, and what is not covered', () => {
+    const page = read('docs/checks/x402-09.md').replace(/\s+/g, ' ');
+    for (const text of [
+      'the seller returned the same reply as to the paid ordinary request',
+      'names a transaction on the right network, gives no amount other than the one the lower payment signed, and gives no error reason',
+      'A 402 is not a clear refusal if its content is the same as the paid reply, or, in the own-terms part, if it carries a receipt that says success',
+      'Version 4 does not count it, on a success reply or on a 402.',
+      'A seller that answers everything with the same error body, and sends a success receipt only on the ordinary payment, is reported as a problem',
+      'A seller that sends no receipts and serves any payment cannot be told apart from one that refuses with a 200',
+    ]) {
+      expect(page.includes(text), text).toBe(true);
+    }
+    expect(page.includes('the seller returned the paid content')).toBe(false);
+  });
+
   it('the security policy and the contributing page say what they must, and hold nothing forbidden', () => {
     const security = read('SECURITY.md');
     expect(security.includes('](docs/threat-model.md)')).toBe(true);

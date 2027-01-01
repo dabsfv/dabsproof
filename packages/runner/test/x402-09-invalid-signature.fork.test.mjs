@@ -15,6 +15,8 @@
 // is built from random bytes with no key and has the right form (r on the curve, a low s, a last byte of 27 or
 // 28), so only who signed is wrong. The sender is given the buyer's address and never its key. In versions 1
 // and 2 the signature and the payer were plain random bytes; the results pinned here are the same for both.
+// Since version 4 a 2xx for that payment is a problem only if its body is the same as the paid reply to one
+// ordinary payment, so that payment now follows a 2xx as well as a 402.
 //
 // Test a, the seller with no switch: the seller passes the payment to the local facilitator, which must
 // refuse it, so the seller answers 402. Then the run makes one ordinary payment to the same route, which
@@ -23,8 +25,10 @@
 //
 // Test b, the seller started with DEMO_VERIFY_READ=status, a planted fault that counts any 200 from the
 // facilitator's verify and settle as paid. The local facilitator answers both with a 200 that refuses the
-// payment, so this seller sends the paid content, and the verdict is found-a-problem: one delivered, no
-// ordinary payment made, nothing leaving the buyer's wallet, and room left in both budgets.
+// payment, so this seller sends the paid content. Then the run makes one ordinary payment, which must be paid
+// on the fork and get the same content, so the verdict is found-a-problem: one delivered, one payment's value
+// leaving the buyer's wallet, and no request or payment slot left in the run's budgets. Versions 1 to 3 gave the
+// same verdict without that payment, so their runs pinned nothing spent and room left in both budgets.
 //
 // A pass means every pinned field matched, and nothing more: it says nothing about any real seller,
 // facilitator or money, or about mainnet. Any other result fails and is a finding about the check or the
@@ -387,7 +391,8 @@ run(
     }, 600_000);
 
     // The same check against a seller started with DEMO_VERIFY_READ=status (its own fork, key, relayer,
-    // facilitator, seller, journal and budgets). Two of the four requests are used and no payment is made.
+    // facilitator, seller, journal and budgets). All four requests and the one payment are used: the ordinary
+    // payment's reply is what the bad payment's reply is matched to.
     it('DEMO_VERIFY_READ=status: a payment signed by nobody gets the paid content (found-a-problem)', async () => {
       const out = await runOnce('status');
       print(out);
@@ -396,11 +401,11 @@ run(
         outcome: 'found-a-problem',
         note: null,
         counts: { copies: 1, sent: 1, delivered: 1, refused: 0, unclear: 0 },
-        spent: '0',
-        journaled: false,
-        walletSpent: '0',
-        requestLeft: true,
-        paymentLeft: true,
+        spent: String(PRICE),
+        journaled: true,
+        walletSpent: String(PRICE),
+        requestLeft: false,
+        paymentLeft: false,
       });
     }, 600_000);
   },

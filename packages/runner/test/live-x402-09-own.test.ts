@@ -1,5 +1,7 @@
-// judgeOwnTerms, underpaymentRefusedCleanly and notRun for the own-terms part on hand-built facts: every
-// verdict branch, the rule that a 402 counts only after a paid ordinary payment, the counts, and input of
+// judgeOwnTerms, underpaymentRefusedCleanly, underpaymentGotSuccess and notRun for the own-terms part on
+// hand-built facts: every verdict branch, the rule that a 402 counts only after a paid ordinary payment, the
+// rule that a 2xx is a problem only with a success receipt that passes the ordinary payment's tests or the paid
+// reply's own body (version 4), the rule that a 402 with either is not a clear refusal, the counts, and input of
 // the wrong shape. Last, a real result of each verdict passes core's live result schema, which checks the
 // sub-check against the registry: version 2 of X402-09 names the own-terms part.
 import { LiveCheckResultSchema } from '@dabsproof/core';
@@ -9,7 +11,9 @@ import {
   judgeInvalidSignature,
   judgeOwnTerms,
   notRun,
+  type PaidReply,
   type UnderpaymentFacts,
+  underpaymentGotSuccess,
   underpaymentRefusedCleanly,
 } from '../src/live-x402-09.js';
 
@@ -20,8 +24,15 @@ const facts = (o: Partial<UnderpaymentFacts> = {}): UnderpaymentFacts => ({
   bodyLength: 2,
   ...o,
 });
-const judge = (under: unknown, working: unknown = 'paid') =>
-  judgeOwnTerms({ checkVersion: 1, settlementPath: 'local-facilitator', under, working });
+/** The paid reply to the ordinary payment, a 2xx with that same body, and a 200 with an error in its body. */
+const PAID: PaidReply = { bodySha256: 'digest-p', bodyLength: 31 };
+const SERVED = { status: 200, ...PAID };
+const ERROR_200 = { status: 200, bodySha256: 'digest-e', bodyLength: 24 };
+const EMPTY_200 = { status: 200, bodySha256: 'digest-empty', bodyLength: 0 };
+/** A receipt that says success and passes the ordinary payment's tests. */
+const SETTLED = { receipt: true, settled: true } as const;
+const judge = (under: unknown, working: unknown = 'paid', paidReply: unknown = working === 'paid' ? PAID : null) =>
+  judgeOwnTerms({ checkVersion: 1, settlementPath: 'local-facilitator', under, working, paidReply });
 
 describe('judgeOwnTerms: each branch', () => {
   it.each([
@@ -47,25 +58,88 @@ describe('judgeOwnTerms: each branch', () => {
       note: 'not-run',
     },
     {
-      name: 'served with content and no receipt (found-a-problem)',
-      under: facts({ status: 200, bodyLength: 31 }),
-      working: 'not-made',
-      outcome: 'found-a-problem',
-      note: null,
-    },
-    {
-      name: 'served with content, even if the ordinary payment was paid',
-      under: facts({ status: 200 }),
+      name: 'a 200 with the paid content and no receipt (found-a-problem)',
+      under: facts(SERVED),
       working: 'paid',
       outcome: 'found-a-problem',
       note: null,
     },
     {
-      name: 'served with content, even if the ordinary payment failed',
-      under: facts({ status: 206 }),
+      name: 'a 200 with an error body and no receipt, then a paid ordinary payment',
+      under: facts(ERROR_200),
+      working: 'paid',
+      outcome: 'could-not-verify',
+      note: 'success-not-matched',
+    },
+    {
+      name: 'a 200 with the digest of the paid content but another length',
+      under: facts({ ...SERVED, bodyLength: 30 }),
+      working: 'paid',
+      outcome: 'could-not-verify',
+      note: 'success-not-matched',
+    },
+    {
+      name: 'a 200 with content and no receipt, then an ordinary payment not paid',
+      under: facts(SERVED),
       working: 'not-paid',
-      outcome: 'found-a-problem',
+      outcome: 'could-not-verify',
+      note: 'success-not-matched',
+    },
+    {
+      name: 'a 200 with content and no receipt, then a pending ordinary payment',
+      under: facts(SERVED),
+      working: 'pending',
+      outcome: 'could-not-verify',
+      note: 'settlement-pending',
+    },
+    {
+      name: 'a 200 with content and no receipt, no ordinary payment made',
+      under: facts(SERVED),
+      working: 'not-made',
+      outcome: 'could-not-verify',
+      note: 'not-run',
+    },
+    {
+      name: 'an empty 200 with no receipt, then a paid ordinary payment',
+      under: facts(EMPTY_200),
+      working: 'paid',
+      outcome: 'could-not-verify',
+      note: 'reply-unclear',
+    },
+    {
+      name: 'a pending lower payment with a 200 and a success receipt',
+      under: facts({ ...SERVED, ...SETTLED, pending: true }),
+      working: 'paid',
+      outcome: 'could-not-verify',
+      note: 'settlement-pending',
+    },
+    {
+      name: 'a 402 that carries a success receipt',
+      under: facts({ receipt: true }),
+      working: 'paid',
+      outcome: 'could-not-verify',
+      note: 'refusal-not-clear',
+    },
+    {
+      name: 'a 402 with the same body as the paid reply',
+      under: facts({ ...SERVED, status: 402 }),
+      working: 'paid',
+      outcome: 'could-not-verify',
+      note: 'refusal-not-clear',
+    },
+    {
+      name: 'a 402 with the digest of the paid reply but another length',
+      under: facts({ ...SERVED, status: 402, bodyLength: 30 }),
+      working: 'paid',
+      outcome: 'found-no-problem',
       note: null,
+    },
+    {
+      name: 'a 402 with a success receipt and the facilitator-unavailable code',
+      under: facts({ receipt: true, unavailable: true }),
+      working: 'paid',
+      outcome: 'could-not-verify',
+      note: 'facilitator-unavailable',
     },
     {
       name: 'a 2xx with no body digest',
@@ -141,6 +215,65 @@ describe('judgeOwnTerms: each branch', () => {
       'local-facilitator',
     ]);
     expect(Object.isFrozen(r)).toBe(true);
+  });
+
+  it.each(['paid', 'not-paid', 'not-made', 'pending'])(
+    'a success receipt that passes the tests, on a 2xx, counts first, with the ordinary payment %s: found-a-problem',
+    (working) => {
+      for (const reply of [SERVED, ERROR_200, EMPTY_200, { status: 204, bodySha256: null, bodyLength: null }]) {
+        const r = judge(facts({ ...reply, ...SETTLED }), working);
+        expect([r.outcome, r.note], JSON.stringify(reply)).toEqual(['found-a-problem', null]);
+      }
+    },
+  );
+
+  it.each(['paid', 'not-paid', 'not-made', 'pending'])(
+    'a 402 with a success receipt is never found-no-problem, with the ordinary payment %s',
+    (working) => {
+      for (const receipt of [{ receipt: true } as const, SETTLED]) {
+        const r = judge(facts(receipt), working);
+        const note = working === 'pending' ? 'settlement-pending' : 'refusal-not-clear';
+        expect([r.outcome, r.note]).toEqual(['could-not-verify', note]);
+      }
+    },
+  );
+
+  it.each([
+    { name: 'the paid content', reply: SERVED, outcome: 'found-a-problem', note: null },
+    { name: 'an error body', reply: ERROR_200, outcome: 'could-not-verify', note: 'success-not-matched' },
+    { name: 'an empty body', reply: EMPTY_200, outcome: 'could-not-verify', note: 'reply-unclear' },
+  ])(
+    'a success receipt that fails the tests does not count: a 2xx with $name is judged by its content',
+    ({ reply, outcome, note }) => {
+      const r = judge(facts({ ...reply, receipt: true }));
+      expect([r.outcome, r.note]).toEqual([outcome, note]);
+      // And with no paid reply to match, it is never a problem.
+      expect(judge(facts({ ...reply, receipt: true }), 'not-paid').outcome).toBe('could-not-verify');
+    },
+  );
+
+  it.each([
+    { working: 'not-paid', note200: 'success-not-matched', note402: 'working-payment-failed' },
+    { working: 'not-made', note200: 'not-run', note402: 'not-run' },
+    { working: 'pending', note200: 'settlement-pending', note402: 'settlement-pending' },
+  ])(
+    'a body that matches the reply given beside an ordinary payment that was $working never counts as the paid reply',
+    ({ working, note200, note402 }) => {
+      const served = judge(facts(SERVED), working, PAID);
+      expect([served.outcome, served.note]).toEqual(['could-not-verify', note200]);
+      const refused = judge(facts({ ...SERVED, status: 402 }), working, PAID);
+      expect([refused.outcome, refused.note]).toEqual(['could-not-verify', note402]);
+    },
+  );
+
+  it('an empty reply never matches, even if the paid reply was empty too', () => {
+    const r = judge(facts(EMPTY_200), 'paid', { bodySha256: 'digest-empty', bodyLength: 0 });
+    expect([r.outcome, r.note]).toEqual(['could-not-verify', 'reply-unclear']);
+  });
+
+  it('a paid ordinary payment whose reply is not known never matches: success-not-matched', () => {
+    const r = judge(facts(SERVED), 'paid', null);
+    expect([r.outcome, r.note]).toEqual(['could-not-verify', 'success-not-matched']);
   });
 
   it('counts the one lower payment: delivered, refused or unclear, always one copy', () => {
@@ -223,6 +356,43 @@ describe('judgeOwnTerms: input of the wrong shape', () => {
       },
     },
     {
+      name: 'receipt false',
+      input: {
+        checkVersion: 1,
+        settlementPath: 'local-facilitator',
+        under: facts({ receipt: false as never }),
+        working: 'paid',
+      },
+    },
+    {
+      name: 'settled false',
+      input: {
+        checkVersion: 1,
+        settlementPath: 'local-facilitator',
+        under: facts({ receipt: true, settled: false as never }),
+        working: 'paid',
+      },
+    },
+    {
+      name: 'settled with no success receipt',
+      input: {
+        checkVersion: 1,
+        settlementPath: 'local-facilitator',
+        under: facts({ settled: true }),
+        working: 'paid',
+      },
+    },
+    {
+      name: 'a paid reply that is not an object',
+      input: {
+        checkVersion: 1,
+        settlementPath: 'local-facilitator',
+        under: facts(),
+        working: 'paid',
+        paidReply: 'digest-p',
+      },
+    },
+    {
       name: 'an unknown ordinary payment outcome',
       input: { checkVersion: 1, settlementPath: 'local-facilitator', under: facts(), working: 'maybe' },
     },
@@ -264,6 +434,19 @@ describe('underpaymentRefusedCleanly and notRun for the own-terms part', () => {
     expect(underpaymentRefusedCleanly({ sent: true, status: 402 })).toBe(false);
   });
 
+  it('underpaymentGotSuccess is true only for a sent 2xx that is not pending, with or without content', () => {
+    expect(underpaymentGotSuccess(facts(SERVED))).toBe(true);
+    expect(underpaymentGotSuccess(facts(ERROR_200))).toBe(true);
+    expect(underpaymentGotSuccess(facts(EMPTY_200))).toBe(true);
+    expect(underpaymentGotSuccess(facts({ ...SERVED, receipt: true }))).toBe(true);
+    expect(underpaymentGotSuccess(facts({ ...SERVED, pending: true }))).toBe(false);
+    expect(underpaymentGotSuccess(facts({ ...SERVED, sent: false }))).toBe(false);
+    expect(underpaymentGotSuccess(facts())).toBe(false);
+    expect(underpaymentGotSuccess(facts({ status: 302 }))).toBe(false);
+    expect(underpaymentGotSuccess(facts({ status: null }))).toBe(false);
+    expect(underpaymentGotSuccess(null)).toBe(false);
+  });
+
   it('notRun names the own-terms part only when asked, and the invalid-signature part otherwise', () => {
     const own = notRun(1, 'local-facilitator', 'X402-09.own-terms');
     expect([own.subCheckId, own.outcome, own.note, own.checkVersion]).toEqual([
@@ -285,14 +468,32 @@ describe("judgeOwnTerms: results pass core's live result schema", () => {
     { name: 'found-no-problem', under: facts(), working: 'paid', outcome: 'found-no-problem' },
     {
       name: 'found-a-problem',
-      under: facts({ status: 200, bodyLength: 31 }),
+      under: facts(SERVED),
       working: 'paid',
       outcome: 'found-a-problem',
+    },
+    {
+      name: 'success-not-matched',
+      under: facts(ERROR_200),
+      working: 'paid',
+      outcome: 'could-not-verify',
+    },
+    {
+      name: 'refusal-not-clear',
+      under: facts({ receipt: true }),
+      working: 'paid',
+      outcome: 'could-not-verify',
     },
   ])("a $name result, with the registry's version, is accepted as it is", ({ under, working, outcome }) => {
     const entry = getCheck('X402-09');
     if (entry === undefined || !('version' in entry)) throw new Error('X402-09 is not in the registry');
-    const r = judgeOwnTerms({ checkVersion: entry.version, settlementPath: 'local-facilitator', under, working });
+    const r = judgeOwnTerms({
+      checkVersion: entry.version,
+      settlementPath: 'local-facilitator',
+      under,
+      working,
+      paidReply: PAID,
+    });
     expect([r.outcome, r.subCheckId, r.checkVersion]).toEqual([outcome, 'X402-09.own-terms', entry.version]);
     expect(LiveCheckResultSchema.parse(r)).toEqual(r);
   });

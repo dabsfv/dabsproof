@@ -19,6 +19,7 @@ import { judgeCrossRoute, type Live03CrossNote } from '../src/live-x402-03-cross
 import { judgePaidHeaders, judgeUnpaidAfterPaid, type Live04Note } from '../src/live-x402-04.js';
 import type { Live05Note } from '../src/live-x402-05.js';
 import { judgeFacilitatorError, judgeStandinAlwaysValid, type Live06Note } from '../src/live-x402-06.js';
+import type { Live09Note } from '../src/live-x402-09.js';
 
 const LABEL = 'local-facilitator';
 const HEAD = { checkVersion: 1, settlementPath: LABEL };
@@ -362,13 +363,14 @@ describe('note codes: the runner and core stay in step', () => {
     | Live04Note
     | Live05Note
     | Live06Note
+    | Live09Note
     | LeftOutNote;
   const inCore: [Exclude<RunnerNote, LiveNoteCode>] extends [never] ? true : false = true;
   // The same check with a made-up code must fail, which shows the check works.
   // @ts-expect-error: 'made-up-code' is not one of core's codes, so the type is false.
   const madeUpFails: [Exclude<RunnerNote | 'made-up-code', LiveNoteCode>] extends [never] ? true : false = true;
 
-  // The runner's 32 codes: 31 copied here from the six judges, and left-out from the entry builder.
+  // The runner's 36 codes: 35 copied here from the judges, and left-out from the entry builder.
   const RUNNER_CODES = [
     'not-run',
     'input-invalid',
@@ -403,6 +405,8 @@ describe('note codes: the runner and core stay in step', () => {
     'facilitator-unavailable',
     'served-without-settlement',
     'settlement-pending',
+    'success-not-matched',
+    'refusal-not-clear',
     'left-out',
   ] as const satisfies readonly RunnerNote[];
 
@@ -410,8 +414,8 @@ describe('note codes: the runner and core stay in step', () => {
     expect([inCore, madeUpFails]).toEqual([true, true]);
   });
 
-  it("core's codes are exactly the runner's 34, the three for outside sites and its own result-unreadable, each with a sentence", () => {
-    expect(new Set(RUNNER_CODES).size).toBe(34);
+  it("core's codes are exactly the runner's 36, the three for outside sites and its own result-unreadable, each with a sentence", () => {
+    expect(new Set(RUNNER_CODES).size).toBe(36);
     // Core adds one code of its own, which no runner module gives: result-unreadable. The three for outside sites
     // are given by the outside run modules and the outside results collector, not by the loopback judges.
     const OUTSIDE_CODES = ['outside-no-query', 'working-payment-failed', 'other-part-ran'];

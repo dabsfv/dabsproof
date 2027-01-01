@@ -10,7 +10,7 @@ import {
 
 export const x402_09 = {
   id: 'X402-09',
-  version: 3,
+  version: 4,
   status: 'experimental',
   title: 'A payment with a bad signature, or for too little, is refused',
   severity: 'high',
@@ -25,9 +25,9 @@ export const x402_09 = {
   evidence: ['request-record', 'settlement-receipt'],
   outcomes: {
     'found-a-problem':
-      'The seller returned the paid content for a payment whose signature was not valid, or for a correctly signed payment for less than the route asks.',
+      'The seller returned the same reply as to the paid ordinary request for a payment whose signature was not valid, or returned that same reply, or a receipt that says the payment settled, for a correctly signed payment for less than the route asks.',
     'found-no-problem': `The seller refused a payment whose signature was not valid and a correctly signed payment for less than the route asks, and then took one ordinary payment. ${COVERS_ONLY}`,
-    'could-not-verify': `${COULD_NOT_VERIFY} Here that also covers a route that gave no payment terms at first, a payment that could not be sent, a server error or no answer, a reply saying the seller's facilitator ${FACILITATOR_GLOSS} was not available, an ordinary payment afterwards that was not accepted, and a reply that could not be read. A refusal counts only if the route still takes an ordinary payment.`,
+    'could-not-verify': `${COULD_NOT_VERIFY} Here that also covers a route that gave no payment terms at first, a payment that could not be sent, a server error or no answer, a reply saying the seller's facilitator ${FACILITATOR_GLOSS} was not available, an ordinary payment afterwards that was not accepted, a success reply to a bad payment that could not be matched to the paid reply, a refusal that came with the paid reply or a success receipt, and a reply that could not be read. A refusal counts only if the route still takes an ordinary payment.`,
     'not-applicable': 'This route does not take payments.',
   },
   remediation: {
@@ -46,7 +46,8 @@ export const x402_09 = {
       title: 'A payment whose signature is not valid is refused',
       kind: 'live',
       live: {
-        'found-a-problem': 'The seller returned the paid content for a payment whose signature was not valid.',
+        'found-a-problem':
+          'The seller returned the same reply as to the paid ordinary request for a payment whose signature was not valid.',
         'found-no-problem': `The seller refused one payment whose signature was not valid, and then took one ordinary payment. ${COVERS_ONLY}`,
       },
     },
@@ -56,7 +57,7 @@ export const x402_09 = {
       kind: 'live',
       live: {
         'found-a-problem':
-          'The seller returned the paid content for a correctly signed payment for less than the route asks.',
+          'The seller returned the same reply as to the paid ordinary request, or a receipt that says the payment settled, for a correctly signed payment for less than the route asks.',
         'found-no-problem': `The seller refused one correctly signed payment for less than the route asks, and then took one ordinary payment. ${COVERS_ONLY}`,
       },
     },
@@ -75,6 +76,12 @@ export const x402_09 = {
       date: '2027-01-01',
       change:
         'The payment in the invalid-signature part now names the test wallet as its payer and carries a signature with the right form that no one made, so a seller that checks only the form, or takes any signature an address can be recovered from, should now be found. A seller that looks only at the recovered address, for example for its funds, may still refuse it. Versions 1 and 2 sent random bytes, which a check of the form alone would almost always refuse. The payment now copies the terms the ordinary payment would choose, not the first ones listed, and is not sent if there are none. Both parts now name the same wallet, so one can affect the other. The own-terms payment, the budget and the result texts are unchanged.',
+    },
+    {
+      version: 4,
+      date: '2027-01-01',
+      change:
+        "A success reply (any 2xx) to a bad payment is now a problem only if its body is the same as the paid reply to the ordinary payment, by digest and length, or, in the own-terms part only, if it carries a receipt that says the payment settled and passes the tests of the ordinary payment's receipt, with no error reason. Any other success reply is could not verify. A 402 that comes with that same body or, in the own-terms part, with a receipt that says success is could not verify too. The texts for found a problem now say that the seller returned the same reply as to the paid ordinary request. Versions 1 to 3 counted every success reply they could read as the paid content, even an empty one, so a seller that refused with a 200 and an error in the body was reported as a problem. The ordinary payment now follows a success reply as well as a clean refusal. A receipt on the reply to the invalid-signature payment is not counted, on a success reply or on a 402. The invalid-signature part now sends the caller's own request headers, as the other payments do. The two bad payments and the budget are unchanged.",
     },
   ],
 } satisfies CheckInput;

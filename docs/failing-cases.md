@@ -65,7 +65,7 @@ change.
 | `X402-06.facilitator-config-source` | sample lists only | `packages/core/test/facilitator-source.test.ts`; `packages/core/test/facilitator-source-hostile.test.ts`; `packages/cli/test/cli.test.ts` | none | Made-up code samples only. No running seller was tested. Two shapes only: the published client, and a fetch to an address that ends in /verify or /settle. An address is followed inside one file only. |
 | `X402-07.burst-over-cap` | no | none | none | Not built. |
 | `X402-07.single-over-remaining` | no | none | none | Not built. |
-| `X402-09.invalid-signature` | yes | `packages/runner/test/x402-09-invalid-signature.fork.test.mjs`, both cases; second failing case: `packages/runner/test/x402-09-signature-form.fork.test.mjs` | Counts any 200 from the facilitator's verify and settle as paid, whatever the reply says (`DEMO_VERIFY_READ=status`). In the second failing case, checks that the signature has the right form and never who signed (`DEMO_SIGNATURE_CHECK=form`) | Two planted faults only. An expired payment, another payee, another asset, another network, and any outside seller are not covered. A payment for less than the terms ask has its own row, the next one. |
+| `X402-09.invalid-signature` | yes | `packages/runner/test/x402-09-invalid-signature.fork.test.mjs`, both cases; second failing case: `packages/runner/test/x402-09-signature-form.fork.test.mjs` | Counts any 200 from the facilitator's verify and settle as paid, whatever the reply says (`DEMO_VERIFY_READ=status`). In the second failing case, checks that the signature has the right form and never who signed (`DEMO_SIGNATURE_CHECK=form`) | Two planted faults only. Both sellers send the same content for every payment; one whose content changes would be could not verify. An expired payment, another payee, another asset, another network, and any outside seller are not covered. A payment for less than the terms ask has its own row, the next one. |
 | `X402-09.own-terms` | yes | `packages/runner/test/x402-09-own-terms.fork.test.mjs`, both cases | Asks its facilitator about a payment against the terms the payment carries, not the route's own (`DEMO_TERMS_SOURCE=payment`) | One planted fault only. An expired payment, another payee, another asset, another network, a payment for more than the terms ask, any amount other than the fixed 500 base units (which only works against a route priced above that), and any outside seller are not covered. |
 
 ## Runs on record
@@ -91,6 +91,9 @@ A test that is built has not always been run. Of the yes rows:
   part sends the same payment in version 3, but the bad signature sent before it now names the same wallet,
   which can affect it. Both tests ran and passed again on 1 January 2027, at version 3, with the same results.
   See [the record of the 1 January runs](fork-runs-2027-01-01.md).
+- X402-09 at version 4, both parts: not run yet, so could not verify. Version 4 changed when a success reply is a
+  problem, and it sends one ordinary payment after such a reply too. The tests in both rows were changed to
+  expect that, and no run on record covers them as they are now.
 
 A pass on one day does not say that the next change still passes, because the fork tests are not run
 automatically.

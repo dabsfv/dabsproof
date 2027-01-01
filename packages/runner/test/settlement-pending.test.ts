@@ -2,7 +2,8 @@
 // could-not-verify with the note settlement-pending for a pending payment, so a pending payment is never
 // the basis of a problem or a pass. Where a judge compares several copies of one payment (X402-01), a
 // problem proven by the copies that are not pending still stands, and in X402-09 a pending ordinary
-// payment never hides a served bad or lower payment; everywhere else pending comes first. Without the
+// payment never hides a success receipt on the lower payment; everywhere else pending comes first, and since
+// version 4 of X402-09 a served bad payment is a problem only beside a paid ordinary one. Without the
 // flag, each judge gives what it gave before, and a flag that is not exactly true is input of the wrong
 // shape. The run modules pass the flag on only when true. All inputs are invented; nothing is sent.
 import { LIVE_NOTE_CODES, LIVE_NOTE_TEXT, LiveCheckResultSchema } from '@dabsproof/core';
@@ -22,6 +23,7 @@ import {
   judgeInvalidSignature,
   judgeOwnTerms,
   type UnderpaymentFacts,
+  underpaymentGotSuccess,
   underpaymentRefusedCleanly,
   WORKING_PAYMENT,
 } from '../src/live-x402-09.js';
@@ -55,6 +57,8 @@ const race = (o: Partial<RacePayment> = {}): RacePayment => ({
   ...o,
 });
 const SERVED = { status: 200, bodySha256: 'digest-p', bodyLength: 31 };
+/** The reply to a paid ordinary payment in X402-09, with the same body as SERVED. */
+const PAID_REPLY = { bodySha256: 'digest-p', bodyLength: 31 };
 
 const paid03 = (o: Partial<PaidCopySummary> = {}): PaidCopySummary => ({
   paid: true,
@@ -238,8 +242,9 @@ const JUDGES: { name: string; problem: Judge; pass: Judge; problemPending?: Verd
     problem: (p) =>
       judgeOwnTerms({
         ...BASE,
-        under: under({ status: 200, bodyLength: 31, ...(p === undefined ? {} : { pending: p as true }) }),
+        under: under({ ...SERVED, ...(p === undefined ? {} : { pending: p as true }) }),
         working: 'paid',
+        paidReply: PAID_REPLY,
       }),
     pass: (p) =>
       judgeOwnTerms({ ...BASE, under: under(p === undefined ? {} : { pending: p as true }), working: 'paid' }),
@@ -264,12 +269,13 @@ describe('a pending payment is never a pass, and gives settlement-pending unless
     }
   });
 
-  it('X402-09.invalid-signature: a pending ordinary payment never hides a served bad payment', () => {
-    const judge = (b: BadPaymentFacts, working: string) => verdict(judgeInvalidSignature({ ...BASE, bad: b, working }));
+  it('X402-09.invalid-signature: a served bad payment is a problem beside a paid ordinary one, and settlement-pending beside a pending one', () => {
+    const judge = (b: BadPaymentFacts, working: string) =>
+      verdict(judgeInvalidSignature({ ...BASE, bad: b, working, paidReply: working === 'paid' ? PAID_REPLY : null }));
     const served = bad({ status: 200, bodySha256: 'digest-p', bodyLength: 31 });
     expect(judge(bad(), 'paid')).toEqual({ outcome: 'found-no-problem', note: null });
     expect(judge(served, 'paid')).toEqual(PROBLEM);
-    expect(judge(served, 'pending')).toEqual(PROBLEM);
+    expect(judge(served, 'pending')).toEqual(PENDING);
     // A refused or unclear bad payment with a pending ordinary payment is settlement-pending.
     expect(judge(bad(), 'pending')).toEqual(PENDING);
     expect(judge(bad({ status: 402, unavailable: true }), 'pending')).toEqual(PENDING);
@@ -277,11 +283,15 @@ describe('a pending payment is never a pass, and gives settlement-pending unless
     expect(judge(bad({ sent: false, status: null }), 'pending')).toEqual(PENDING);
   });
 
-  it('X402-09.own-terms: a pending ordinary payment never hides a served lower payment', () => {
+  it('X402-09.own-terms: a pending ordinary payment never hides a success receipt on the lower payment', () => {
     expect(WORKING_PAYMENT).toEqual(['paid', 'not-paid', 'not-made', 'pending']);
     const judge = (u: UnderpaymentFacts, working: string) => verdict(judgeOwnTerms({ ...BASE, under: u, working }));
     const served = under({ status: 200, bodySha256: 'digest-p', bodyLength: 31 });
-    expect(judge(served, 'pending')).toEqual(PROBLEM);
+    expect(judge({ ...served, receipt: true, settled: true }, 'pending')).toEqual(PROBLEM);
+    // A success receipt that fails the ordinary payment's tests counts no more than none.
+    expect(judge({ ...served, receipt: true }, 'pending')).toEqual(PENDING);
+    // Served with no receipt: only a paid ordinary payment could show that it was the paid content.
+    expect(judge(served, 'pending')).toEqual(PENDING);
     expect(judge(under(), 'pending')).toEqual(PENDING);
     expect(judge(under({ status: 402, unavailable: true }), 'pending')).toEqual(PENDING);
     expect(judge(under({ status: 503 }), 'pending')).toEqual(PENDING);
@@ -292,13 +302,16 @@ describe('a pending payment is never a pass, and gives settlement-pending unless
     const servedPending = under({ status: 200, bodySha256: 'digest-p', bodyLength: 31, pending: true });
     for (const working of ['paid', 'not-paid', 'not-made', 'pending']) {
       expect(judge(servedPending, working), working).toEqual(PENDING);
+      expect(judge({ ...servedPending, receipt: true, settled: true }, working), working).toEqual(PENDING);
       expect(judge(under({ pending: true }), working), working).toEqual(PENDING);
     }
   });
 
-  it('a pending lower payment is never refused cleanly, so no ordinary payment is made after it alone', () => {
+  it('a pending lower payment is never refused cleanly or a success, so no ordinary payment is made after it alone', () => {
     expect(underpaymentRefusedCleanly(under())).toBe(true);
     expect(underpaymentRefusedCleanly(under({ pending: true }))).toBe(false);
+    expect(underpaymentGotSuccess(under(SERVED))).toBe(true);
+    expect(underpaymentGotSuccess(under({ ...SERVED, pending: true }))).toBe(false);
   });
 
   it('every settlement-pending result fits core’s result schema, and the note has its fixed sentence', () => {

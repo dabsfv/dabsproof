@@ -2,7 +2,7 @@
 // without payment and the one with the bad payment as each test chooses, and keeps what it received so the
 // test can look at the payment. The payment names a made-up payer address, and its signature is built by the
 // module from random bytes with the right form; no key is used and nothing is signed.
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { inspect } from 'node:util';
 import { createLogger, createRunContext, FACILITATOR_UNAVAILABLE } from '@dabsproof/core';
@@ -42,11 +42,13 @@ interface Seller {
   port: number;
   log: [string, 'none' | 'payment'][];
   payments: string[];
+  /** The headers of each request, in order. */
+  headers: IncomingHttpHeaders[];
   close: () => Promise<void>;
 }
 
 async function startSeller(unpaid: Unpaid, bad: Bad): Promise<Seller> {
-  const s: Seller = { port: 0, log: [], payments: [], close: async () => {} };
+  const s: Seller = { port: 0, log: [], payments: [], headers: [], close: async () => {} };
   const required = (error?: string) => ({
     x402Version: 2,
     resource: { url: `http://127.0.0.1:${s.port}${ROUTE}` },
@@ -54,6 +56,7 @@ async function startSeller(unpaid: Unpaid, bad: Bad): Promise<Seller> {
     ...(error ? { error } : {}),
   });
   const handler = (req: IncomingMessage, res: ServerResponse) => {
+    s.headers.push(req.headers);
     const header = req.headers['payment-signature'];
     if (typeof header !== 'string') {
       s.log.push([req.url ?? '/', 'none']);
@@ -336,6 +339,74 @@ describe('badSignatureGet: the facts', () => {
       const r = await badSignatureGet(input);
       expect([r.unpaidStatus, r.sent]).toEqual([402, false]);
       expect(seller.payments).toEqual([]);
+    });
+  });
+});
+
+describe("badSignatureGet: the caller's headers", () => {
+  const NOTHING = {
+    unpaidSent: false,
+    unpaidStatus: null,
+    sent: false,
+    status: null,
+    bodySha256: null,
+    bodyLength: null,
+  };
+
+  it('an ordinary header reaches both requests, and only the second carries the payment', async () => {
+    await withSeller('terms', 'serve', async (seller, input) => {
+      const r = await badSignatureGet({ ...input, headers: { 'X-Demo-Tier': 'gold' } });
+      expect([r.unpaidStatus, r.sent, r.status]).toEqual([402, true, 200]);
+      expect(seller.headers.map((h) => h['x-demo-tier'])).toEqual(['gold', 'gold']);
+      expect(seller.headers.map((h) => typeof h['payment-signature'])).toEqual(['undefined', 'string']);
+    });
+  });
+
+  it.each(['PAYMENT-SIGNATURE', 'X-PAYMENT', 'pAyMeNt-ReQuIrEd', 'x-My-PayMent-Id'])(
+    'a header named %s: nothing is sent on either request, and no budget is used',
+    async (name) => {
+      await withSeller('terms', 'serve', async (seller, input) => {
+        const budget = new RequestBudget({ requestsPerRoute: 1, burst: 1 });
+        const r = await badSignatureGet({ ...input, budget, headers: { 'x-demo-tier': 'gold', [name]: 'made-up' } });
+        expect(r).toEqual(NOTHING);
+        expect(seller.log).toEqual([]);
+        expect(budget.begin(ROUTE).ok).toBe(true);
+      });
+    },
+  );
+
+  it('the headers are read once, into a copy: what was checked is what both requests carry', async () => {
+    await withSeller('terms', 'serve', async (seller, input) => {
+      const reads = { headers: 0, tier: 0 };
+      const headers = {
+        get 'x-demo-tier'() {
+          reads.tier += 1;
+          return `read-${reads.tier}`;
+        },
+      };
+      const given = {
+        ...input,
+        get headers() {
+          reads.headers += 1;
+          return reads.headers === 1 ? headers : { 'X-PAYMENT': 'made-up' };
+        },
+      };
+      await badSignatureGet(given);
+      expect(reads).toEqual({ headers: 1, tier: 1 });
+      expect(seller.headers.map((h) => h['x-demo-tier'])).toEqual(['read-1', 'read-1']);
+      expect(seller.headers.map((h) => h['x-payment'])).toEqual([undefined, undefined]);
+    });
+  });
+
+  it.each([
+    { name: 'null', headers: null },
+    { name: 'a list', headers: [['x-demo-tier', 'gold']] },
+    { name: 'text', headers: 'x-demo-tier: gold' },
+    { name: 'a value that is not text', headers: { 'x-demo-tier': 7 } },
+  ])('headers of the wrong shape ($name): nothing is sent', async ({ headers }) => {
+    await withSeller('terms', 'serve', async (seller, input) => {
+      expect(await badSignatureGet({ ...input, headers })).toEqual(NOTHING);
+      expect(seller.log).toEqual([]);
     });
   });
 });

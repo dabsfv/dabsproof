@@ -1381,6 +1381,11 @@ exports[`snapshots > registry 1`] = `
         "date": "2027-01-01",
         "version": 3,
       },
+      {
+        "change": "A success reply (any 2xx) to a bad payment is now a problem only if its body is the same as the paid reply to the ordinary payment, by digest and length, or, in the own-terms part only, if it carries a receipt that says the payment settled and passes the tests of the ordinary payment's receipt, with no error reason. Any other success reply is could not verify. A 402 that comes with that same body or, in the own-terms part, with a receipt that says success is could not verify too. The texts for found a problem now say that the seller returned the same reply as to the paid ordinary request. Versions 1 to 3 counted every success reply they could read as the paid content, even an empty one, so a seller that refused with a 200 and an error in the body was reported as a problem. The ordinary payment now follows a success reply as well as a clean refusal. A receipt on the reply to the invalid-signature payment is not counted, on a success reply or on a 402. The invalid-signature part now sends the caller's own request headers, as the other payments do. The two bad payments and the budget are unchanged.",
+        "date": "2027-01-01",
+        "version": 4,
+      },
     ],
     "evidence": [
       "request-record",
@@ -1389,8 +1394,8 @@ exports[`snapshots > registry 1`] = `
     "id": "X402-09",
     "kind": "live",
     "outcomes": {
-      "could-not-verify": "The check could not finish, for example because a service it depends on did not answer. This is not a finding about your service. Here that also covers a route that gave no payment terms at first, a payment that could not be sent, a server error or no answer, a reply saying the seller's facilitator (the payment service that checks and settles payments) was not available, an ordinary payment afterwards that was not accepted, and a reply that could not be read. A refusal counts only if the route still takes an ordinary payment.",
-      "found-a-problem": "The seller returned the paid content for a payment whose signature was not valid, or for a correctly signed payment for less than the route asks.",
+      "could-not-verify": "The check could not finish, for example because a service it depends on did not answer. This is not a finding about your service. Here that also covers a route that gave no payment terms at first, a payment that could not be sent, a server error or no answer, a reply saying the seller's facilitator (the payment service that checks and settles payments) was not available, an ordinary payment afterwards that was not accepted, a success reply to a bad payment that could not be matched to the paid reply, a refusal that came with the paid reply or a success receipt, and a reply that could not be read. A refusal counts only if the route still takes an ordinary payment.",
+      "found-a-problem": "The seller returned the same reply as to the paid ordinary request for a payment whose signature was not valid, or returned that same reply, or a receipt that says the payment settled, for a correctly signed payment for less than the route asks.",
       "found-no-problem": "The seller refused a payment whose signature was not valid and a correctly signed payment for less than the route asks, and then took one ordinary payment. This covers only what this check tried.",
       "not-applicable": "This route does not take payments.",
     },
@@ -1414,7 +1419,7 @@ exports[`snapshots > registry 1`] = `
         "id": "X402-09.invalid-signature",
         "kind": "live",
         "live": {
-          "found-a-problem": "The seller returned the paid content for a payment whose signature was not valid.",
+          "found-a-problem": "The seller returned the same reply as to the paid ordinary request for a payment whose signature was not valid.",
           "found-no-problem": "The seller refused one payment whose signature was not valid, and then took one ordinary payment. This covers only what this check tried.",
         },
         "title": "A payment whose signature is not valid is refused",
@@ -1423,14 +1428,14 @@ exports[`snapshots > registry 1`] = `
         "id": "X402-09.own-terms",
         "kind": "live",
         "live": {
-          "found-a-problem": "The seller returned the paid content for a correctly signed payment for less than the route asks.",
+          "found-a-problem": "The seller returned the same reply as to the paid ordinary request, or a receipt that says the payment settled, for a correctly signed payment for less than the route asks.",
           "found-no-problem": "The seller refused one correctly signed payment for less than the route asks, and then took one ordinary payment. This covers only what this check tried.",
         },
         "title": "A payment for less than the route asks is refused",
       },
     ],
     "title": "A payment with a bad signature, or for too little, is refused",
-    "version": 3,
+    "version": 4,
     "whatItTests": "Whether your service refuses two bad payments: a payment that copies the route's own terms but was signed by no one, and a correctly signed payment for less than the route asks.",
     "whatSomeoneCouldDo": "Get paid content without paying, by sending a payment whose signature is not valid, or pay less than the route asks, by sending a correctly signed payment for a lower amount.",
   },

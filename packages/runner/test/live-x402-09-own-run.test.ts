@@ -21,19 +21,21 @@ import {
   renderJson,
   renderMarkdown,
   renderTerminal,
+  SETTLEMENT_PENDING,
 } from '@dabsproof/core';
 import { publicKeyToAddress } from '@dabsproof/evm';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RequestBudget } from '../src/budget.js';
-import { openJournal } from '../src/journal.js';
+import { type JournalHandle, openJournal } from '../src/journal.js';
 import {
   BAD_PAYMENT_RUN_PAYMENTS,
   BAD_PAYMENT_RUN_REQUESTS,
   type BadPaymentRunInput,
   closingOf,
   OWN_TERMS_UNDERPAY,
+  paidReplyOf,
   policyAfter,
   runBadPaymentCheck,
   sumSpent,
@@ -53,6 +55,8 @@ const T0 = 1_700_000_000;
 // A fake settlement transaction hash, 32 bytes of 0xef, made at run time.
 const TX_HASH = `0x${'ef'.repeat(32)}`;
 const PAID_TEXT = '{"content":"demo-paid-content"}';
+/** What a seller that refuses with a 200 says: nothing was served. */
+const ERROR_TEXT = '{"error":"payment not valid"}';
 
 describe('the helpers', () => {
   it('the stated numbers: six requests under the route, two payments, and a lower amount of 500', () => {
@@ -96,6 +100,41 @@ describe('the helpers', () => {
     ).toEqual({ sent: true, status: 402, bodySha256: 'digest-b', bodyLength: 2, unavailable: true });
   });
 
+  it('underpaymentFacts: a receipt that decodes and says success is passed on, and no other', () => {
+    const kept = { status: 200, responseHeaders: [], body: { sha256: 'digest-a', length: 31 } };
+    const of = (settlement?: object, outcome = 'could-not-verify') =>
+      underpaymentFacts({
+        ok: true,
+        outcome,
+        status: 200,
+        paidRecord: { ...kept, ...(settlement ? { settlement } : {}) },
+      } as unknown as PayResult);
+    const facts = { sent: true, status: 200, bodySha256: 'digest-a', bodyLength: 31 };
+    expect(of()).toEqual(facts);
+    expect(of({ decoded: true, success: true })).toEqual({ ...facts, receipt: true });
+    expect(of({ decoded: true, success: false })).toEqual(facts);
+    expect(of({ decoded: true })).toEqual(facts);
+    expect(of({ decoded: false, success: true })).toEqual(facts);
+    // settled: only if the payment step says paid (its tests on a receipt), and the receipt gives no error reason.
+    const good = { decoded: true, success: true };
+    expect(of(good, 'paid')).toEqual({ ...facts, receipt: true, settled: true });
+    expect(of({ ...good, errorReason: { code: 'made_up_code' } }, 'paid')).toEqual({ ...facts, receipt: true });
+    expect(of({ ...good, errorReason: { codeLength: 90 } }, 'paid')).toEqual({ ...facts, receipt: true });
+    expect(of(good, 'payment-refused')).toEqual({ ...facts, receipt: true });
+  });
+
+  it('paidReplyOf: the digest and length of the reply to a paid payment, and null for any other', () => {
+    const kept = { status: 200, responseHeaders: [], body: { sha256: 'digest-p', length: 31 } };
+    const of = (o: object) =>
+      paidReplyOf({ ok: true, outcome: 'paid', paidRecord: kept, ...o } as unknown as PayResult);
+    expect(of({})).toEqual({ bodySha256: 'digest-p', bodyLength: 31 });
+    expect(of({ outcome: 'could-not-verify' })).toBe(null);
+    expect(of({ outcome: 'payment-refused' })).toBe(null);
+    expect(of({ pending: true })).toBe(null);
+    expect(paidReplyOf({ ok: false, reason: 'no-acceptable-entry' } as PayResult)).toBe(null);
+    expect(paidReplyOf(null)).toBe(null);
+  });
+
   it('sumSpent and policyAfter: the lower payment is added to spentSoFar as a whole number', () => {
     expect([sumSpent([]), sumSpent(['500', '1000']), sumSpent(['500', '1.5'])]).toEqual(['0', '1500', null]);
     const policy = { payees: [PAYEE], spentSoFar: '999999999999999999999', perRunCap: '1' };
@@ -108,14 +147,27 @@ describe('the helpers', () => {
 });
 
 /** How the seller answers: the request without payment, and each of the three payments. */
-type Bad = 'refuse' | 'serve' | 'outage';
-type Under = 'refuse' | 'serve' | 'settle' | 'fail' | 'outage';
-type Closing = 'pay' | 'refuse';
+type Bad = 'refuse' | 'refuse-paid' | 'serve' | 'error' | 'empty' | 'outage';
+type Under =
+  | 'refuse'
+  | 'refuse-paid'
+  | 'refuse-receipt'
+  | 'serve'
+  | 'error'
+  | 'empty'
+  | 'settle'
+  | 'settle-error'
+  | 'settle-empty'
+  | 'fail'
+  | 'outage';
+type Closing = 'pay' | 'refuse' | 'pending';
 interface Opts {
   price?: string;
   bad: Bad;
   under: Under;
   closing?: Closing;
+  /** Fields that change the receipt on the reply to the lower payment; undefined leaves one out. */
+  receipt?: Record<string, unknown>;
   policy?: Record<string, unknown>;
 }
 interface Seller {
@@ -127,6 +179,8 @@ interface Seller {
   badHeaders: string[];
   under: string[];
   closing: string[];
+  /** The x-demo-tier header of each request, in order. */
+  tiers: unknown[];
   close: () => Promise<void>;
 }
 
@@ -141,6 +195,7 @@ async function startSeller(opts: Opts): Promise<Seller> {
     badHeaders: [],
     under: [],
     closing: [],
+    tiers: [],
     close: async () => {},
   };
   const terms = (error?: string) => ({
@@ -164,16 +219,22 @@ async function startSeller(opts: Opts): Promise<Seller> {
     const b64 = Buffer.from(JSON.stringify(t), 'utf8').toString('base64');
     return res.writeHead(402, { 'content-type': 'application/json', 'PAYMENT-REQUIRED': b64 }).end(JSON.stringify(t));
   };
-  const settled = (res: ServerResponse, from: string) => {
-    const receipt = { success: true, transaction: TX_HASH, network: 'eip155:84532', payer: from };
+  const settled = (res: ServerResponse, from: string, text = PAID_TEXT, extra: object = {}, status = 200) => {
+    const receipt = { success: true, transaction: TX_HASH, network: 'eip155:84532', payer: from, ...extra };
     return res
-      .writeHead(200, {
+      .writeHead(status, {
         'content-type': 'application/json',
         'PAYMENT-RESPONSE': Buffer.from(JSON.stringify(receipt), 'utf8').toString('base64'),
       })
-      .end(PAID_TEXT);
+      .end(text);
+  };
+  /** A 200 with no receipt: the paid content, an error in its body, or nothing at all. */
+  const plain200 = (res: ServerResponse, how: string) => {
+    if (how === 'empty') return res.writeHead(200).end();
+    return res.writeHead(200, { 'content-type': 'application/json' }).end(how === 'error' ? ERROR_TEXT : PAID_TEXT);
   };
   const handler = (req: IncomingMessage, res: ServerResponse) => {
+    s.tiers.push(req.headers['x-demo-tier']);
     const header = req.headers['payment-signature'];
     if (typeof header !== 'string') {
       s.unpaid += 1;
@@ -186,18 +247,24 @@ async function startSeller(opts: Opts): Promise<Seller> {
       s.badHeaders.push(header);
       if (opts.bad === 'outage') return required(res, FACILITATOR_UNAVAILABLE);
       if (opts.bad === 'refuse') return required(res);
-      return res.writeHead(200, { 'content-type': 'application/json' }).end(PAID_TEXT);
+      if (opts.bad === 'refuse-paid') return res.writeHead(402).end(PAID_TEXT);
+      return plain200(res, opts.bad);
     }
     if (BigInt(value) < price) {
       s.under.push(value);
       if (opts.under === 'fail') return res.writeHead(500).end('{}');
       if (opts.under === 'outage') return required(res, FACILITATOR_UNAVAILABLE);
       if (opts.under === 'refuse') return required(res);
-      if (opts.under === 'settle') return settled(res, from);
-      return res.writeHead(200, { 'content-type': 'application/json' }).end(PAID_TEXT);
+      if (opts.under === 'refuse-paid') return res.writeHead(402).end(PAID_TEXT);
+      if (opts.under === 'refuse-receipt') return settled(res, from, ERROR_TEXT, opts.receipt, 402);
+      if (opts.under === 'settle') return settled(res, from, PAID_TEXT, opts.receipt);
+      if (opts.under === 'settle-error') return settled(res, from, ERROR_TEXT, opts.receipt);
+      if (opts.under === 'settle-empty') return settled(res, from, '', opts.receipt);
+      return plain200(res, opts.under);
     }
     s.closing.push(value);
     if (opts.closing === 'refuse') return required(res);
+    if (opts.closing === 'pending') return settled(res, from, PAID_TEXT, { errorReason: SETTLEMENT_PENDING });
     return settled(res, from);
   };
   const server = createServer(handler);
@@ -332,18 +399,218 @@ describe('runBadPaymentCheck, end to end', () => {
     });
   });
 
-  it('(c) both served (the lower one with a receipt): both a problem, and no ordinary payment', async () => {
+  it('(c) both served (the lower one with a receipt): both a problem, and the ordinary payment made', async () => {
     await withSetup({ bad: 'serve', under: 'settle', closing: 'pay' }, async ({ seller, input, intents }) => {
       const r = await runBadPaymentCheck(input);
       expect(parts(r)).toEqual([
         ['found-a-problem', null],
         ['found-a-problem', null],
       ]);
-      expect([r.spent, r.journaled, r.reason]).toEqual(['500', true, null]);
-      expect(seen(seller)).toEqual([2, 1, ['500'], []]);
-      expect(intents()).toEqual([[0, '500']]);
+      expect([r.spent, r.journaled, r.reason]).toEqual(['1500', true, null]);
+      expect(seen(seller)).toEqual([3, 1, ['500'], ['1000']]);
+      expect(intents()).toEqual([
+        [0, '500'],
+        [1, '1000'],
+      ]);
+      // Still six requests and two payments, and no more.
+      expect(input.budget.begin(ROUTE)).toEqual({ ok: false, code: 'route-request-limit' });
+      expect(input.paidBudget.begin(ROUTE)).toEqual({ ok: false, code: 'route-request-limit' });
     });
   });
+
+  it.each<{ name: string; bad: Bad; under: Under; closing: Closing; part1: unknown[]; part2: unknown[] }>([
+    {
+      name: 'both get a 200 with the paid content',
+      bad: 'serve',
+      under: 'serve',
+      closing: 'pay',
+      part1: ['found-a-problem', null],
+      part2: ['found-a-problem', null],
+    },
+    {
+      name: 'both get a 200 with an error in its body',
+      bad: 'error',
+      under: 'error',
+      closing: 'pay',
+      part1: ['could-not-verify', 'success-not-matched'],
+      part2: ['could-not-verify', 'success-not-matched'],
+    },
+    {
+      name: 'both get an empty 200',
+      bad: 'empty',
+      under: 'empty',
+      closing: 'pay',
+      part1: ['could-not-verify', 'reply-unclear'],
+      part2: ['could-not-verify', 'reply-unclear'],
+    },
+    {
+      name: 'the lower payment gets an error body with a success receipt',
+      bad: 'refuse',
+      under: 'settle-error',
+      closing: 'pay',
+      part1: ['found-no-problem', null],
+      part2: ['found-a-problem', null],
+    },
+    {
+      name: 'the lower payment gets an empty 200 with a success receipt',
+      bad: 'refuse',
+      under: 'settle-empty',
+      closing: 'pay',
+      part1: ['found-no-problem', null],
+      part2: ['found-a-problem', null],
+    },
+    {
+      name: 'both get the paid content, the lower one with a receipt, and the ordinary payment is refused',
+      bad: 'serve',
+      under: 'settle',
+      closing: 'refuse',
+      part1: ['could-not-verify', 'success-not-matched'],
+      part2: ['found-a-problem', null],
+    },
+    {
+      name: 'both get the paid content with no receipt, and the ordinary payment is refused',
+      bad: 'serve',
+      under: 'serve',
+      closing: 'refuse',
+      part1: ['could-not-verify', 'success-not-matched'],
+      part2: ['could-not-verify', 'success-not-matched'],
+    },
+    {
+      name: 'both get the paid content with no receipt, and the ordinary payment is pending',
+      bad: 'serve',
+      under: 'serve',
+      closing: 'pending',
+      part1: ['could-not-verify', 'settlement-pending'],
+      part2: ['could-not-verify', 'settlement-pending'],
+    },
+    {
+      name: 'the lower payment gets a receipt, and the ordinary payment is pending',
+      bad: 'refuse',
+      under: 'settle',
+      closing: 'pending',
+      part1: ['could-not-verify', 'settlement-pending'],
+      part2: ['found-a-problem', null],
+    },
+    {
+      name: 'the outage code on the bad signature, and an error body for the lower payment',
+      bad: 'outage',
+      under: 'error',
+      closing: 'pay',
+      part1: ['could-not-verify', 'facilitator-unavailable'],
+      part2: ['could-not-verify', 'success-not-matched'],
+    },
+  ])(
+    '(c2) $name: $part1, $part2, within six requests and two payments',
+    async ({ bad, under, closing, part1, part2 }) => {
+      await withSetup({ bad, under, closing }, async ({ seller, input }) => {
+        const r = await runBadPaymentCheck(input);
+        expect(parts(r)).toEqual([part1, part2]);
+        expect([r.spent, r.journaled]).toEqual(['1500', true]);
+        expect(seen(seller)).toEqual([3, 1, ['500'], ['1000']]);
+      });
+    },
+  );
+
+  // The route asks 1000, and the lower payment signed 500.
+  const FAILING: { name: string; receipt: Record<string, unknown> }[] = [
+    { name: 'no transaction', receipt: { transaction: undefined } },
+    { name: 'another network', receipt: { network: 'eip155:8453' } },
+    { name: "the route's price as its amount", receipt: { amount: '1000' } },
+    { name: 'an error reason', receipt: { errorReason: 'made_up_code' } },
+  ];
+
+  it.each(FAILING)(
+    '(c3) a success receipt with $name does not count on its own: the reply is judged by its content',
+    async ({ receipt }) => {
+      const run = async (under: Under, closing: Closing) => {
+        let got: unknown[] | undefined;
+        await withSetup({ bad: 'refuse', under, closing, receipt }, async ({ seller, input }) => {
+          const r = await runBadPaymentCheck(input);
+          got = [r.ownTerms.outcome, r.ownTerms.note];
+          expect(seen(seller)).toEqual([3, 1, ['500'], ['1000']]);
+        });
+        return got;
+      };
+      expect(await run('settle-error', 'pay')).toEqual(['could-not-verify', 'success-not-matched']);
+      expect(await run('settle-empty', 'pay')).toEqual(['could-not-verify', 'reply-unclear']);
+      expect(await run('settle', 'refuse')).toEqual(['could-not-verify', 'success-not-matched']);
+      // The same reply as the paid one is still a problem, whatever its receipt.
+      expect(await run('settle', 'pay')).toEqual(['found-a-problem', null]);
+    },
+  );
+
+  it('(c4) a success receipt whose amount is the one the lower payment signed does count: found-a-problem', async () => {
+    const opts: Opts = { bad: 'refuse', under: 'settle-error', closing: 'pay', receipt: { amount: '500' } };
+    await withSetup(opts, async ({ input }) => {
+      const r = await runBadPaymentCheck(input);
+      expect([r.ownTerms.outcome, r.ownTerms.note]).toEqual(['found-a-problem', null]);
+    });
+  });
+
+  it.each([{ name: 'nothing else changed', receipt: {} }, ...FAILING])(
+    '(c5) a 402 to the lower payment with a success receipt ($name): refusal-not-clear',
+    async ({ receipt }) => {
+      const opts: Opts = { bad: 'refuse', under: 'refuse-receipt', closing: 'pay', receipt };
+      await withSetup(opts, async ({ seller, input }) => {
+        const r = await runBadPaymentCheck(input);
+        expect(parts(r)).toEqual([
+          ['found-no-problem', null],
+          ['could-not-verify', 'refusal-not-clear'],
+        ]);
+        expect(seen(seller)).toEqual([3, 1, ['500'], ['1000']]);
+      });
+    },
+  );
+
+  it('(c6) a 402 with the paid content in its body, for both bad payments: both refusal-not-clear', async () => {
+    await withSetup({ bad: 'refuse-paid', under: 'refuse-paid', closing: 'pay' }, async ({ seller, input }) => {
+      const r = await runBadPaymentCheck(input);
+      expect(parts(r)).toEqual([
+        ['could-not-verify', 'refusal-not-clear'],
+        ['could-not-verify', 'refusal-not-clear'],
+      ]);
+      expect(seen(seller)).toEqual([3, 1, ['500'], ['1000']]);
+    });
+  });
+
+  it("(c7) the caller's header reaches all six requests", async () => {
+    await withSetup({ bad: 'refuse', under: 'refuse', closing: 'pay' }, async ({ seller, input }) => {
+      const r = await runBadPaymentCheck({ ...input, headers: { 'x-demo-tier': 'gold' } });
+      expect([r.invalidSignature.outcome, r.ownTerms.outcome]).toEqual(['found-no-problem', 'found-no-problem']);
+      expect(seller.tiers).toEqual(Array(6).fill('gold'));
+    });
+  });
+
+  it.each([
+    { name: 'the lower payment', att: 0 },
+    { name: 'the ordinary payment', att: 1 },
+  ])(
+    "(c8) one journal write fails, the closing line of $name: journaled is false, and the results are the run's own",
+    async ({ att }) => {
+      await withSetup({ bad: 'refuse', under: 'refuse', closing: 'pay' }, async ({ seller, input }) => {
+        let failed = 0;
+        const journal: JournalHandle = {
+          append: (entry) => {
+            const line = entry as { ev?: unknown; att?: unknown };
+            if (line.ev !== 'outcome' || line.att !== att) return input.journal.append(entry);
+            failed += 1;
+            return { ok: false, reason: 'journal-write-failed' };
+          },
+          unfinished: () => input.journal.unfinished(),
+          close: () => input.journal.close(),
+        };
+        const r = await runBadPaymentCheck({ ...input, journal });
+        expect(failed).toBe(1);
+        expect(r.journaled).toBe(false);
+        expect(parts(r)).toEqual([
+          ['found-no-problem', null],
+          ['found-no-problem', null],
+        ]);
+        expect(r.spent).toBe('1500');
+        expect(seen(seller)).toEqual([3, 1, ['500'], ['1000']]);
+      });
+    },
+  );
 
   it('(d) both refused, the ordinary payment refused: both could-not-verify, working-payment-failed', async () => {
     await withSetup({ bad: 'refuse', under: 'refuse', closing: 'refuse' }, async ({ seller, input }) => {
