@@ -17,7 +17,12 @@ const RECORD = 'fork-runs-2026-12-20.md';
 const RECORDS = readdirSync(new URL('docs/', ROOT))
   .filter((f) => /^fork-runs-.+\.md$/.test(f))
   .sort();
-const KNOWN_RECORDS = [RECORD, 'fork-runs-2026-12-21.md'];
+const KNOWN_RECORDS = [
+  RECORD,
+  'fork-runs-2026-12-21.md',
+  'fork-runs-2027-01-01.md',
+  'fork-runs-2027-01-01-x402-09-v4.md',
+];
 
 // Built from parts so that this file does not hold the texts it looks for.
 const copyName = ['pay', '402', 'faulty'].join('-');

@@ -35,7 +35,7 @@ test seller on an outside site.
 | Send two different payments in one request, or use a payment taken from a log | [X402-05](checks/x402-05.md) | Live-tested on the demo seller only, on this computer; static part built, tested on made-up log files only |
 | Get content from a seller that trusts whatever its facilitator says, or that treats a facilitator error as paid | [X402-06](checks/x402-06.md) | Live-tested on the demo seller; static part built, tested on made-up code samples only |
 | Go over a pay-by-use cap | [X402-07](checks/x402-07.md) | Not tested |
-| Get content with a payment whose signature is not valid, or with a correctly signed payment for less than the route asks | [X402-09](checks/x402-09.md) | Live-tested at version 3, on the demo seller on a local fork only; version 4 not run there yet; never on an outside seller |
+| Get content with a payment whose signature is not valid, or with a correctly signed payment for less than the route asks | [X402-09](checks/x402-09.md) | Live-tested at version 4, on the demo seller on a local fork only; never on an outside seller |
 
 X402-06 found a problem in our own demo seller, as expected: by default it trusts whatever its facilitator
 approves.

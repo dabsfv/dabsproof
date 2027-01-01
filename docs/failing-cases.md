@@ -91,9 +91,11 @@ A test that is built has not always been run. Of the yes rows:
   part sends the same payment in version 3, but the bad signature sent before it now names the same wallet,
   which can affect it. Both tests ran and passed again on 1 January 2027, at version 3, with the same results.
   See [the record of the 1 January runs](fork-runs-2027-01-01.md).
-- X402-09 at version 4, both parts: not run yet, so could not verify. Version 4 changed when a success reply is a
-  problem, and it sends one ordinary payment after such a reply too. The tests in both rows were changed to
-  expect that, and no run on record covers them as they are now.
+- X402-09 at version 4, both parts: version 4 changed when a success reply is a problem, and it sends one
+  ordinary payment after such a reply too. The tests in both rows were changed to expect that. All five ran and
+  passed on 1 January 2027, at version 4, on a local copy of the test network, with the same results as at
+  version 3. No run here used a seller that refuses with a success reply. See
+  [the record of the version 4 runs](fork-runs-2027-01-01-x402-09-v4.md).
 
 A pass on one day does not say that the next change still passes, because the fork tests are not run
 automatically.
