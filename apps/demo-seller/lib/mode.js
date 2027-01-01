@@ -123,10 +123,10 @@ export function serveRepeatPayment(env = process.env) {
 // name the route's terms gets the 402 before the facilitator is asked.
 //
 // DEMO_VERIFY_READ=status, exactly: any HTTP 200 reply from the facilitator's verify counts as valid, and
-// any HTTP 200 reply from its settle counts as settled, whatever the reply says. The content is then served
-// with no receipt, as nothing shows a settlement. This is the weakened behaviour the check must find: a
-// payment the facilitator called not valid is served. By default verify counts only with isValid true, and
-// settle only with success true and a transaction.
+// any HTTP 200 reply from its settle counts as settled, whatever the reply says. The content is then served,
+// with a receipt only when the settle reply says it succeeded. This is the weakened behaviour the check must
+// find: a payment the facilitator called not valid is served. By default verify counts only with
+// isValid true, and settle only with success true and a transaction.
 //
 // DEMO_TERMS_SOURCE=payment, exactly: the requirements sent to the facilitator for verify and settle are
 // the payment's own accepted entry instead of the route's own. This is the weakened behaviour the check

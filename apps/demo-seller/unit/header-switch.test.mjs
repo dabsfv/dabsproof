@@ -574,10 +574,9 @@ function paidOutcome(route, env) {
   const weakened = env.DEMO_MODE === 'weakened' && route.name !== '/api/query';
   const onPaid = route.name === '/api/paid';
   const settleAfter = onPaid && env.DEMO_SETTLE_ORDER === 'after';
-  const statusOnly = onPaid && env.DEMO_VERIFY_READ === 'status';
   return {
     status: 200,
-    receipt: !settleAfter && !statusOnly,
+    receipt: !settleAfter,
     cache: weakened ? undefined : 'private, no-store',
     calls: settleAfter ? ['verify'] : ['verify', 'settle'],
   };

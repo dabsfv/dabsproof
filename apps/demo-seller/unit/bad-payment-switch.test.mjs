@@ -203,13 +203,24 @@ describe('lib/paid.js with both options off: exactly as before', () => {
 describe('lib/paid.js statusOnly (DEMO_VERIFY_READ=status)', () => {
   const header = headerOf(payloadOf());
   const settledOk = () => json({ success: true, transaction: 'stand-in-test' });
+  /** settled: what the option's result carries for a receipt, or null when it must carry nothing. */
   const cases = [
+    {
+      name: 'verify and settle both give a clear yes',
+      verify: () => json({ isValid: true }),
+      settle: () =>
+        json({ success: true, transaction: 'stand-in-test', network: 'eip155:84532', payer: PAY_TO, other: 'x' }),
+      usual: 'paid',
+      status: PAID_ON_STATUS,
+      settled: { transaction: 'stand-in-test', network: 'eip155:84532', payer: PAY_TO },
+    },
     {
       name: 'verify says isValid false',
       verify: () => json({ isValid: false }),
       settle: () => json({ success: false }),
       usual: 'verify-not-valid',
       status: PAID_ON_STATUS,
+      settled: null,
     },
     {
       name: 'verify answers 200 with no JSON',
@@ -217,6 +228,7 @@ describe('lib/paid.js statusOnly (DEMO_VERIFY_READ=status)', () => {
       settle: settledOk,
       usual: 'reply-bad-shape',
       status: PAID_ON_STATUS,
+      settled: { transaction: 'stand-in-test' },
     },
     {
       name: 'settle says success false',
@@ -224,6 +236,23 @@ describe('lib/paid.js statusOnly (DEMO_VERIFY_READ=status)', () => {
       settle: () => json({ success: false }),
       usual: 'settle-not-success',
       status: PAID_ON_STATUS,
+      settled: null,
+    },
+    {
+      name: 'settle says success false and names a transaction',
+      verify: () => json({ isValid: true }),
+      settle: () => json({ success: false, transaction: 'stand-in-test' }),
+      usual: 'settle-not-success',
+      status: PAID_ON_STATUS,
+      settled: null,
+    },
+    {
+      name: 'settle answers 200 with no JSON',
+      verify: () => json({ isValid: true }),
+      settle: () => new Response('not json'),
+      usual: 'reply-bad-shape',
+      status: PAID_ON_STATUS,
+      settled: null,
     },
     {
       name: 'settle names no transaction',
@@ -231,6 +260,7 @@ describe('lib/paid.js statusOnly (DEMO_VERIFY_READ=status)', () => {
       settle: () => json({ success: true }),
       usual: 'reply-bad-shape',
       status: PAID_ON_STATUS,
+      settled: null,
     },
     {
       name: 'verify answers 500',
@@ -238,26 +268,37 @@ describe('lib/paid.js statusOnly (DEMO_VERIFY_READ=status)', () => {
       settle: settledOk,
       usual: 'verify-failed',
       status: 'verify-failed',
+      settled: null,
     },
-    { name: 'verify throws', verify: throws, settle: settledOk, usual: 'verify-failed', status: 'verify-failed' },
+    {
+      name: 'verify throws',
+      verify: throws,
+      settle: settledOk,
+      usual: 'verify-failed',
+      status: 'verify-failed',
+      settled: null,
+    },
     {
       name: 'settle answers 500 after a 200 from verify',
       verify: () => json({ isValid: false }),
       settle: () => json({}, 500),
       usual: 'verify-not-valid',
       status: 'settle-failed',
+      settled: null,
     },
   ];
 
-  it.each(cases)('$name: default $usual, with the option $status', async ({ verify, settle, usual, status }) => {
+  it.each(cases)('$name: default $usual, with the option $status', async (row) => {
+    const { verify, settle, usual, status, settled } = row;
     const a = fakeFetch(verify, settle);
     expect((await run(header, a.fn)).reason).toBe(usual);
     const b = fakeFetch(verify, settle);
     const weak = await run(header, b.fn, { statusOnly: true });
     expect(weak.reason).toBe(status);
     expect(weak.paid).toBe(status === PAID_ON_STATUS);
-    // Paid on status alone carries no settled, so no receipt can be made from it.
-    expect('settled' in weak).toBe(false);
+    // Only a settle reply that really says it succeeded gives a settled; without one no receipt can be made.
+    expect('settled' in weak).toBe(settled !== null);
+    if (settled !== null) expect(weak.settled).toEqual(settled);
   });
 
   it('verifyOnly and settleOnly: any 200 counts with the option, and only a clear yes without it', async () => {

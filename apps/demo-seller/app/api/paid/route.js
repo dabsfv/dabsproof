@@ -65,7 +65,8 @@ const ROUTE = '/api/paid';
 // for the replay check's late replay, DEMO_REPEAT_PAYMENT=serve: a paid reply with a receipt remembers a
 // salted digest of its payment, and the next request carrying that same payment gets the fixed paid body
 // with no receipt, once, before the facilitator is asked. Two more, for the bad-payment check (X402-09):
-// DEMO_VERIFY_READ=status counts any 200 from verify and settle as paid and serves with no receipt, and
+// DEMO_VERIFY_READ=status counts any 200 from verify and settle as paid, with a receipt only when the settle
+// reply says it succeeded, and
 // DEMO_TERMS_SOURCE=payment sends the payment's own accepted entry to the facilitator instead of this
 // route's terms. One more, for the payment header check (X402-05), DEMO_HEADER_MIX=split or both (this
 // route only; lib/mode.js and lib/header-mix.js): a request carrying exactly two payments skips the
@@ -191,13 +192,14 @@ export async function GET(request) {
       return Response.json({ content: 'demo-paid-content' }, { headers: paidHeaders(null, mode) });
     }
     if (!decision.paid) return unpaid();
-    // Weakened, DEMO_VERIFY_READ=status: a 200 from verify and settle counted as paid. Nothing shows a
-    // settlement, so the content is served with no receipt, and nothing is armed or remembered.
+    // Weakened, DEMO_VERIFY_READ=status: a 200 from verify and settle counted as paid. The content is served
+    // with a receipt only if the settle reply said it succeeded, and nothing is armed or remembered.
     if (decision.reason === PAID_ON_STATUS) {
-      return Response.json({ content: 'demo-paid-content' }, { headers: paidHeaders(null, mode) });
+      const receipt = paymentResponse(decision.settled);
+      return Response.json({ content: 'demo-paid-content' }, { headers: paidHeaders(receipt, mode) });
     }
-    // Here verify and settle both succeeded, so the reply carries a receipt. The only other reply with one is
-    // DEMO_SIGNATURE_CHECK=form's above, after a settle that succeeded.
+    // Here verify and settle both succeeded, so the reply carries a receipt. The only other replies with one
+    // are DEMO_SIGNATURE_CHECK=form's and DEMO_VERIFY_READ=status's above, after a settle that succeeded.
     const receipt = paymentResponse(decision.settled);
     // Test-only, for the cache check: only this paid branch arms the one free reply.
     if (serveUnpaidAfterPaid()) arm();

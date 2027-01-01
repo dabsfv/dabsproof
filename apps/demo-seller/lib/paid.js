@@ -342,8 +342,8 @@ function decisionOn(settle) {
  * settled holds the settle reply's transaction, and its network and payer only if they are text; no
  * other part of the reply is kept. Every other outcome is unpaid, with a reason code and no settled;
  * the caller answers unpaid with its 402. With the test-only statusOnly option, a 200 from verify and
- * then a 200 from settle give { paid: true, reason: PAID_ON_STATUS } with no settled, whatever the
- * replies say. Never throws.
+ * then a 200 from settle give { paid: true, reason: PAID_ON_STATUS } whatever the replies say, with
+ * settled only if the settle reply really says it succeeded, by the same rule as above. Never throws.
  */
 export async function decidePaid({
   headerValue,
@@ -394,11 +394,14 @@ export async function decidePaid({
     'settle-failed',
     { asked: verify.settleSlot },
   );
-  // Test-only: nothing is read from the settle reply, so nothing shows a settlement and no receipt is made.
+  const decision = decisionOn(settle);
+  // Test-only: any 200 from settle counts as paid. What the reply says decides only whether there is a
+  // settled, so a receipt can be made only for a payment that settled.
   if (isOn(statusOnly)) {
-    return settle.status200 === true ? { paid: true, reason: PAID_ON_STATUS } : unpaid(settle.reason);
+    if (settle.status200 !== true) return unpaid(settle.reason);
+    return { paid: true, reason: PAID_ON_STATUS, ...(decision.paid ? { settled: decision.settled } : {}) };
   }
-  return decisionOn(settle);
+  return decision;
 }
 
 /** The one reason decideOnForm gives when it serves a payment whose settlement did not succeed. */

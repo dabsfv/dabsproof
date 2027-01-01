@@ -194,6 +194,12 @@ describe('DEMO_VERIFY_READ=status: any 200 from the facilitator counts (one serv
     expect(counts()).toEqual({ verify: c0.verify + 1, settle: c0.settle + 1 });
   });
 
+  it('a payment that settles gets the paid content with a receipt', async () => {
+    const c0 = counts();
+    expectPaid(await ref.get(paymentOf(ref.terms)));
+    expect(counts()).toEqual({ verify: c0.verify + 1, settle: c0.settle + 1 });
+  });
+
   it('a request with no payment header still gets the 402, and asks nothing', async () => {
     const c0 = counts();
     expectRefused(await ref.get(null));
