@@ -56,7 +56,7 @@ export {
 } from './material/facilitator-source.js';
 export { findLogPayments, type LogFindings } from './material/log-payments.js';
 export { MAX_SOURCE_BYTES, type ParsedSource, parseSource } from './material/parse-source.js';
-export { MAX_TEXT_BYTES, type ReadProblem, type ReadResult, readNamedText } from './material/read-text.js';
+export { MAX_TEXT_BYTES, type ReadProblem, type ReadResult, readNamedText, refusedName } from './material/read-text.js';
 export { buildCodeReportDocument, type CodeReportJson, renderCodeReport } from './report/code.js';
 export {
   type Block,

@@ -2,7 +2,7 @@
 // the test runs, from random bytes, and is only ever held in memory: log texts are handed to the check by a
 // reader that knows no file. The files the reader tests write hold no payment and nothing shaped like one.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, mkdtempSync, openSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inspect } from 'node:util';
@@ -467,6 +467,24 @@ describe('readNamedText', () => {
     expect(readNamedText(put('long.log', long))).toEqual({ ok: true, text: long });
   });
 
+  it('reads a file that is already open, as redirected input is', () => {
+    const fd = openSync(put('redirected.log', 'one\ntwo\n'), 'r');
+    try {
+      expect(readNamedText(`/dev/fd/${fd}`)).toEqual({ ok: true, text: 'one\ntwo\n' });
+    } finally {
+      closeSync(fd);
+    }
+  });
+
+  it('refuses a name with an accent mark after its last letter, or with an invisible character in it', () => {
+    for (const name of ['.env\u0323.local', '.e\u200bnv', '.env\u00ad', 'prod.en\u{e0001}v']) {
+      expect(problem(join(dir, 'missing', name)), JSON.stringify(name)).toBe('env-refused');
+    }
+    for (const name of ['id_rsa\u0301.log', 'id_\u2060rsa', 'a.pe\u034fm', 'a.key\ufe0f']) {
+      expect(problem(join(dir, 'missing', name)), JSON.stringify(name)).toBe('key-refused');
+    }
+  });
+
   it('refuses an environment file and a file named like a key, by name alone', () => {
     for (const name of ['.env', '.env.local', '.ENV', 'prod.env', '.envrc']) {
       expect(problem(join(dir, 'missing', name)), name).toBe('env-refused');
@@ -481,6 +499,23 @@ describe('readNamedText', () => {
     const link = join(dir, 'innocent.log');
     symlinkSync(real, link);
     expect(problem(link)).toBe('key-refused');
+  });
+
+  it('gives back nothing from a file named like a key when a letter of its name is typed as an unusual one', () => {
+    const made = 'made-up content that must not come back';
+    put('shop-keystore.json', made);
+    put('id_rsa.json', made);
+    // A long s, and two joined forms of "st". A Mac disk takes these as the same names; on Linux they are other names.
+    const odd = ['shop-key\u017ftore.json', 'shop-key\ufb05ore.json', 'shop-key\ufb06ore.json', 'id_r\u017fa.json'];
+    for (const [i, name] of odd.entries()) {
+      const link = join(dir, `plain-${i}.log`);
+      symlinkSync(join(dir, name), link);
+      for (const path of [join(dir, name), link]) {
+        const r = readNamedText(path);
+        expect(r.ok, `spelling ${i + 1}`).toBe(false);
+        expect(JSON.stringify(r)).not.toContain(made);
+      }
+    }
   });
 
   it('refuses a missing file, a folder, a pipe, a file that is too large, compressed or not text', () => {

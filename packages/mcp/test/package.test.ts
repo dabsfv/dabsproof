@@ -9,8 +9,14 @@ const OWN = fileURLToPath(new URL('../', import.meta.url));
 const PACKAGES = fileURLToPath(new URL('../../', import.meta.url));
 const pkg = JSON.parse(readFileSync(join(OWN, 'package.json'), 'utf8'));
 
-/** The only packages it may import. No Node module yet: a later step that needs one adds it here by name. */
+/** The only packages it may import. The one Node module it may use is the file module, for the calls below only. */
 const ALLOWED_IMPORTS = ['@dabsproof/brand', '@dabsproof/core', '@dabsproof/registry', '@modelcontextprotocol/server'];
+
+/** The only calls it may take from the file module, by name: where a path really leads, and what is there. */
+const READING_CALLS = ['realpathSync', 'statSync'];
+/** A plain import of named calls from the file module. Any other way of naming that module is refused. */
+const FILE_IMPORT = /\bimport\s*\{([^{}]*)\}\s*from\s*['"]node:fs['"]/g;
+const FILE_MODULE = /['"`](?:node:)?fs(?:\/[^'"`]*)?['"`]/g;
 
 /** Modules that reach the network, start a program or a worker, or run text as code. */
 const BANNED_MODULE =
@@ -28,6 +34,8 @@ const OWN_RULES: Record<string, RegExp> = {
     /\b(?:spawn|execFile)(?:Sync)?\b|\bexecSync\b|(?<!\.)\bexec\s*\(|\bfork\s*\(|\b(?:Shared)?Worker\b/,
   'file-write': FILE_WRITE,
   'file-open': /\bopen(?:Sync)?\s*\(/,
+  // It opens any path it is given, and does not look at where a link leads.
+  'core-manifest-reader': /\bloadManifest\b/,
   'loads-by-name':
     /\bimport\s*\(|\brequire\b|\bcreateRequire\b|\bgetBuiltinModule\b|\beval\b|\bFunction\s*\(|\bglobalThis\b|\bprocess\s*\.\s*(?:binding|dlopen)\b/,
 };
@@ -38,7 +46,15 @@ function problemsIn(source: string): string[] {
     .filter(([, rule]) => rule.test(source))
     .map(([code]) => code);
   const imports = [...source.matchAll(/\b(?:from|import)\s*['"]([^'"]*)['"]/g)].map((m) => m[1] ?? '');
-  const known = (name: string) => ALLOWED_IMPORTS.includes(name) || (name.startsWith('./') && !name.includes('..'));
+  const calls = [...source.matchAll(FILE_IMPORT)].map((m) => (m[1] ?? '').split(',').map((c) => c.trim()));
+  const readsOnly =
+    (source.match(FILE_MODULE) ?? []).length === calls.length &&
+    calls.flat().every((c) => c === '' || READING_CALLS.includes(c));
+  if (!readsOnly) problems.push('file-call-not-allowed');
+  const known = (name: string) =>
+    ALLOWED_IMPORTS.includes(name) ||
+    (name === 'node:fs' && readsOnly) ||
+    (name.startsWith('./') && !name.includes('..'));
   if (!imports.every(known)) problems.push('import-not-allowed');
   return problems;
 }
@@ -96,17 +112,31 @@ describe('the code', () => {
       ["import { execFile } from 'node:child_process';", ['banned-module', 'process-or-worker', 'import-not-allowed']],
       ["spawnSync('x');", ['process-or-worker']],
       ["new Worker('x');", ['process-or-worker']],
-      ["import { writeFileSync } from 'node:fs';", ['file-write', 'import-not-allowed']],
+      ["import { writeFileSync } from 'node:fs';", ['file-write', 'file-call-not-allowed', 'import-not-allowed']],
+      ["import { statSync, readdirSync } from 'node:fs';", ['file-call-not-allowed', 'import-not-allowed']],
+      ["import { readFileSync } from 'node:fs';", ['file-call-not-allowed', 'import-not-allowed']],
+      ["import { statSync as s } from 'node:fs';", ['file-call-not-allowed', 'import-not-allowed']],
+      ["import * as fs from 'node:fs';", ['file-call-not-allowed', 'import-not-allowed']],
+      ["import fs from 'fs';", ['file-call-not-allowed', 'import-not-allowed']],
+      ["import { stat } from 'node:fs/promises';", ['file-call-not-allowed', 'import-not-allowed']],
+      ["export * from 'node:fs';", ['file-call-not-allowed', 'import-not-allowed']],
       ["fs.rmSync('x');", ['file-write']],
       ["fs.openSync('x', 'w');", ['file-open']],
       ["await import('x');", ['loads-by-name']],
       ["process.getBuiltinModule('x');", ['loads-by-name']],
+      ["import { loadManifest } from '@dabsproof/core';", ['core-manifest-reader']],
+      ["import { type Manifest, loadManifest as read } from '@dabsproof/core';", ['core-manifest-reader']],
+      ["import * as core from '@dabsproof/core'; core.loadManifest('x');", ['core-manifest-reader']],
       ["export * from 'left-pad';", ['import-not-allowed']],
       ["import '../../other/src/index.js';", ['import-not-allowed']],
     ];
     for (const [text, codes] of CAUGHT) expect(problemsIn(text), text).toEqual(codes);
     const fine = ALLOWED_IMPORTS.map((name) => `import { x } from '${name}';`).join('\n');
-    expect(problemsIn(`${fine}\nimport { y } from './y.js';\n/a/.exec('a');\n`)).toEqual([]);
+    expect(
+      problemsIn(
+        `${fine}\nimport { y } from './y.js';\nimport { ${READING_CALLS.join(', ')} } from 'node:fs';\n/a/.exec('a');\n`,
+      ),
+    ).toEqual([]);
   });
 
   it('the workspace packages it uses name no network, program or worker module, and take only reading calls from the file module', () => {

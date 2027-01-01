@@ -23,11 +23,26 @@ export type ReadResult = { ok: true; text: string } | { ok: false; problem: Read
 const KEY_ENDING = /\.(?:pem|key|p8|p12|pfx|jks|ppk|kdbx|keystore)$/;
 const KEY_NAME = /^id_(?:rsa|dsa|ecdsa|ed25519)|keystore.*\.json$|^utc--.*--[0-9a-f]{40}$/;
 
-/** Why a file of this name is never read, or null. */
+/**
+ * A name in plain letters, because some disks take the unusual forms as the same name: a long s is made an s (NFKC), a
+ * sharp s is made ss, and invisible characters are taken out.
+ */
+const plain = (name: string): string =>
+  name
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+    .replaceAll('\u00df', 'ss');
+
+/**
+ * Why a file of this name is never read, or null. The name as given is looked at as well as its plain form, because
+ * NFKC joins an accent mark to the letter before it, which would hide that letter.
+ */
 export function refusedName(path: string): 'env-refused' | 'key-refused' | null {
-  const name = basename(path).toLowerCase();
-  if (name.startsWith('.env') || name.endsWith('.env')) return 'env-refused';
-  return KEY_ENDING.test(name) || KEY_NAME.test(name) ? 'key-refused' : null;
+  const given = basename(path);
+  const names = [given.toLowerCase(), plain(given)];
+  if (names.some((name) => name.startsWith('.env') || name.endsWith('.env'))) return 'env-refused';
+  return names.some((name) => KEY_ENDING.test(name) || KEY_NAME.test(name)) ? 'key-refused' : null;
 }
 
 // The first bytes of gzip, bzip2, zstd, xz, lz4 and zip files, in hex.
@@ -53,8 +68,10 @@ export function readNamedText(path: string, limit = MAX_TEXT_BYTES): ReadResult 
   if (typed !== null) return refuse(typed);
   let fd: number | null = null;
   try {
+    // The plain call keeps the letters as they were typed. The native one gives the name as the disk holds it, so it is
+    // checked too, but never opened: for redirected input on a Mac it names a file that does not exist.
     const real = realpathSync(path);
-    const behind = refusedName(real);
+    const behind = refusedName(real) ?? refusedName(realpathSync.native(path));
     if (behind !== null) return refuse(behind);
     // Checked before opening, because opening a pipe would wait for a writer.
     if (!statSync(real).isFile()) return refuse('not-a-file');

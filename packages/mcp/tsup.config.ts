@@ -8,4 +8,6 @@ export default defineConfig({
   sourcemap: false,
   dts: false,
   clean: false,
+  // Keeps node:fs spelt in full in the built file, as the pin on its imports expects.
+  removeNodeProtocol: false,
 });
