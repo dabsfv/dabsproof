@@ -53,7 +53,8 @@ export function paidHeaders(receipt, mode) {
  * The PAYMENT-RESPONSE value for a settled payment: base64 of ASCII JSON { success: true,
  * transaction, network, payer }, holding only the values the facilitator returned. A value that is
  * missing, not text, or not RECEIPT_TEXT is left out: nothing is made up. The caller sends it only
- * after verify and settle both succeeded. Returns null if settled is not an object.
+ * after verify and settle both succeeded (with the test-only DEMO_SIGNATURE_CHECK=form, after settle did).
+ * Returns null if settled is not an object.
  */
 export function paymentResponse(settled) {
   if (!settled || typeof settled !== 'object' || Array.isArray(settled)) return null;

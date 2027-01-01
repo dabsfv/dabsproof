@@ -32,6 +32,7 @@ import {
   serveUnpaidAfterPaid,
   settleAfterServing,
   sharedPayTo,
+  signatureFormOnly,
   strictPaymentCheck,
   termsFromPayment,
   verifyReadsStatusOnly,
@@ -69,6 +70,7 @@ const resetState = () => {
 const clearSwitches = () => {
   for (const [name] of EARLIER) vi.stubEnv(name, undefined);
   vi.stubEnv('DEMO_HEADER_MIX', undefined);
+  vi.stubEnv('DEMO_SIGNATURE_CHECK', undefined);
   vi.stubEnv('DEMO_PUBLIC_FACILITATOR', undefined);
   vi.stubEnv('DEMO_FACILITATOR_URL', undefined);
 };
@@ -109,7 +111,8 @@ describe('DEMO_HEADER_MIX', () => {
         termsFromPayment(only),
         ignoreLegacyHeader(only),
         firstOfJoinedHeader(only),
-      ]).toEqual(['default', false, false, false, false, false, false, false, false, false, false, false]);
+        signatureFormOnly(only),
+      ]).toEqual(['default', false, false, false, false, false, false, false, false, false, false, false, false]);
     }
   });
 

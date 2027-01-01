@@ -1,4 +1,4 @@
-// The two test-only switches of the bad-payment check (X402-09), end to end: `next start` on
+// The three test-only switches of the bad-payment check (X402-09), end to end: `next start` on
 // 127.0.0.1:4319, once per case below, with DEMO_FACILITATOR_URL pointing at a small fake facilitator on
 // 127.0.0.1 (port 0, in this test only; copied from repeat-payment.test.mjs). The fake counts verify and
 // settle calls and keeps the amount it was asked about. It answers not valid for a payment marked
@@ -10,8 +10,11 @@
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { portOpen, startServer } from './harness.mjs';
-import { TEST_XPUB, XPUB_VARIABLE } from './helpers.mjs';
+import { captured, portOpen, startServer } from './harness.mjs';
+import { formSignature, TEST_XPUB, XPUB_VARIABLE } from './helpers.mjs';
+
+/** For every hook and test here that starts a server. */
+const START_TIMEOUT_MS = 60_000;
 
 /** verify and settle: how many of each the fake has had; amounts: the requirement amount of each call. */
 const facilitator = { verify: 0, settle: 0, amounts: [], origin: '', close: async () => {} };
@@ -76,9 +79,9 @@ async function startFacilitator() {
 /**
  * A stand-in payment made at run time from random bytes, naming the route's terms with the given amount,
  * in both its authorization and its accepted entry. mark: 'invalid' makes the fake facilitator call it
- * not valid, as it would a payment whose signature nobody made.
+ * not valid, as it would a payment whose signature nobody made. signature: random bytes unless given.
  */
-function paymentOf(terms, { value = terms.amount, mark } = {}) {
+function paymentOf(terms, { value = terms.amount, mark, signature = `0x${randomBytes(65).toString('hex')}` } = {}) {
   const authorization = {
     from: `0x${randomBytes(20).toString('hex')}`,
     to: terms.payTo,
@@ -87,7 +90,7 @@ function paymentOf(terms, { value = terms.amount, mark } = {}) {
     validBefore: String(Math.floor(Date.now() / 1000) + 600),
     nonce: `0x${randomBytes(32).toString('hex')}`,
   };
-  const payload = { signature: `0x${randomBytes(65).toString('hex')}`, authorization, ...(mark ? { mark } : {}) };
+  const payload = { signature, authorization, ...(mark ? { mark } : {}) };
   return Buffer.from(JSON.stringify({ x402Version: 2, payload, accepted: { ...terms, amount: value } })).toString(
     'base64',
   );
@@ -140,7 +143,7 @@ function withSeller(extra) {
     ref.terms = first.body.accepts[0];
     // The lower amount below must really be lower than the route's price.
     expect(BigInt(ref.terms.amount) > 1n).toBe(true);
-  });
+  }, START_TIMEOUT_MS);
   afterAll(async () => {
     if (ref.seller) {
       const stopped = await ref.seller.stop();
@@ -155,13 +158,16 @@ describe.each([
   { name: 'unset', extra: {} },
   { name: 'DEMO_VERIFY_READ another word (Status)', extra: { DEMO_VERIFY_READ: 'Status' } },
   { name: 'DEMO_TERMS_SOURCE another word (Payment)', extra: { DEMO_TERMS_SOURCE: 'Payment' } },
+  { name: 'DEMO_SIGNATURE_CHECK another word (Form)', extra: { DEMO_SIGNATURE_CHECK: 'Form' } },
 ])('$name: the default (one server start)', ({ extra }) => {
   const ref = withSeller(extra);
 
   it('a payment the facilitator calls not valid gets the 402, and nothing is settled', async () => {
     const c0 = counts();
     expectRefused(await ref.get(paymentOf(ref.terms, { mark: 'invalid' })));
-    expect(counts()).toEqual({ verify: c0.verify + 1, settle: c0.settle });
+    // The same with a signature of the right form: by default the form alone is never enough.
+    expectRefused(await ref.get(paymentOf(ref.terms, { mark: 'invalid', signature: formSignature() })));
+    expect(counts()).toEqual({ verify: c0.verify + 2, settle: c0.settle });
   });
 
   it("a payment for less than the route asks gets the 402: the facilitator is asked about the route's own amount", async () => {
@@ -221,4 +227,79 @@ describe('DEMO_TERMS_SOURCE=payment with DEMO_PAYMENT_CHECK=strict (one server s
     expectRefused(await ref.get(paymentOf(ref.terms, { value: '1' })));
     expect(counts()).toEqual(c0);
   });
+});
+
+describe("DEMO_SIGNATURE_CHECK=form: the route's terms and the signature's form are enough (one server start)", () => {
+  const ref = withSeller({ DEMO_SIGNATURE_CHECK: 'form' });
+
+  it('a badly formed signature gets the 402, and the facilitator is not asked', async () => {
+    const c0 = counts();
+    // Well formed but for the last byte, which most random bytes get wrong as well.
+    expectRefused(await ref.get(paymentOf(ref.terms, { mark: 'invalid', signature: formSignature(5) })));
+    expect(counts()).toEqual(c0);
+  });
+
+  it('a well-formed signature nobody made gets the paid content with no receipt, though settle refused it', async () => {
+    const c0 = counts();
+    const a0 = facilitator.amounts.length;
+    expectServedNoReceipt(await ref.get(paymentOf(ref.terms, { mark: 'invalid', signature: formSignature() })));
+    expect(counts()).toEqual({ verify: c0.verify, settle: c0.settle + 1 });
+    expect(facilitator.amounts.slice(a0)).toEqual([ref.terms.amount]);
+  });
+
+  it('a payment that settles gets the paid content with a receipt, and verify is never asked', async () => {
+    const c0 = counts();
+    expectPaid(await ref.get(paymentOf(ref.terms, { signature: formSignature(28) })));
+    expect(counts()).toEqual({ verify: c0.verify, settle: c0.settle + 1 });
+  });
+
+  it('a well-formed payment for less than the route asks gets the 402, and the facilitator is not asked', async () => {
+    const c0 = counts();
+    expectRefused(await ref.get(paymentOf(ref.terms, { value: '1', signature: formSignature() })));
+    expect(counts()).toEqual(c0);
+  });
+
+  it('a request with no payment header still gets the 402, and asks nothing', async () => {
+    const c0 = counts();
+    expectRefused(await ref.get(null));
+    expect(counts()).toEqual(c0);
+  });
+});
+
+describe('DEMO_SIGNATURE_CHECK=form with a switch it is refused with: the server stops at start-up', () => {
+  // The other refused combinations go through the same one function, and the unit tests cover each of them.
+  it.each([
+    { name: 'the usual start', extra: {} },
+    { name: 'DEMO_SKIP_REGISTER=1, which skips the mapping only', extra: { DEMO_SKIP_REGISTER: '1' } },
+  ])(
+    '$name',
+    async ({ extra }) => {
+      const c0 = counts();
+      const seen = captured.length;
+      // Next.js opens the port and prints its ready line before it runs the start-up hook, so the harness may
+      // see a server for a moment. Either way the process must end by itself, before anything stops it here.
+      let server = null;
+      try {
+        server = await startServer({
+          [XPUB_VARIABLE]: TEST_XPUB,
+          DEMO_FACILITATOR_URL: facilitator.origin,
+          DEMO_SIGNATURE_CHECK: 'form',
+          DEMO_VERIFY_READ: 'status',
+          ...extra,
+        });
+      } catch (error) {
+        expect(error.message).toBe('server-not-listening');
+      }
+      let open = await portOpen();
+      for (let i = 0; i < 200 && open; i++) {
+        await new Promise((done) => setTimeout(done, 100));
+        open = await portOpen();
+      }
+      if (server) await server.stop();
+      expect(open).toBe(false);
+      expect(captured.slice(seen).join('\n').includes('signature-check-combination')).toBe(true);
+      expect(counts()).toEqual(c0);
+    },
+    START_TIMEOUT_MS,
+  );
 });

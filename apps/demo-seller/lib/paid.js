@@ -11,6 +11,7 @@
 // when paid, the transaction, network and payer the facilitator's settle reply gave (for the receipt).
 import { createHash } from 'node:crypto';
 import { facilitatorFromBase, PUBLIC_DEADLINES, publicSlot } from './facilitator.js';
+import { hasSignatureForm } from './signature-form.js';
 
 const MAX_HEADER = 8 * 1024;
 const MAX_REPLY = 64 * 1024;
@@ -323,6 +324,17 @@ export async function settleOnly(options) {
   }
 }
 
+/** The decision a settle call's outcome gives: paid, with what the receipt needs, or unpaid with a reason. */
+function decisionOn(settle) {
+  if (!settle.json) return unpaid(settle.reason);
+  if (settle.json.success !== true) return unpaid('settle-not-success');
+  if (typeof settle.json.transaction !== 'string') return unpaid('reply-bad-shape');
+  const settled = { transaction: settle.json.transaction };
+  if (typeof settle.json.network === 'string') settled.network = settle.json.network;
+  if (typeof settle.json.payer === 'string') settled.payer = settle.json.payer;
+  return { paid: true, reason: 'paid', settled };
+}
+
 /**
  * Decides whether a request carrying this payment header counts as paid. requirement is the route's
  * one accepts entry. Paid only if verify answers 200 with isValid true and then settle answers 200
@@ -386,11 +398,40 @@ export async function decidePaid({
   if (isOn(statusOnly)) {
     return settle.status200 === true ? { paid: true, reason: PAID_ON_STATUS } : unpaid(settle.reason);
   }
-  if (!settle.json) return unpaid(settle.reason);
-  if (settle.json.success !== true) return unpaid('settle-not-success');
-  if (typeof settle.json.transaction !== 'string') return unpaid('reply-bad-shape');
-  const settled = { transaction: settle.json.transaction };
-  if (typeof settle.json.network === 'string') settled.network = settle.json.network;
-  if (typeof settle.json.payer === 'string') settled.payer = settle.json.payer;
-  return { paid: true, reason: 'paid', settled };
+  return decisionOn(settle);
+}
+
+/** The one reason decideOnForm gives when it serves a payment whose settlement did not succeed. */
+export const PAID_ON_FORM = 'paid-on-form';
+
+/**
+ * For the test-only switch DEMO_SIGNATURE_CHECK=form (lib/mode.js) only; takes what decidePaid takes, less
+ * its two test-only options. The payment must name the route's own terms (paymentMatchesTerms) and its
+ * signature must have the right form (lib/signature-form.js); else it is unpaid, with the reason
+ * terms-mismatch or signature-form, and nothing is sent. Verify is never asked. Settle is asked once, with
+ * the route's own requirement, never the payment's accepted entry, and the payment then counts as paid
+ * whatever comes of it: as decidePaid gives it, with settled, if the settlement succeeded, and
+ * { paid: true, reason: PAID_ON_FORM } with no settled if it did not. Never used with the public kind: that
+ * gives the reason public-facilitator-weakened and sends nothing. Never throws.
+ */
+export async function decideOnForm({
+  headerValue,
+  requirement,
+  facilitatorOrigin,
+  fetch: fetchImpl,
+  timeoutMs,
+  settleTimeoutMs,
+}) {
+  const decoded = decodeHeader(headerValue);
+  if (!decoded.payload) return unpaid(decoded.reason);
+  const facilitator = facilitatorFromBase(facilitatorOrigin);
+  if (!facilitator.ok || typeof fetchImpl !== 'function') return unpaid('facilitator-missing');
+  if (facilitator.kind !== 'local') return unpaid('public-facilitator-weakened');
+  if (!paymentMatchesTerms(headerValue, requirement)) return unpaid('terms-mismatch');
+  if (!hasSignatureForm(decoded.payload.payload.signature)) return unpaid('signature-form');
+  const { settleMs } = deadlinesOf({ timeoutMs, settleTimeoutMs });
+  const { body } = bodyFor(decoded.payload, requirement);
+  const settle = await post(fetchImpl, `${facilitator.base}/settle`, body, settleMs, 'settle-failed');
+  const decision = decisionOn(settle);
+  return decision.paid ? decision : { paid: true, reason: PAID_ON_FORM };
 }

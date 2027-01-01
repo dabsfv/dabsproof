@@ -23,6 +23,7 @@ import {
   serveUnpaidAfterPaid,
   settleAfterServing,
   sharedPayTo,
+  signatureFormOnly,
   strictPaymentCheck,
   TERMS_FROM_PAYMENT,
   termsFromPayment,
@@ -115,6 +116,7 @@ describe.each([
         'DEMO_REPEAT_PAYMENT',
         'DEMO_VERIFY_READ',
         'DEMO_TERMS_SOURCE',
+        'DEMO_SIGNATURE_CHECK',
       ]
         .filter((name) => name !== variable)
         .map((name) => [name, word]),
@@ -131,7 +133,8 @@ describe.each([
       ignoreQueryBinding(only),
       serveRepeatPayment(only),
       fn === verifyReadsStatusOnly ? termsFromPayment(only) : verifyReadsStatusOnly(only),
-    ]).toEqual(['default', false, false, false, false, false, false, false, false]);
+      signatureFormOnly(only),
+    ]).toEqual(['default', false, false, false, false, false, false, false, false, false]);
   });
 });
 
@@ -364,6 +367,7 @@ describe('the public facilitator never gets either weakened behaviour', () => {
         'DEMO_REPEAT_PAYMENT',
         'DEMO_VERIFY_READ',
         'DEMO_TERMS_SOURCE',
+        'DEMO_SIGNATURE_CHECK',
         'DEMO_FACILITATOR_URL',
       ]) {
         vi.stubEnv(name, undefined);

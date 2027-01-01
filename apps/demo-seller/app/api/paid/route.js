@@ -7,15 +7,19 @@ import {
   facilitatorErrorIsPaid,
   headerMix,
   SETTLE_DELAY_MS,
+  SIGNATURE_FORM_CONFLICT,
   serveRepeatPayment,
   serveUnpaidAfterPaid,
   settleAfterServing,
+  signatureFormConflict,
+  signatureFormOnly,
   strictPaymentCheck,
   termsFromPayment,
   verifyReadsStatusOnly,
 } from '../../../lib/mode.js';
 import { configuredOrigin } from '../../../lib/origin.js';
 import {
+  decideOnForm,
   decidePaid,
   FACILITATOR_ERROR_REASONS,
   PAID_ON_STATUS,
@@ -68,7 +72,10 @@ const ROUTE = '/api/paid';
 // refusal of both header names; split verifies the first and settles the second, both verifies and
 // settles both, and either delivers once with no receipt. That path runs alone: of the earlier switches
 // only DEMO_MODE (the cache header) and DEMO_PAYTO (the terms) still apply to it. With the public
-// facilitator, any request with a payment gets 503 public-facilitator-weakened while the switch is on.
+// facilitator, any request with a payment gets 503 public-facilitator-weakened while the switch is on. One
+// more, for the bad-payment check (X402-09), DEMO_SIGNATURE_CHECK=form: the payment must name this route's
+// terms and carry a signature of the right form, verify is never asked, and the content is served whatever
+// settle answers, with a receipt only when it succeeded. lib/mode.js lists the switches it is refused with.
 export async function GET(request) {
   try {
     const manager = getPayToManager(routeOptions());
@@ -82,6 +89,8 @@ export async function GET(request) {
     const terms = { entry, payTo, url: `${origin.origin}${ROUTE}`, mode };
     const r = paymentRequired(terms);
     if (!r.ok) return refusedWith(r.code);
+    // Test-only: a combination that start-up refuses (lib/start-check.js) is refused here as well.
+    if (signatureFormConflict()) return refusedWith(SIGNATURE_FORM_CONFLICT);
     const unpaid = (reply = r) => new Response(reply.body, { status: reply.status, headers: reply.headers });
     // Test-only, DEMO_HEADER_MIX (read per request): with it off, mix is null and nothing here runs.
     const mix = headerMix();
@@ -132,6 +141,19 @@ export async function GET(request) {
     // Test-only switches (lib/mode.js), read per request. Strict: a payment that does not name this
     // route's terms gets the 402 without the facilitator being asked.
     if (strictPaymentCheck() && !paymentMatchesTerms(headerValue, requirement)) return unpaid();
+    // Test-only, for the bad-payment check: the route's terms and the signature's form only, no verify, and
+    // the content whatever settle answers. Nothing is armed or remembered.
+    if (signatureFormOnly()) {
+      const decision = await decideOnForm({
+        headerValue,
+        requirement,
+        facilitatorOrigin: facilitator.base,
+        fetch: globalThis.fetch,
+      });
+      if (!decision.paid) return unpaid();
+      const receipt = decision.settled ? paymentResponse(decision.settled) : null;
+      return Response.json({ content: 'demo-paid-content' }, { headers: paidHeaders(receipt, mode) });
+    }
     // Test-only, for the bad-payment check: each option is exactly true or false, read per request here.
     const weak = { statusOnly: verifyReadsStatusOnly(), paymentTerms: termsFromPayment() };
     // Test-only, for the settlement check: verify, serve at once with no receipt, and settle only
@@ -174,7 +196,8 @@ export async function GET(request) {
     if (decision.reason === PAID_ON_STATUS) {
       return Response.json({ content: 'demo-paid-content' }, { headers: paidHeaders(null, mode) });
     }
-    // Only here, after verify and settle both succeeded, does the reply carry a receipt.
+    // Here verify and settle both succeeded, so the reply carries a receipt. The only other reply with one is
+    // DEMO_SIGNATURE_CHECK=form's above, after a settle that succeeded.
     const receipt = paymentResponse(decision.settled);
     // Test-only, for the cache check: only this paid branch arms the one free reply.
     if (serveUnpaidAfterPaid()) arm();

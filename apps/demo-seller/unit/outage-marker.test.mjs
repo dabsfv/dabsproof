@@ -123,6 +123,7 @@ beforeEach(() => {
     'DEMO_REPEAT_PAYMENT',
     'DEMO_VERIFY_READ',
     'DEMO_TERMS_SOURCE',
+    'DEMO_SIGNATURE_CHECK',
   ]) {
     vi.stubEnv(name, undefined);
   }

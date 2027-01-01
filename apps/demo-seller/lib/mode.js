@@ -200,3 +200,52 @@ export function headerMix(env = process.env) {
   const value = env?.DEMO_HEADER_MIX;
   return value === MIX_SPLIT || value === MIX_BOTH ? value : null;
 }
+
+// One more test-only switch for the bad-payment check (X402-09): DEMO_SIGNATURE_CHECK=form, exactly. Only
+// /api/paid reads it, per request; off by default; never set by the seller itself; never logged, printed or
+// sent; not allowed with the public facilitator (lib/facilitator.js refuses that, as
+// public-facilitator-weakened). /api/paid then checks the payment against its own terms, and the signature's
+// form only (lib/signature-form.js), and never asks the facilitator to verify. A payment that fails either
+// gets the 402 before any facilitator call. For any other, the facilitator is asked to settle, with the
+// route's own terms, and the content is served whatever comes of that, an error or no answer in time
+// included; only a settlement that succeeded gives a receipt. This is the weakened behaviour the check must
+// find: a payment whose signature is well formed, but was not made by the payer, is served.
+//
+// With each other switch:
+//   DEMO_MODE=weakened             both apply: the cache header is left out.
+//   DEMO_PAYTO=shared              both apply: /api/paid's own address does not change.
+//   DEMO_PAYMENT_CHECK=strict      no difference: the same comparison with the route's terms is made already.
+//   DEMO_FACILITATOR_ERROR=paid    no difference: a settle error is served already, and verify is not asked.
+//   DEMO_QUERY_BINDING=ignore      no difference: /api/paid does not read that switch.
+//   DEMO_LEGACY_HEADER=ignore      both apply: that one picks the payment to read, this one judges it.
+//   DEMO_DUPLICATE_HEADER=first    both apply, in the same way.
+//   DEMO_SETTLE_ORDER=after        refused: it serves on the answer of a verify that is not asked for.
+//   DEMO_UNPAID_AFTER_PAID=serve   refused: it starts from a payment that was verified and settled.
+//   DEMO_REPEAT_PAYMENT=serve      refused: it starts from a payment that was verified and settled.
+//   DEMO_VERIFY_READ=status        refused: the two read the settle reply, and give a receipt, differently.
+//   DEMO_TERMS_SOURCE=payment      refused: one settles on the payment's terms, the other on the route's.
+//   DEMO_HEADER_MIX=split or both  refused: its path verifies and settles without the check of form.
+// A refused combination stops the server at start-up (lib/start-check.js). /api/paid refuses it as well, with
+// a 503. Both give SIGNATURE_FORM_CONFLICT and nothing else.
+
+export const FORM_ONLY = 'form';
+/** The one code for a refused combination; it names no switch and no value. */
+export const SIGNATURE_FORM_CONFLICT = 'signature-check-combination';
+
+/** true only when DEMO_SIGNATURE_CHECK is exactly "form"; any other value, or none, gives false. */
+export function signatureFormOnly(env = process.env) {
+  return env?.DEMO_SIGNATURE_CHECK === FORM_ONLY;
+}
+
+/** true only when DEMO_SIGNATURE_CHECK=form is on together with a switch it is refused with (the list above). */
+export function signatureFormConflict(env = process.env) {
+  return (
+    signatureFormOnly(env) &&
+    (settleAfterServing(env) ||
+      serveUnpaidAfterPaid(env) ||
+      serveRepeatPayment(env) ||
+      verifyReadsStatusOnly(env) ||
+      termsFromPayment(env) ||
+      headerMix(env) !== null)
+  );
+}
