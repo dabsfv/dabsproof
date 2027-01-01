@@ -85,6 +85,43 @@ describe('isolation', () => {
     expect(walletTest.includes('process.env.HOME') || walletTest.includes('homedir(')).toBe(false);
   }, 30_000);
 
+  it('the MCP package does not depend on or import the runner, directly or through another workspace package', () => {
+    const packages = fileURLToPath(new URL('../../', import.meta.url));
+    // Every workspace package it reaches, followed through each package.json.
+    const reached = ['mcp'];
+    for (const dir of reached) {
+      const pkg = JSON.parse(readFileSync(join(packages, dir, 'package.json'), 'utf8'));
+      const deps = {
+        ...pkg.dependencies,
+        ...pkg.devDependencies,
+        ...pkg.peerDependencies,
+        ...pkg.optionalDependencies,
+      };
+      for (const name of Object.keys(deps)) {
+        const next = name.startsWith('@dabsproof/') ? name.slice('@dabsproof/'.length) : null;
+        if (next !== null && !reached.includes(next)) reached.push(next);
+      }
+    }
+    expect(reached.sort()).toEqual(['brand', 'core', 'evm', 'mcp', 'registry']);
+    // No file of its own names the runner's package or folder, its config and tests included.
+    const RUNNER_PATH = /(?:@dabsproof\/|packages\/|\.\.\/)runner\b/;
+    const own = readdirSync(join(packages, 'mcp'), { recursive: true, encoding: 'utf8' })
+      .filter((f) => !/^(?:node_modules|dist|\.turbo)(?:\/|$)/.test(f))
+      .map((f) => join(packages, 'mcp', f))
+      .filter((f) => statSync(f).isFile());
+    expect(own.some((f) => f.endsWith('src/index.ts'))).toBe(true);
+    expect(own.filter((f) => RUNNER_PATH.test(readFileSync(f, 'utf8')))).toEqual([]);
+    // Nor does the source of any package it reaches import the runner.
+    const IMPORTS_RUNNER =
+      /(?:from|import|import\(|require\()\s*['"`][^'"`]*(?:@dabsproof\/|packages\/|\.\.\/)runner\b/;
+    for (const dir of reached) {
+      const src = join(packages, dir, 'src');
+      const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'));
+      expect(files.length > 0, dir).toBe(true);
+      expect(files.filter((f) => IMPORTS_RUNNER.test(readFileSync(join(src, f), 'utf8')))).toEqual([]);
+    }
+  });
+
   it('chain.ts starts nothing, reads no environment, and stays inside the runner', async () => {
     const source = readFileSync(new URL('../src/chain.ts', import.meta.url), 'utf8');
     // (a) No module that starts a process or uses the network, no fetch, and nothing read from HOME or

@@ -28,6 +28,11 @@
         "build"
       ]
     },
+    "@dabsproof/mcp#test": {
+      "dependsOn": [
+        "build"
+      ]
+    },
     "@dabsproof/demo-seller#build": {
       "dependsOn": [
         "^build"

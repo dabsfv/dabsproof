@@ -52,7 +52,7 @@ The denials are in .claude/settings.json and in the maintainer's local settings 
 TypeScript, pnpm workspaces, Turborepo, Next.js (demo seller only), viem, @scure/*, @noble/*, zod, vitest, tsup, Biome.
 
 ## Where things are
-packages/registry (check definitions), packages/core (static analysis, results, evidence, reports), packages/brand (product name and slugs), packages/evm, packages/runner (the live script for 127.0.0.1, and the unpaid preflight and the paid command for an outside site; their runbook and pages are in packages/runner/docs), packages/facilitator-local (test infra), packages/fixkit (seller server, xpub only), packages/cli, apps/demo-seller (127.0.0.1 only, never deploy), docs (public pages and records), fixtures, tools, .githooks, .github/workflows.
+packages/registry (check definitions), packages/core (static analysis, results, evidence, reports), packages/brand (product name and slugs), packages/evm, packages/runner (the live script for 127.0.0.1, and the unpaid preflight and the paid command for an outside site; their runbook and pages are in packages/runner/docs), packages/facilitator-local (test infra), packages/fixkit (seller server, xpub only), packages/cli, packages/mcp (the local MCP server: read-only checks on files a seller names; it sends nothing and never uses the runner), apps/demo-seller (127.0.0.1 only, never deploy), docs (public pages and records), fixtures, tools, .githooks, .github/workflows.
 
 ## Working with the maintainer
 Step-by-step instructions, plain English, short answers when asked. Ask before anything hard to reverse or public: pushing, publishing, creating accounts or settings, installing tools, spending.
