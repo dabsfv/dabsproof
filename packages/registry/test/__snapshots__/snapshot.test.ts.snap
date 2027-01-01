@@ -1376,6 +1376,11 @@ exports[`snapshots > registry 1`] = `
         "date": "2026-12-21",
         "version": 2,
       },
+      {
+        "change": "The payment in the invalid-signature part now names the test wallet as its payer and carries a signature with the right form that no one made, so a seller that checks only the form, or takes any signature an address can be recovered from, should now be found. A seller that looks only at the recovered address, for example for its funds, may still refuse it. Versions 1 and 2 sent random bytes, which a check of the form alone would almost always refuse. The payment now copies the terms the ordinary payment would choose, not the first ones listed, and is not sent if there are none. Both parts now name the same wallet, so one can affect the other. The own-terms payment, the budget and the result texts are unchanged.",
+        "date": "2027-01-01",
+        "version": 3,
+      },
     ],
     "evidence": [
       "request-record",
@@ -1425,7 +1430,7 @@ exports[`snapshots > registry 1`] = `
       },
     ],
     "title": "A payment with a bad signature, or for too little, is refused",
-    "version": 2,
+    "version": 3,
     "whatItTests": "Whether your service refuses two bad payments: a payment that copies the route's own terms but was signed by no one, and a correctly signed payment for less than the route asks.",
     "whatSomeoneCouldDo": "Get paid content without paying, by sending a payment whose signature is not valid, or pay less than the route asks, by sending a correctly signed payment for a lower amount.",
   },

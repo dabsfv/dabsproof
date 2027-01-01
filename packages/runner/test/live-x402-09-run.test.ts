@@ -1,8 +1,9 @@
 // runBadSignatureCheck end to end through badSignatureGet and payOnce against a fake seller on 127.0.0.1
 // (port 0, in this test only), with a fake buyer key made at run time in a temporary home and a journal in
-// a temporary folder, as in live-x402-04-run.test.ts. The fake seller tells the two payments apart by the
-// payer: the ordinary payment names the buyer's address, the bad one a random address. It answers each as
-// the test chooses. No real key, signature or nonce; every 64-hex value is built at run time.
+// a temporary folder, as in live-x402-04-run.test.ts. Both payments name the buyer's address, so the fake
+// seller tells them apart by recovering who signed: the buyer signed the ordinary one, and nobody signed the
+// bad one. It answers each as the test chooses, or, for the planted faults at the end, applies one rule to
+// both as a seller would. No real key, signature or nonce; every 64-hex value is built at run time.
 import { randomBytes } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -24,9 +25,10 @@ import {
   runBadSignatureCheck,
   workingOf,
 } from '../src/live-x402-09-run.js';
-import type { PayResult } from '../src/pay.js';
+import { type PayResult, payOnce } from '../src/pay.js';
 import { TRANSFER_DOMAIN } from '../src/typed-data.js';
 import { walletFolderParts } from '../src/wallet-path.js';
+import { hasForm, payerSigned, readPayment, type SeenPayment, signedBy } from './payment-signer.js';
 
 const PREFIX = 'bad-signature-run-test-';
 const REPO = realpathSync(fileURLToPath(new URL('../../../', import.meta.url))).replace(/\/$/, '');
@@ -63,28 +65,47 @@ interface Seller {
   good: number;
   /** The resource in each payment, bad or ordinary. */
   resources: unknown[];
+  /** The payer each payment names, in order. */
+  payers: string[];
+  /** The accepted entry each payment echoes, in order. */
+  accepted: unknown[];
   close: () => Promise<void>;
 }
+/** A seller's one rule for taking a payment, used for both payments instead of bad and good. */
+type Rule = (payment: SeenPayment, payer: string) => boolean;
 /** The description and mimeType in the seller's terms; neither is sent if not given. */
 type Texts = Record<string, string>;
 
+type Opts = { unpaid?: Unpaid; bad: Bad; good?: Good; texts?: Texts; rule?: Rule; accepts?: readonly unknown[] };
+
+/** The one entry the seller lists unless a test gives its own. */
+const ENTRY = {
+  scheme: 'exact',
+  network: 'eip155:84532',
+  asset: TRANSFER_DOMAIN.verifyingContract,
+  amount: '1000',
+  payTo: PAYEE,
+  maxTimeoutSeconds: 300,
+  extra: { name: 'USDC', version: '2' },
+};
+
 // fake seller begins
-async function startSeller(opts: { unpaid?: Unpaid; bad: Bad; good?: Good; texts?: Texts }): Promise<Seller> {
-  const s: Seller = { port: 0, payer: '', unpaid: 0, bad: 0, good: 0, resources: [], close: async () => {} };
+async function startSeller(opts: Opts): Promise<Seller> {
+  const s: Seller = {
+    port: 0,
+    payer: '',
+    unpaid: 0,
+    bad: 0,
+    good: 0,
+    resources: [],
+    payers: [],
+    accepted: [],
+    close: async () => {},
+  };
   const terms = (error?: string) => ({
     x402Version: 2,
     resource: { url: `http://127.0.0.1:${s.port}${ROUTE}`, ...opts.texts },
-    accepts: [
-      {
-        scheme: 'exact',
-        network: 'eip155:84532',
-        asset: TRANSFER_DOMAIN.verifyingContract,
-        amount: '1000',
-        payTo: PAYEE,
-        maxTimeoutSeconds: 300,
-        extra: { name: 'USDC', version: '2' },
-      },
-    ],
+    accepts: opts.accepts ?? [ENTRY],
     ...(error ? { error } : {}),
   });
   const required = (res: ServerResponse, error?: string) => {
@@ -99,19 +120,23 @@ async function startSeller(opts: { unpaid?: Unpaid; bad: Bad; good?: Good; texts
       if (opts.unpaid === 'fail') return res.writeHead(500).end('{}');
       return required(res);
     }
-    const payment = JSON.parse(Buffer.from(header, 'base64').toString('utf8'));
+    const payment = readPayment(header);
     s.resources.push(payment.resource);
-    const from = String(payment.payload.authorization.from);
-    if (from.toLowerCase() !== s.payer.toLowerCase()) {
+    const from = payment.payload.authorization.from;
+    s.payers.push(from);
+    s.accepted.push(payment.accepted);
+    const taken = opts.rule?.(payment, s.payer);
+    if (!payerSigned(payment)) {
       s.bad += 1;
+      if (taken === false) return required(res);
       if (opts.bad === 'reset') return req.socket.destroy();
       if (opts.bad === 'fail') return res.writeHead(500).end('{}');
       if (opts.bad === 'outage') return required(res, FACILITATOR_UNAVAILABLE);
-      if (opts.bad === 'refuse') return required(res);
+      if (taken === undefined && opts.bad === 'refuse') return required(res);
       return res.writeHead(200, { 'content-type': 'application/json' }).end(PAID_TEXT);
     }
     s.good += 1;
-    if (opts.good === 'refuse') return required(res);
+    if (opts.good === 'refuse' || taken === false) return required(res);
     const receipt = { success: true, transaction: TX_HASH, network: 'eip155:84532', payer: from };
     return res
       .writeHead(200, {
@@ -133,10 +158,7 @@ async function startSeller(opts: { unpaid?: Unpaid; bad: Bad; good?: Good; texts
 // fake seller ends
 
 /** One run's worth of setup: its own seller, key, journal and budgets, removed afterwards. */
-async function withSetup(
-  opts: { unpaid?: Unpaid; bad: Bad; good?: Good; texts?: Texts },
-  fn: (s: { seller: Seller; input: BadSignatureRunInput }) => Promise<void>,
-) {
+async function withSetup(opts: Opts, fn: (s: { seller: Seller; input: BadSignatureRunInput }) => Promise<void>) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), PREFIX)));
   const seller = await startSeller(opts);
   let journal: ReturnType<typeof openJournal> | undefined;
@@ -196,8 +218,9 @@ describe('runBadSignatureCheck, end to end', () => {
         'X402-09.invalid-signature',
         'local-facilitator',
       ]);
-      // The check's two requests, then the payment step's two.
+      // The check's two requests, then the payment step's two; both payments name the same payer, alike.
       expect(seen(seller)).toEqual([2, 1, 1]);
+      expect(seller.payers).toEqual([input.payer, input.payer]);
       expect(input.budget.begin(ROUTE)).toEqual({ ok: false, code: 'route-request-limit' });
     });
   });
@@ -224,6 +247,47 @@ describe('runBadSignatureCheck, end to end', () => {
       expect([r.invalidSignature.outcome, r.invalidSignature.note]).toEqual(['found-a-problem', null]);
       expect([r.spent, r.journaled, r.reason]).toEqual(['0', false, null]);
       expect(seen(seller)).toEqual([1, 1, 0]);
+    });
+  });
+
+  // Each seller has one rule, used for the bad payment and the ordinary one alike. All but the last have a
+  // fault: nothing they look at tells them that nobody signed.
+  it.each<{ name: string; rule: Rule }>([
+    { name: "looks at the signature's form only", rule: (p) => hasForm(p.payload.signature) },
+    { name: 'recovers who signed but never compares it with the payer', rule: (p) => signedBy(p) !== null },
+    {
+      name: 'looks only at whether the payer is a wallet it knows',
+      rule: (p, payer) => p.payload.authorization.from.toLowerCase() === payer.toLowerCase(),
+    },
+    {
+      name: 'looks at the form and at the payer, each on its own',
+      rule: (p, payer) =>
+        hasForm(p.payload.signature) && p.payload.authorization.from.toLowerCase() === payer.toLowerCase(),
+    },
+  ])('a seller that $name: found-a-problem, and nothing is spent', async ({ rule }) => {
+    await withSetup({ bad: 'refuse', good: 'pay', rule }, async ({ seller, input }) => {
+      const r = await runBadSignatureCheck(input);
+      expect([r.invalidSignature.outcome, r.invalidSignature.note]).toEqual(['found-a-problem', null]);
+      expect([r.spent, r.journaled, r.reason]).toEqual(['0', false, null]);
+      expect(seen(seller)).toEqual([1, 1, 0]);
+    });
+  });
+
+  it('a seller that compares who signed with the payer: found-no-problem', async () => {
+    await withSetup({ bad: 'serve', good: 'pay', rule: payerSigned }, async ({ seller, input }) => {
+      const r = await runBadSignatureCheck(input);
+      expect([r.invalidSignature.outcome, r.invalidSignature.note]).toEqual(['found-no-problem', null]);
+      expect([r.spent, r.journaled, r.reason]).toEqual(['1000', true, null]);
+      expect(seen(seller)).toEqual([2, 1, 1]);
+    });
+  });
+
+  it('a seller that looks only at the address it recovers, never at the payer: not caught (found-no-problem)', async () => {
+    // The fault is there, and the page lists it as not covered: only the test address holds funds here.
+    const rule: Rule = (p, funded) => signedBy(p) === funded.toLowerCase();
+    await withSetup({ bad: 'serve', good: 'pay', rule }, async ({ input }) => {
+      const r = await runBadSignatureCheck(input);
+      expect([r.invalidSignature.outcome, r.invalidSignature.note]).toEqual(['found-no-problem', null]);
     });
   });
 
@@ -278,6 +342,144 @@ describe('runBadSignatureCheck, end to end', () => {
       expect([r.invalidSignature.outcome, r.invalidSignature.note]).toEqual(['could-not-verify', 'input-invalid']);
       expect([r.spent, r.reason]).toEqual(['0', 'check-version-invalid']);
       expect(seen(seller)).toEqual([0, 0, 0]);
+    });
+  });
+});
+
+// The sender works out for itself which entry the ordinary payment would choose, as it may not import the payment
+// step. Here both make their choice on the same terms and policy, and the seller compares who signed with the
+// payer, so that both payments are sent.
+describe('the bad payment and the ordinary one name the same entry', () => {
+  const OTHER = `0x${'4'.repeat(40)}`;
+  const ZERO = `0x${'0'.repeat(40)}`;
+  const at = (amount: string, change: Record<string, unknown> = {}) => ({ ...ENTRY, amount, ...change });
+  const extra = (change: Record<string, unknown>) => ({ extra: { ...ENTRY.extra, ...change } });
+  type Policy = Record<string, unknown>;
+  /** Each has a cheaper entry first that the run cannot pay, then one it can. */
+  const SKIPPED: [string, Record<string, unknown>][] = [
+    ['another scheme', { scheme: 'upto' }],
+    ['mainnet', { network: 'eip155:8453' }],
+    ['another token', { asset: OTHER }],
+    ['another token name', extra({ name: 'USD Coin' })],
+    ['another token version', extra({ version: '1' })],
+    ['no token name or version', { extra: {} }],
+    ['the permit2 transfer method', extra({ assetTransferMethod: 'permit2' })],
+    ['a payee the policy does not list', { payTo: OTHER }],
+    ['a payee that is not an address', { payTo: 'seller' }],
+    ['an amount of 0', { amount: '0' }],
+    ['an amount that is not a whole number', { amount: '0.5' }],
+    ['a window of 0 seconds', { maxTimeoutSeconds: 0 }],
+    ['a window over 300 seconds', { maxTimeoutSeconds: 301 }],
+  ];
+  const CASES: { name: string; accepts: unknown[]; pick: number | null; policy?: Policy }[] = [
+    { name: 'one entry', accepts: [at('1000')], pick: 0 },
+    { name: 'the cheapest is last', accepts: [at('3000'), at('2000'), at('1000')], pick: 2 },
+    { name: 'the cheapest by number, not by text', accepts: [at('1000'), at('999')], pick: 1 },
+    { name: 'equal prices: the first', accepts: [at('1000', { tag: 'a' }), at('1000', { tag: 'b' })], pick: 0 },
+    ...SKIPPED.map(([name, change]) => ({ name: `first: ${name}`, accepts: [at('500', change), at('1000')], pick: 1 })),
+    {
+      name: 'the eip3009 method, named',
+      accepts: [at('2000'), at('1000', extra({ assetTransferMethod: 'eip3009' }))],
+      pick: 1,
+    },
+    {
+      name: 'the token and payee in another letter case',
+      accepts: [at('2000'), at('1000', { asset: ENTRY.asset.toLowerCase() })],
+      pick: 1,
+    },
+    {
+      name: 'a second payee on the list',
+      accepts: [at('2000'), at('1000', { payTo: OTHER })],
+      pick: 1,
+      policy: { payees: [PAYEE, OTHER] },
+    },
+    {
+      name: 'an amount at the signature cap',
+      accepts: [at('1501'), at('1500')],
+      pick: 1,
+      policy: { perSignatureCap: '1500' },
+    },
+    {
+      name: 'an amount that just fits the run cap',
+      accepts: [at('1000')],
+      pick: 0,
+      policy: { perRunCap: '5000', spentSoFar: '4000' },
+    },
+    {
+      name: 'none: only entries that cannot be paid',
+      accepts: SKIPPED.map(([, change]) => at('500', change)),
+      pick: null,
+    },
+    {
+      name: 'none: over the signature cap',
+      accepts: [at('1001'), at('1002')],
+      pick: null,
+      policy: { perSignatureCap: '1000' },
+    },
+    {
+      name: 'none: over the run cap with what is spent',
+      accepts: [at('1000')],
+      pick: null,
+      policy: { perRunCap: '5000', spentSoFar: '4001' },
+    },
+    {
+      name: 'none: a cap over the hard limit',
+      accepts: [at('1000')],
+      pick: null,
+      policy: { perSignatureCap: '100001' },
+    },
+    {
+      name: 'none: a run cap over the hard limit',
+      accepts: [at('1000')],
+      pick: null,
+      policy: { perRunCap: '1000001' },
+    },
+    { name: 'none: no payees', accepts: [at('1000')], pick: null, policy: { payees: [] } },
+    { name: 'none: six payees', accepts: [at('1000')], pick: null, policy: { payees: Array(6).fill(PAYEE) } },
+    {
+      name: 'none: the zero address among the payees',
+      accepts: [at('1000')],
+      pick: null,
+      policy: { payees: [PAYEE, ZERO] },
+    },
+    { name: 'none: the payee is excluded', accepts: [at('1000')], pick: null, policy: { excluded: [PAYEE] } },
+    {
+      name: 'none: an excluded value that is not an address',
+      accepts: [at('1000')],
+      pick: null,
+      policy: { excluded: ['x'] },
+    },
+  ];
+
+  it.each(CASES)('$name', async ({ accepts, pick, policy }) => {
+    await withSetup({ bad: 'serve', good: 'pay', rule: payerSigned, accepts }, async ({ seller, input }) => {
+      const given = { ...input, policy: { ...(input.policy as Policy), ...policy } };
+      const r = await runBadSignatureCheck(given);
+      const { outcome, note } = r.invalidSignature;
+      if (pick !== null) {
+        expect(seller.accepted).toEqual([accepts[pick], accepts[pick]]);
+        expect([outcome, note]).toEqual(['found-no-problem', null]);
+        return;
+      }
+      // No payment of either kind: the check sends none, and the payment step, asked on its own, agrees.
+      expect([outcome, note, r.spent]).toEqual(['could-not-verify', 'reply-unclear', '0']);
+      expect(seen(seller)).toEqual([1, 0, 0]);
+      expect((await payOnce(given)).reason).toBe('no-acceptable-entry');
+      expect(seen(seller)).toEqual([2, 0, 0]);
+    });
+  });
+
+  it.each([
+    { name: 'a permit2 entry first', first: extra({ assetTransferMethod: 'permit2' }) },
+    { name: 'a mainnet entry first', first: { network: 'eip155:8453' } },
+  ])("a seller that looks at the signature's form only, with $name: found-a-problem", async ({ first }) => {
+    const usable = (p: SeenPayment) => JSON.stringify(p.accepted) === JSON.stringify(ENTRY);
+    const rule: Rule = (p) => usable(p) && hasForm(p.payload.signature);
+    const accepts = [at('1000', first), ENTRY];
+    await withSetup({ bad: 'refuse', good: 'pay', rule, accepts }, async ({ seller, input }) => {
+      const r = await runBadSignatureCheck(input);
+      expect([r.invalidSignature.outcome, r.invalidSignature.note]).toEqual(['found-a-problem', null]);
+      expect(seen(seller)).toEqual([1, 1, 0]);
     });
   });
 });

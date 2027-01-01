@@ -1,7 +1,9 @@
 // Runs both parts of the bad-payment check X402-09 on one loopback route, in this order, on the caller's
 // budget and paid budget:
 //   1. the two requests of badSignatureGet: one without payment for the terms, then one carrying a
-//      payment whose signature nobody made (nothing is made or settled for these two);
+//      payment that names the run's own payer address and whose signature has the right form but was
+//      made by nobody (the sender gets that address and the policy, never a key; the policy lets it name
+//      the entry the ordinary payment would choose; nothing is signed or settled for these two);
 //   2. payUnderOnce: its own request without payment, then ONE payment correctly made for
 //      OWN_TERMS_UNDERPAY base units, less than the route asks;
 //   3. only if at least one of those two payments was refused cleanly (a 402 without the
@@ -13,7 +15,8 @@
 // (the caller's, then the next).
 //
 // The judges in live-x402-09.ts give both results by their own rules only, each given the ordinary
-// payment's outcome. An outage, a reply that did not come, or a stopped run is could-not-verify, never a
+// payment's outcome. All the payments name the same payer, so what a seller does about one can change its
+// answer to the next. An outage, a reply that did not come, or a stopped run is could-not-verify, never a
 // problem. The target must be a loopback address: the sender and both payment steps check it, with
 // nothing sent otherwise. This module reads no reply content, no header and no payment of its own (only
 // the fixed facts core keeps: status, digest and length), keeps no state between calls, and never throws.
@@ -134,6 +137,8 @@ export async function runBadPaymentCheck(input: BadPaymentRunInput): Promise<Bad
       budget: fixed.budget,
       route: fixed.route,
       path: fixed.path,
+      payer: fixed.payer,
+      policy: fixed.policy,
       ctx: fixed.ctx,
       clock: fixed.clock,
     });

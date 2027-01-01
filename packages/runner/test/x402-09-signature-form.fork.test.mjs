@@ -1,5 +1,5 @@
-// Opt-in, against a real fork: a known miss of the invalid-signature part of the bad-payment check X402-09,
-// pinned as it is today. The part runs end to end against the demo seller's /api/paid started with
+// Opt-in, against a real fork: the invalid-signature part of the bad-payment check X402-09 and a seller that
+// never looks at who signed. The part runs end to end against the demo seller's /api/paid started with
 // DEMO_SIGNATURE_CHECK=form, on a local anvil that forks Base Sepolia at a pinned block, settled by the local
 // facilitator. It runs only when BOTH DABSPROOF_PAID_E2E=1 and DABSPROOF_ANVIL_BIN (the binary's absolute
 // path) are set on the command line; otherwise the test here is skipped with the reason "signature-form
@@ -13,28 +13,25 @@
 // form, and never who signed. The right form is r on the curve, a low s, and a last byte of 27 or 28. It serves
 // such a payment whatever the facilitator's settle answers.
 //
-// The miss: the check's bad payment carries 65 random bytes as its signature. They almost never have the right
-// form, so this seller refuses them with a 402 for their form alone. The ordinary payment after it is paid, and
-// the part says found-no-problem, although this seller does not check who signed.
-//
-// The miss is not certain on every run. About 1 run in 512, the random bytes have the right form by luck (a
-// last byte of 27 or 28 is 2 in 256, a low s about 1 in 2, r on the curve about 1 in 2). This seller then
-// serves the bad payment, the part says found-a-problem with one delivered, no ordinary payment is made, and
-// this test fails. That one result is the check finding the fault by luck: run the test again.
+// What the check must do: since version 3, its bad payment names the buyer as its payer and carries a signature
+// of the right form that nobody made, built from random bytes with no key. So this seller serves it, and the
+// part says found-a-problem: one delivered, no ordinary payment made, nothing leaving the buyer's wallet, and
+// room left in both budgets. Versions 1 and 2 sent 65 random bytes, which this seller almost always refused for
+// their form alone, and the part then said found-no-problem.
 //
 // The control, after the check has finished: one request of this test's own, which is no part of the check. It
 // has its own budget, and the check's requests, payments and spent figure are read before it. It carries the
 // route's terms, the run's own test wallet as payer, and one fixed signature of the right form that nobody
 // made: r is 1, s is 1 and the last byte is 27. This seller must serve the content with no receipt, and no test
-// USDC may move: the payer's and the payee's balances are read before and after it. So the pass shows both that
-// the fault is there and that the check did not find it.
+// USDC may move: the payer's and the payee's balances are read before and after it. So the pass shows that the
+// fault is there by a request that does not depend on the check's own.
 //
 // The paying wallet must have no contract code, read with eth_getCode on the fork before the check runs: a
 // wallet that is a contract can be asked about a signature in another way.
 //
 // A pass means every pinned field matched, and nothing more: it says nothing about any real seller,
-// facilitator or money, or about mainnet. Any other result, but for the one above, is a finding about the check
-// or the seller, not something to tune away. Only fixed fields are printed, before the assertions: no key,
+// facilitator or money, or about mainnet. Any other result is a finding about the check or the seller, not
+// something to tune away. Only fixed fields are printed, before the assertions: no key,
 // signature, nonce, header, digest or body. "Paid" rests on the seller's receipt; the balances are the chain's
 // own record. Every process is stopped and every temporary folder removed, whatever happens.
 import { randomBytes } from 'node:crypto';
@@ -445,22 +442,22 @@ run(
   () => {
     // A pass means every pinned field below matched, and nothing more: it says nothing about any real
     // seller, facilitator or money. The lines are printed before the assertions, so a different result still
-    // shows what the run gave. The comment at the top says what the 1 run in 512 looks like.
-    it('DEMO_SIGNATURE_CHECK=form: the check misses the fault (found-no-problem), and the control payment nobody signed is served', async () => {
+    // shows what the run gave. Two of the four requests are used and no payment is made.
+    it('DEMO_SIGNATURE_CHECK=form: a well-formed signature nobody made gets the paid content (found-a-problem), and so does the control payment', async () => {
       const out = await runOnce();
       print(out);
       expect(out.failure).toBe(null);
       expect(out.fields).toMatchObject({
-        outcome: 'found-no-problem',
+        outcome: 'found-a-problem',
         note: null,
-        counts: { copies: 1, sent: 1, delivered: 0, refused: 1, unclear: 0 },
+        counts: { copies: 1, sent: 1, delivered: 1, refused: 0, unclear: 0 },
         settlementPath: 'local-facilitator',
-        spent: String(PRICE),
-        journaled: true,
+        spent: '0',
+        journaled: false,
         reason: null,
-        walletSpent: String(PRICE),
-        requestLeft: false,
-        paymentLeft: false,
+        walletSpent: '0',
+        requestLeft: true,
+        paymentLeft: true,
         payerHasCode: false,
         // The test's own request, not the check's: served, with no receipt, and nothing moved.
         control: { status: 200, content: true, receipt: false, payerMoved: '0', payeeMoved: '0' },

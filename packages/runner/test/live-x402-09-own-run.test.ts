@@ -1,8 +1,8 @@
 // runBadPaymentCheck end to end through badSignatureGet, payUnderOnce and payOnce against a fake seller on
 // 127.0.0.1 (port 0, in this test only), with a fake buyer key made at run time in a temporary home and a
 // journal in a temporary folder, as in live-x402-09-run.test.ts. The fake seller tells the three payments
-// apart: the bad-signature payment names a random payer; the lower payment names the buyer's address and
-// a value below the price; the ordinary payment names the buyer's address and the price. It answers each
+// apart: all three name the buyer's address, but nobody signed the bad-signature payment; the buyer signed
+// the lower payment, for a value below the price, and the ordinary payment, for the price. It answers each
 // as the test chooses. No real key, signature or nonce; every 64-hex value is built at run time.
 import { randomBytes } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,11 +11,21 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createRunContext, FACILITATOR_UNAVAILABLE } from '@dabsproof/core';
+import { inspect } from 'node:util';
+import {
+  buildLiveReportDocument,
+  createRunContext,
+  FACILITATOR_UNAVAILABLE,
+  type LiveCheckResult,
+  renderHtml,
+  renderJson,
+  renderMarkdown,
+  renderTerminal,
+} from '@dabsproof/core';
 import { publicKeyToAddress } from '@dabsproof/evm';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RequestBudget } from '../src/budget.js';
 import { openJournal } from '../src/journal.js';
 import {
@@ -32,6 +42,8 @@ import {
 import type { PayResult } from '../src/pay.js';
 import { TRANSFER_DOMAIN } from '../src/typed-data.js';
 import { walletFolderParts } from '../src/wallet-path.js';
+import { leaks } from './canary.js';
+import { payerSigned, readPayment } from './payment-signer.js';
 
 const PREFIX = 'bad-payment-run-test-';
 const REPO = realpathSync(fileURLToPath(new URL('../../../', import.meta.url))).replace(/\/$/, '');
@@ -111,6 +123,8 @@ interface Seller {
   payer: string;
   unpaid: number;
   bad: number;
+  /** The bad-signature payment's whole header, for the leak test only. */
+  badHeaders: string[];
   under: string[];
   closing: string[];
   close: () => Promise<void>;
@@ -119,7 +133,16 @@ interface Seller {
 // fake seller begins
 async function startSeller(opts: Opts): Promise<Seller> {
   const price = BigInt(opts.price ?? '1000');
-  const s: Seller = { port: 0, payer: '', unpaid: 0, bad: 0, under: [], closing: [], close: async () => {} };
+  const s: Seller = {
+    port: 0,
+    payer: '',
+    unpaid: 0,
+    bad: 0,
+    badHeaders: [],
+    under: [],
+    closing: [],
+    close: async () => {},
+  };
   const terms = (error?: string) => ({
     x402Version: 2,
     resource: { url: `http://127.0.0.1:${s.port}${ROUTE}` },
@@ -156,11 +179,11 @@ async function startSeller(opts: Opts): Promise<Seller> {
       s.unpaid += 1;
       return required(res);
     }
-    const a = JSON.parse(Buffer.from(header, 'base64').toString('utf8')).payload.authorization;
-    const from = String(a.from);
-    const value = String(a.value);
-    if (from.toLowerCase() !== s.payer.toLowerCase()) {
+    const payment = readPayment(header);
+    const { from, value } = payment.payload.authorization;
+    if (!payerSigned(payment)) {
       s.bad += 1;
+      s.badHeaders.push(header);
       if (opts.bad === 'outage') return required(res, FACILITATOR_UNAVAILABLE);
       if (opts.bad === 'refuse') return required(res);
       return res.writeHead(200, { 'content-type': 'application/json' }).end(PAID_TEXT);
@@ -189,7 +212,12 @@ async function startSeller(opts: Opts): Promise<Seller> {
 }
 // fake seller ends
 
-type Setup = { seller: Seller; input: BadPaymentRunInput; intents: () => [unknown, unknown][] };
+type Setup = {
+  seller: Seller;
+  input: BadPaymentRunInput & { ctx: ReturnType<typeof createRunContext> };
+  intents: () => [unknown, unknown][];
+  journalText: () => string;
+};
 /** One run's worth of setup: its own seller, key, journal and budgets, removed afterwards. */
 async function withSetup(opts: Opts, fn: (s: Setup) => Promise<void>) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), PREFIX)));
@@ -213,7 +241,7 @@ async function withSetup(opts: Opts, fn: (s: Setup) => Promise<void>) {
     if (!journal.ok) throw new Error(journal.reason);
     const journalFile = join(journalDir, 'journal.jsonl');
     seller.payer = publicKeyToAddress(secp256k1.getPublicKey(key, true));
-    const input: BadPaymentRunInput = {
+    const input: Setup['input'] = {
       target: { origin: `http://127.0.0.1:${seller.port}` },
       route: ROUTE,
       path: ROUTE,
@@ -239,14 +267,15 @@ async function withSetup(opts: Opts, fn: (s: Setup) => Promise<void>) {
       checkVersion: 1,
     };
     // The attempt number and value of each intent line, in order.
+    const journalText = () => readFileSync(journalFile, 'utf8');
     const intents = () =>
-      readFileSync(journalFile, 'utf8')
+      journalText()
         .split('\n')
         .filter((l) => l !== '')
         .map((l) => JSON.parse(l) as Record<string, unknown>)
         .filter((l) => l.ev === 'intent')
         .map((l): [unknown, unknown] => [l.att, l.value]);
-    await fn({ seller, input, intents });
+    await fn({ seller, input, intents, journalText });
   } finally {
     if (journal?.ok) journal.journal.close();
     await seller.close();
@@ -427,4 +456,66 @@ describe('runBadPaymentCheck, end to end', () => {
       },
     );
   });
+});
+
+describe('the bad-signature payment leaves no trace', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each<{ name: string; bad: Bad; outcome: string }>([
+    { name: 'refused', bad: 'refuse', outcome: 'found-no-problem' },
+    { name: 'served', bad: 'serve', outcome: 'found-a-problem' },
+  ])(
+    '$name: the payer address, signature, nonce and header are in no report, journal, result or log',
+    async ({ bad, outcome }) => {
+      const spies = [
+        vi.spyOn(console, 'log'),
+        vi.spyOn(console, 'info'),
+        vi.spyOn(console, 'warn'),
+        vi.spyOn(console, 'error'),
+        vi.spyOn(console, 'debug'),
+        vi.spyOn(process.stdout, 'write'),
+        vi.spyOn(process.stderr, 'write'),
+      ];
+      await withSetup({ bad, under: 'refuse', closing: 'pay' }, async ({ seller, input, journalText }) => {
+        const r = await runBadPaymentCheck(input);
+        const results: LiveCheckResult[] = [r.invalidSignature, r.ownTerms];
+        const doc = buildLiveReportDocument('Test product', 'the demo seller', results, 6);
+        const texts = {
+          result: inspect(r, { depth: 9 }),
+          'result as JSON': JSON.stringify(r),
+          journal: journalText(),
+          'terminal report': renderTerminal(doc),
+          'Markdown report': renderMarkdown(doc),
+          'HTML report': renderHtml(doc),
+          'JSON report': renderJson(doc),
+        };
+        // Nothing was printed, by the run or by the report builder.
+        for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+        // The texts are real ones: the part's result is in each report, and the journal holds the run's lines.
+        expect(r.invalidSignature.outcome).toBe(outcome);
+        expect(texts['JSON report']).toContain('X402-09.invalid-signature');
+        expect(texts.journal).toContain('"ev":"outcome"');
+        const header = seller.badHeaders[0] ?? '';
+        const { authorization, signature } = readPayment(header).payload;
+        expect(authorization.from).toBe(seller.payer);
+        const markers = {
+          address: seller.payer.slice(2),
+          signature: signature.slice(2),
+          nonce: authorization.nonce.slice(2),
+          header,
+        };
+        for (const [name, text] of Object.entries(texts)) {
+          expect(leaks(text, markers), name).toEqual([]);
+          // And no run of 8 characters from any of them, or from any other payment of this run.
+          expect(input.ctx.holdsSecret(text), name).toBe(false);
+        }
+        // The search itself works: it finds each one in a text that does hold it.
+        for (const [name, marker] of Object.entries(markers)) {
+          expect(leaks(`x ${marker} x`, markers).includes(`${name} as plain`), name).toBe(true);
+        }
+      });
+    },
+  );
 });

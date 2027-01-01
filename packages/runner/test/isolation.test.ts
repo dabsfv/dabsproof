@@ -1792,12 +1792,16 @@ describe('isolation', () => {
       './terms.js',
       './unpaid-get.js',
       '@dabsproof/core',
+      '@dabsproof/evm',
       'node:crypto',
     ]);
     expect(source.match(/^import [^;]*? from 'node:crypto';$/gm)).toEqual([
       "import { randomBytes } from 'node:crypto';",
     ]);
     expect(source.match(/node:[a-z_]+/g)).toEqual(['node:crypto']);
+    // One line from the evm package, for one name: whether a number is on the curve. The package is named
+    // nowhere else in the file.
+    expect(source.match(/^.*@dabsproof\/evm.*$/gm)).toEqual(["import { decompressPublicKey } from '@dabsproof/evm';"]);
     expect(/\bimport\s*\(|\brequire\s*\(|\bfetch\s*\(/.test(source)).toBe(false);
     for (const banned of [
       'console',
@@ -1821,7 +1825,6 @@ describe('isolation', () => {
       '@noble',
       '@scure',
       'viem',
-      '@dabsproof/evm',
     ]) {
       expect(source.includes(banned), `bad-signature-get.ts: ${banned}`).toBe(false);
     }
@@ -1839,6 +1842,26 @@ describe('isolation', () => {
       .filter((f) => statSync(f).isFile() && basename(f) !== 'bad-signature-get.ts');
     const naming = srcFiles.filter((f) => /bad-signature-get|badSignatureGet/.test(readFileSync(f, 'utf8')));
     expect(naming.map((f) => basename(f)).sort()).toEqual(['live-x402-09-own-run.ts', 'live-x402-09-run.ts']);
+    // Each hands it these fields and no other: the payer's address and the policy, never the home folder or a key.
+    for (const f of naming) {
+      const call = /await badSignatureGet\(\{([^}]*)\}\)/.exec(readFileSync(f, 'utf8'))?.[1] ?? '';
+      expect(
+        call
+          .split(',')
+          .map((x) => x.trim())
+          .filter((x) => x !== ''),
+        basename(f),
+      ).toEqual([
+        'target: fixed.target',
+        'budget: fixed.budget',
+        'route: fixed.route',
+        'path: fixed.path',
+        'payer: fixed.payer',
+        'policy: fixed.policy',
+        'ctx: fixed.ctx',
+        'clock: fixed.clock',
+      ]);
+    }
   });
 
   it('live-x402-09.ts is pure: its one import, no time, randomness, output, sending or payment code, and only its run module names it', () => {

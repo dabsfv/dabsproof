@@ -1,11 +1,14 @@
 // Runs the invalid-signature part of the bad-payment check X402-09 on one loopback route. First the two
 // requests of badSignatureGet, on the caller's budget: one without payment for the terms, then one
-// carrying a payment whose signature nobody made. Nothing is signed for those two and nothing can settle
-// from them. Then, only if that payment was refused cleanly (a 402 without the facilitator-unavailable
-// code), ONE ordinary payment to the same route through payOnce, on the caller's budget and paid budget,
-// to see that the route still takes good payments, as the outside runs do. That is the only payment, so
-// each call spends at most one payment's value. Requests per run: at most BAD_SIGNATURE_RUN_REQUESTS
-// under the route, one at a time (two for the check, two for the ordinary payment); burst 0.
+// carrying a payment that names the run's own payer address and whose signature has the right form but was
+// made by nobody. The sender gets that address and the policy, never a key: the policy lets it name the same
+// entry of the seller's terms as the ordinary payment would, and send nothing if there is none. Nothing is
+// signed for those two and nothing can settle from them. Then, only if that payment was refused cleanly (a
+// 402 without the facilitator-unavailable code), ONE ordinary payment to the same route through payOnce, on
+// the caller's budget and paid budget, to see that the route still takes good payments, as the outside runs
+// do. That is the only payment, so each call spends at most one payment's value. Requests per run: at most
+// BAD_SIGNATURE_RUN_REQUESTS under the route, one at a time (two for the check, two for the ordinary
+// payment); burst 0.
 //
 // The judge in live-x402-09.ts gives the result by its own rules only. An outage, a reply that did not
 // come, or a stopped run is could-not-verify, never a problem. The target must be a loopback address:
@@ -75,6 +78,8 @@ export async function runBadSignatureCheck(input: BadSignatureRunInput): Promise
       budget: fixed.budget,
       route: fixed.route,
       path: fixed.path,
+      payer: fixed.payer,
+      policy: fixed.policy,
       ctx: fixed.ctx,
       clock: fixed.clock,
     });

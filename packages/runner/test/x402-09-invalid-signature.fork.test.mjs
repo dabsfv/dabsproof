@@ -11,7 +11,10 @@
 //
 // Two tests, one after the other on the same ports. Each has its own fork, buyer key, relayer, journal
 // folder and budgets. The run module first asks for the terms, then sends one payment that copies those
-// terms but carries a signature, nonce and payer made from random bytes, signed by nobody.
+// terms and names the buyer as its payer, but is signed by nobody: since version 3 of the check its signature
+// is built from random bytes with no key and has the right form (r on the curve, a low s, a last byte of 27 or
+// 28), so only who signed is wrong. The sender is given the buyer's address and never its key. In versions 1
+// and 2 the signature and the payer were plain random bytes; the results pinned here are the same for both.
 //
 // Test a, the seller with no switch: the seller passes the payment to the local facilitator, which must
 // refuse it, so the seller answers 402. Then the run makes one ordinary payment to the same route, which

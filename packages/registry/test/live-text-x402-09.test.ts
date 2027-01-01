@@ -1,6 +1,8 @@
 // X402-09 version 2: the own-terms part is added, and each of the two parts has its own live texts. The
 // invalid-signature part is unchanged: its live texts are the version 1 entry outcomes, word for word, and
 // its title is the same. The entry outcomes now cover both bad payments.
+// Version 3: the invalid-signature part sends a well-formed signature that names the test wallet as payer.
+// Every text, title and budget pinned here is as it was in version 2; only the version and changelog differ.
 import { describe, expect, it } from 'vitest';
 import { CheckSchema, COVERS_ONLY, checks, getCheck } from '../src/index.js';
 
@@ -25,16 +27,26 @@ const OWN_TERMS = {
 };
 
 describe('X402-09 version 2: the own-terms part', () => {
-  it('reports version 2, with a changelog line that adds the own-terms part and keeps the other unchanged', () => {
-    expect(entry?.version).toBe(2);
+  it('reports version 3, and keeps the version 2 changelog line that adds the own-terms part', () => {
+    expect(entry?.version).toBe(3);
     expect(entry?.changelog.map((l) => [l.version, l.date])).toEqual([
       [1, '2026-12-20'],
       [2, '2026-12-21'],
+      [3, '2027-01-01'],
     ]);
     const change = entry?.changelog.find((l) => l.version === 2)?.change ?? '';
     expect(change).toContain('Adds the own-terms part');
     expect(change).toContain('The invalid-signature part is unchanged');
     expect(change.endsWith('The entry title now names both parts.')).toBe(true);
+  });
+
+  it('the version 3 changelog line says what the bad payment now is, and what is unchanged', () => {
+    const change = entry?.changelog.find((l) => l.version === 3)?.change ?? '';
+    expect(change).toContain('names the test wallet as its payer');
+    expect(change).toContain('a signature with the right form that no one made');
+    expect(change).toContain('copies the terms the ordinary payment would choose, not the first ones listed');
+    expect(change).toContain('Both parts now name the same wallet, so one can affect the other.');
+    expect(change.endsWith('The own-terms payment, the budget and the result texts are unchanged.')).toBe(true);
   });
 
   it('has the two live parts, in order, with their titles, under an entry title that names both', () => {

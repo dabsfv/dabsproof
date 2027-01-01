@@ -40,8 +40,9 @@ const PROBE = `${T}probe.e2e.test.mjs`;
 type Pin = { file: string; title: string; pattern: RegExp };
 // For each yes row: the test that expects found a problem from the seller with the planted fault, and the test
 // that expects the usual result from the seller with the setting off. For X402-06 the usual demo seller is the
-// one with the fault, and the contrast is the strict setting.
-const PINS: Record<string, { failing: Pin; usual: Pin }> = {
+// one with the fault, and the contrast is the strict setting. second: a second planted fault for the same part,
+// in a file of its own, held to the same rules as the first.
+const PINS: Record<string, { failing: Pin; usual: Pin; second?: Pin }> = {
   'X402-01.burst': {
     failing: {
       file: `${T}x402-01-settle-after.fork.test.mjs`,
@@ -196,6 +197,12 @@ const PINS: Record<string, { failing: Pin; usual: Pin }> = {
         'default seller: a payment signed by nobody gets a 402, then an ordinary payment is paid (found-no-problem)',
       pattern: /runOnce\(\)[\s\S]*outcome: 'found-no-problem'/,
     },
+    second: {
+      file: `${T}x402-09-signature-form.fork.test.mjs`,
+      title:
+        'DEMO_SIGNATURE_CHECK=form: a well-formed signature nobody made gets the paid content (found-a-problem), and so does the control payment',
+      pattern: /runOnce\(\)[\s\S]*outcome: 'found-a-problem'/,
+    },
   },
   'X402-09.own-terms': {
     failing: {
@@ -250,8 +257,9 @@ const settingsIn = (cell: string) => [...cell.matchAll(/`(DEMO_[A-Z_]+)=([a-z-]+
 const FORK_FILES = readdirSync(new URL(T, ROOT))
   .filter((f) => f.endsWith('.fork.test.mjs'))
   .map((f) => `${T}${f}`);
+const pinsOf = (p: { failing: Pin; usual: Pin; second?: Pin }) => [p.failing, p.usual, ...(p.second ? [p.second] : [])];
 const isPin = (file: string, title: string) =>
-  Object.values(PINS).some((p) => [p.failing, p.usual].some((x) => x.file === file && x.title === title));
+  Object.values(PINS).some((p) => pinsOf(p).some((x) => x.file === file && x.title === title));
 
 describe('the failing-cases page', () => {
   it('the page and every fork-run record hold nothing that does not belong on a public page; the page says this test keeps it true and links every record', () => {
@@ -285,12 +293,12 @@ describe('the failing-cases page', () => {
     }
   });
 
-  it('every yes row names the files of its two pins, and each pin still holds its expected result', () => {
+  it('every yes row names the files of its pins, and each pin still holds its expected result', () => {
     const yes = rows.filter((r) => r[1] === 'yes').map((r) => (r[0] ?? '').replace(/`/g, ''));
     expect(yes.sort()).toEqual(Object.keys(PINS).sort());
-    for (const [id, { failing, usual }] of Object.entries(PINS)) {
-      expect(pathsIn(cellOf(id, 2)).sort(), id).toEqual([...new Set([failing.file, usual.file])].sort());
-      for (const pin of [failing, usual]) {
+    for (const [id, pins] of Object.entries(PINS)) {
+      expect(pathsIn(cellOf(id, 2)).sort(), id).toEqual([...new Set(pinsOf(pins).map((p) => p.file))].sort());
+      for (const pin of pinsOf(pins)) {
         expect(exists(pin.file), `${id}: ${pin.file}`).toBe(true);
         const body = bodyOf(pin);
         expect(body, `${id}: no test titled "${pin.title}"`).toBeDefined();
@@ -298,7 +306,18 @@ describe('the failing-cases page', () => {
       }
       const settings = settingsIn(cellOf(id, 3));
       expect(settings.length, `${id}: a setting on the page`).toBeGreaterThan(0);
-      for (const s of settings) expect(read(failing.file).includes(s), `${id}: ${s}`).toBe(true);
+      // Each setting on the page is used by a failing case, and each failing case uses one of them.
+      const failing = [pins.failing, ...(pins.second ? [pins.second] : [])].map((p) => read(p.file));
+      for (const s of settings)
+        expect(
+          failing.some((text) => text.includes(s)),
+          `${id}: ${s}`,
+        ).toBe(true);
+      for (const text of failing)
+        expect(
+          settings.some((s) => text.includes(s)),
+          id,
+        ).toBe(true);
     }
   });
 

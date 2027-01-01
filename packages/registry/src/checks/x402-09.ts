@@ -10,7 +10,7 @@ import {
 
 export const x402_09 = {
   id: 'X402-09',
-  version: 2,
+  version: 3,
   status: 'experimental',
   title: 'A payment with a bad signature, or for too little, is refused',
   severity: 'high',
@@ -69,6 +69,12 @@ export const x402_09 = {
       date: '2026-12-21',
       change:
         'Adds the own-terms part: a correctly signed payment for less than the route asks, which the seller should refuse. The budget is now 6 requests and 2 payments. The invalid-signature part is unchanged; its texts for found a problem and found no problem are the version 1 texts, now kept on that part. The entry title now names both parts.',
+    },
+    {
+      version: 3,
+      date: '2027-01-01',
+      change:
+        'The payment in the invalid-signature part now names the test wallet as its payer and carries a signature with the right form that no one made, so a seller that checks only the form, or takes any signature an address can be recovered from, should now be found. A seller that looks only at the recovered address, for example for its funds, may still refuse it. Versions 1 and 2 sent random bytes, which a check of the form alone would almost always refuse. The payment now copies the terms the ordinary payment would choose, not the first ones listed, and is not sent if there are none. Both parts now name the same wallet, so one can affect the other. The own-terms payment, the budget and the result texts are unchanged.',
     },
   ],
 } satisfies CheckInput;

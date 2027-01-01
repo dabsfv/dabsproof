@@ -26,8 +26,8 @@ Read this first:
     on made-up route lists, log files or code samples, but never against a running seller with a planted fault.
   - **no:** not built, or no problem case exists.
 - **Tests:** for a yes, the file with the failing case, then the file with the usual seller. Sometimes they
-  are one file. For sample lists only, the files that test the logic on made-up route lists, log files or
-  code samples.
+  are one file. A row with a second failing case names that file last. For sample lists only, the files that
+  test the logic on made-up route lists, log files or code samples.
 - **Seller setting:** the switch that plants the fault.
 - **Not covered:** what the failing case does not show.
 
@@ -65,7 +65,7 @@ change.
 | `X402-06.facilitator-config-source` | sample lists only | `packages/core/test/facilitator-source.test.ts`; `packages/core/test/facilitator-source-hostile.test.ts`; `packages/cli/test/cli.test.ts` | none | Made-up code samples only. No running seller was tested. Two shapes only: the published client, and a fetch to an address that ends in /verify or /settle. An address is followed inside one file only. |
 | `X402-07.burst-over-cap` | no | none | none | Not built. |
 | `X402-07.single-over-remaining` | no | none | none | Not built. |
-| `X402-09.invalid-signature` | yes | `packages/runner/test/x402-09-invalid-signature.fork.test.mjs`, both cases | Counts any 200 from the facilitator's verify and settle as paid, whatever the reply says (`DEMO_VERIFY_READ=status`) | One planted fault only. An expired payment, another payee, another asset, another network, and any outside seller are not covered. A payment for less than the terms ask has its own row, the next one. |
+| `X402-09.invalid-signature` | yes | `packages/runner/test/x402-09-invalid-signature.fork.test.mjs`, both cases; second failing case: `packages/runner/test/x402-09-signature-form.fork.test.mjs` | Counts any 200 from the facilitator's verify and settle as paid, whatever the reply says (`DEMO_VERIFY_READ=status`). In the second failing case, checks that the signature has the right form and never who signed (`DEMO_SIGNATURE_CHECK=form`) | Two planted faults only. An expired payment, another payee, another asset, another network, and any outside seller are not covered. A payment for less than the terms ask has its own row, the next one. |
 | `X402-09.own-terms` | yes | `packages/runner/test/x402-09-own-terms.fork.test.mjs`, both cases | Asks its facilitator about a payment against the terms the payment carries, not the route's own (`DEMO_TERMS_SOURCE=payment`) | One planted fault only. An expired payment, another payee, another asset, another network, a payment for more than the terms ask, any amount other than the fixed 500 base units (which only works against a route priced above that), and any outside seller are not covered. |
 
 ## Runs on record
@@ -78,13 +78,19 @@ A test that is built has not always been run. Of the yes rows:
   copy of the test network. See [the record of those runs](fork-runs-2026-12-20.md).
 - X402-03 cross-route and X402-04 paid headers: the failing case also matched on 7 December 2026, in
   [the November comparison](repro-nov-2026-12-07.md).
-- X402-09 invalid signature: both tests for this row ran and passed on 20 December 2026, on a local copy of
-  the test network. See [the record of those runs](fork-runs-2026-12-20.md). Those runs were made when
-  X402-09 was at version 1; this part is unchanged in version 2. Both tests ran and passed again on
+- X402-09 invalid signature: the two tests in this row's first file ran and passed on 20 December 2026, on a
+  local copy of the test network. See [the record of those runs](fork-runs-2026-12-20.md). Those runs were
+  made when X402-09 was at version 1; this part is unchanged in version 2. Both tests ran and passed again on
   21 December 2026, at version 2, with the same results. See
-  [the record of the 21 December runs](fork-runs-2026-12-21.md).
+  [the record of the 21 December runs](fork-runs-2026-12-21.md). Version 3 changed the payment this part
+  sends. Both tests ran and passed again on 1 January 2027, at version 3, with the same results. The second
+  failing case ran the same day: at version 2 the check missed the fault, and at version 3 it found a problem.
+  See [the record of the 1 January runs](fork-runs-2027-01-01.md).
 - X402-09 own terms: both tests for this row ran and passed on 21 December 2026, on a local copy of the test
-  network. See [the record of those runs](fork-runs-2026-12-21.md).
+  network. See [the record of those runs](fork-runs-2026-12-21.md). Those runs were made at version 2. This
+  part sends the same payment in version 3, but the bad signature sent before it now names the same wallet,
+  which can affect it. Both tests ran and passed again on 1 January 2027, at version 3, with the same results.
+  See [the record of the 1 January runs](fork-runs-2027-01-01.md).
 
 A pass on one day does not say that the next change still passes, because the fork tests are not run
 automatically.

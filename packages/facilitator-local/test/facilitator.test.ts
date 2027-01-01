@@ -4,6 +4,7 @@
 // Multicall3 aggregate3), eth_sendTransaction from the impersonated relayer only, receipts and
 // transactions. The buyer's key is a fake made at run time; no real key, signature or nonce. No
 // request leaves 127.0.0.1.
+import { randomBytes } from 'node:crypto';
 import { createServer, request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { connect } from 'node:net';
@@ -307,6 +308,28 @@ async function payment(o: { value?: string; to?: string; validBefore?: string; s
   };
 }
 
+/**
+ * 65 bytes with the form of a signature, built from random bytes with no key: r on the curve, a low s that is
+ * not zero, and 27 or 28. About half of all draws give an r on the curve, so 128 draws are plenty.
+ */
+async function signatureWithoutKey(): Promise<Hex> {
+  for (let i = 0; i < 128; i++) {
+    const b = randomBytes(65);
+    b[0] = (b[0] as number) & 0x7f;
+    b[32] = ((b[32] as number) & 0x3f) | 1;
+    b[64] = 27 + ((b[64] as number) & 1);
+    const signature = toHex(new Uint8Array(b));
+    try {
+      // Recovery works only when r is on the curve; the digest here does not matter.
+      await recoverAddress({ hash: word(1), signature });
+      return signature;
+    } catch {
+      // Not on the curve: draw again.
+    }
+  }
+  throw new Error('no-point-found');
+}
+
 /** One valid payment, and variants of it that each change exactly one thing. */
 async function basePayment() {
   const buyer = privateKeyToAccount(generatePrivateKey());
@@ -342,6 +365,8 @@ async function basePayment() {
       const a = { ...auth, ...o };
       return bodyOf(a, await signWith(a));
     },
+    /** The same authorization with a well-formed signature that was built without any key. */
+    noSigner: async () => bodyOf(auth, await signatureWithoutKey()),
     /** The same authorization signed by another key. */
     otherSigner: async () => bodyOf(auth, await signWith(auth, privateKeyToAccount(generatePrivateKey()))),
   };
@@ -489,6 +514,9 @@ describe('local facilitator: verify and settle', () => {
 describe('local facilitator: each bad payment, one change from a valid one', () => {
   it('a signature by another key', async () => {
     expect(await badCase((b) => b.otherSigner())).toBe('invalid_exact_evm_signature');
+  });
+  it('a well-formed signature built without a key: refused for who signed, not for its form', async () => {
+    expect(await badCase((b) => b.noSigner())).toBe('invalid_exact_evm_signature');
   });
   it('an amount other than the price', async () => {
     expect(await badCase((b) => b.resigned({ value: '999' }))).toBe(

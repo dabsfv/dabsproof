@@ -11,7 +11,8 @@
 //
 // Two tests, one after the other on the same ports. Each has its own fork, buyer key, relayer, journal
 // folder and budgets. The run module first sends the invalid-signature part's two requests: one for the
-// terms, then one payment that copies those terms but is signed by nobody. Then the own-terms part: one
+// terms, then one payment that copies those terms and names the buyer as its payer, but is signed by nobody:
+// its signature has the right form and was built from random bytes with no key. Then the own-terms part: one
 // request for the terms, then one payment correctly signed by the buyer for 500 base units, less than the
 // 1000 the route asks. If either bad payment is refused, one ordinary payment for 1000 follows.
 //
@@ -27,7 +28,10 @@
 // found-a-problem. The ordinary payment is still made, so 1500 leaves the buyer's wallet, all on the fork.
 //
 // The invalid-signature fork test's runs, in x402-09-invalid-signature.fork.test.mjs, were made when the
-// registry was at version 1 of X402-09; that part is unchanged in version 2.
+// registry was at version 1 of X402-09; that part is unchanged in version 2. Version 3 changed the payment it
+// sends, from a random signature and payer to a well-formed signature and the buyer as payer. The
+// own-terms payment is the same in version 3, and so is every value pinned here, but both parts now name the
+// same wallet, so a seller's answer to one can affect the other.
 //
 // A pass means every pinned field matched, and nothing more: it says nothing about any real seller,
 // facilitator or money, or about mainnet. Any other result fails and is a finding about the check or the

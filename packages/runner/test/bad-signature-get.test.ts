@@ -1,17 +1,20 @@
 // badSignatureGet against a fake seller on 127.0.0.1 (port 0, in this test only) that answers the request
 // without payment and the one with the bad payment as each test chooses, and keeps what it received so the
-// test can look at the payment. The payment is made by the module from random bytes; no key is used and
-// nothing is signed.
+// test can look at the payment. The payment names a made-up payer address, and its signature is built by the
+// module from random bytes with the right form; no key is used and nothing is signed.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { inspect } from 'node:util';
-import { createRunContext, FACILITATOR_UNAVAILABLE } from '@dabsproof/core';
+import { createLogger, createRunContext, FACILITATOR_UNAVAILABLE } from '@dabsproof/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { badSignatureGet, SIGNATURE_BYTES } from '../src/bad-signature-get.js';
+import { badSignatureGet, formedSignature, MAX_SIGNATURE_DRAWS, SIGNATURE_BYTES } from '../src/bad-signature-get.js';
 import { RequestBudget } from '../src/budget.js';
+import { hasForm, readPayment, signedBy } from './payment-signer.js';
 
 const ROUTE = '/api/paid';
 const T0 = 1_700_000_000;
+/** A made-up payer, in mixed case, to see that it is sent as it was given. */
+const PAYER = `0x${'aB'.repeat(20)}`;
 const TERMS = {
   scheme: 'exact',
   network: 'eip155:84532',
@@ -20,6 +23,14 @@ const TERMS = {
   payTo: `0x${'2'.repeat(40)}`,
   maxTimeoutSeconds: 300,
   extra: { name: 'USDC', version: '2' },
+};
+/** A policy that allows the terms above. */
+const POLICY = {
+  payees: [TERMS.payTo],
+  perSignatureCap: '100000',
+  perRunCap: '1000000',
+  spentSoFar: '0',
+  excluded: [],
 };
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o), 'utf8').toString('base64');
 const decode = (header: string) => JSON.parse(Buffer.from(header, 'base64').toString('utf8'));
@@ -87,6 +98,8 @@ async function withSeller(
       budget: new RequestBudget({ requestsPerRoute: 8, burst: 1 }),
       route: ROUTE,
       path: ROUTE,
+      payer: PAYER,
+      policy: POLICY,
       ctx: createRunContext(),
       clock: () => T0,
     });
@@ -100,7 +113,7 @@ afterEach(() => {
 });
 
 describe('badSignatureGet: the payment', () => {
-  it("copies the route's own terms, with a 65-byte random signature, a random nonce and a random payer, and a fresh window", async () => {
+  it("copies the route's own terms, names the payer given, and carries a well-formed signature, a random nonce and a fresh window", async () => {
     await withSeller('terms', 'refuse', async (seller, input) => {
       await badSignatureGet(input);
       expect(seller.log).toEqual([
@@ -116,8 +129,9 @@ describe('badSignatureGet: the payment', () => {
       const { authorization: a, signature } = sent.payload;
       expect(signature).toMatch(new RegExp(`^0x[0-9a-f]{${SIGNATURE_BYTES * 2}}$`));
       expect(SIGNATURE_BYTES).toBe(65);
+      expect(hasForm(signature)).toBe(true);
       expect(a).toEqual({
-        from: expect.stringMatching(/^0x[0-9a-f]{40}$/),
+        from: PAYER,
         to: TERMS.payTo,
         value: TERMS.amount,
         validAfter: '0',
@@ -127,7 +141,16 @@ describe('badSignatureGet: the payment', () => {
     });
   });
 
-  it('a different signature, nonce and payer on every run', async () => {
+  it('the signature recovers to an address, and it is not the payer', async () => {
+    await withSeller('terms', 'refuse', async (seller, input) => {
+      await badSignatureGet(input);
+      const by = signedBy(readPayment(seller.payments[0] ?? ''));
+      expect(by).toMatch(/^0x[0-9a-f]{40}$/);
+      expect(by).not.toBe(PAYER.toLowerCase());
+    });
+  });
+
+  it('a different signature and nonce on every run, and the same payer', async () => {
     const seen: { signature: string; nonce: string; from: string }[] = [];
     for (let i = 0; i < 3; i++) {
       await withSeller('terms', 'refuse', async (seller, input) => {
@@ -136,12 +159,13 @@ describe('badSignatureGet: the payment', () => {
         seen.push({ signature, nonce: a.nonce, from: a.from });
       });
     }
-    for (const key of ['signature', 'nonce', 'from'] as const) {
+    for (const key of ['signature', 'nonce'] as const) {
       expect(new Set(seen.map((s) => s[key])).size, key).toBe(3);
     }
+    expect(seen.map((s) => s.from)).toEqual([PAYER, PAYER, PAYER]);
   });
 
-  it('the header and each random part are registered as secrets, and none is in the result or printed', async () => {
+  it('the header, signature, nonce and payer are registered as secrets, and none is in the result or printed', async () => {
     const spies = [
       vi.spyOn(console, 'log'),
       vi.spyOn(console, 'info'),
@@ -162,6 +186,91 @@ describe('badSignatureGet: the payment', () => {
         expect(JSON.stringify(r).includes(secret)).toBe(false);
       }
     });
+  });
+});
+
+describe('badSignatureGet: the connection is lost after the payment was sent', () => {
+  // No reply comes, so core never reads the payment back: only the sender's own registering hides its parts.
+  it('the payer, signature, nonce and header are still registered, and a log line that holds one is withheld', async () => {
+    await withSeller('terms', 'reset', async (seller, input) => {
+      const r = await badSignatureGet(input);
+      expect([r.unpaidStatus, r.sent, r.status]).toEqual([402, true, null]);
+      const header = seller.payments[0] ?? '';
+      const { authorization: a, signature } = decode(header).payload;
+      expect(a.from).toBe(PAYER);
+      for (const [name, secret] of Object.entries({ payer: a.from, signature, nonce: a.nonce, header })) {
+        expect(input.ctx.holdsSecret(secret), name).toBe(true);
+        expect(JSON.stringify(r).includes(secret), name).toBe(false);
+        // Short enough for the logger's own length limit, so that only the register can withhold it.
+        const lines: string[] = [];
+        createLogger(input.ctx, (l) => lines.push(l)).log({
+          event: 'request-recorded',
+          method: 'GET',
+          path: `/${secret.slice(0, 200)}`,
+          status: null,
+        });
+        expect(lines, name).toEqual(['{"event":"withheld"}']);
+      }
+      // The logger does print a line that holds none of them.
+      const lines: string[] = [];
+      createLogger(input.ctx, (l) => lines.push(l)).log({
+        event: 'request-recorded',
+        method: 'GET',
+        path: ROUTE,
+        status: null,
+      });
+      expect(lines[0]).toContain(ROUTE);
+    });
+  });
+});
+
+describe('formedSignature: 65 bytes with the right form that nobody made', () => {
+  const asHex = (b: Uint8Array | null) => `0x${Buffer.from(b ?? []).toString('hex')}`;
+
+  it('always the right form, with the stated bits clear, and both last bytes come up', () => {
+    const last = new Set<number>();
+    for (let i = 0; i < 200; i++) {
+      const b = formedSignature();
+      expect(b?.length).toBe(SIGNATURE_BYTES);
+      expect(hasForm(asHex(b))).toBe(true);
+      expect([(b?.[0] ?? 255) & 0x80, (b?.[32] ?? 255) & 0xc0]).toEqual([0, 0]);
+      last.add(b?.[64] ?? 0);
+    }
+    expect([...last].sort()).toEqual([27, 28]);
+  });
+
+  /** Gives these values in turn, each as n bytes with the value at the end, and counts the draws. */
+  const scripted = (values: readonly number[]) => {
+    const asked: number[] = [];
+    const draw = (n: number) => {
+      const out = new Uint8Array(n);
+      out[n - 1] = values[asked.length] ?? 0;
+      asked.push(n);
+      return out;
+    };
+    return { asked, draw };
+  };
+
+  // On this curve 1 is the x-coordinate of a point, and 5 is not.
+  it('an r that is not on the curve is drawn again', () => {
+    const { asked, draw } = scripted([5, 1, 9, 1]);
+    const b = formedSignature(draw);
+    expect(asked).toEqual([32, 32, 32, 1]);
+    expect([b?.[31], b?.[63], b?.[64]]).toEqual([1, 9, 28]);
+    expect(hasForm(asHex(b))).toBe(true);
+  });
+
+  it('an s of zero is drawn again', () => {
+    const { asked, draw } = scripted([1, 0, 1, 9, 0]);
+    const b = formedSignature(draw);
+    expect(asked).toEqual([32, 32, 32, 32, 1]);
+    expect([b?.[31], b?.[63], b?.[64]]).toEqual([1, 9, 27]);
+  });
+
+  it('stops after the stated number of draws, with null', () => {
+    const { asked, draw } = scripted(Array(1000).fill(5));
+    expect(formedSignature(draw)).toBe(null);
+    expect(asked.length).toBe(MAX_SIGNATURE_DRAWS);
   });
 });
 
@@ -238,6 +347,9 @@ describe('badSignatureGet: refusals before anything is sent', () => {
     { name: 'a route not starting with /', change: { route: 'api/paid' } },
     { name: 'no budget', change: { budget: null } },
     { name: 'no run context', change: { ctx: {} } },
+    { name: 'no payer', change: { payer: undefined } },
+    { name: 'a payer that is not an address', change: { payer: `0x${'a'.repeat(39)}` } },
+    { name: 'a payer that is not text', change: { payer: { address: PAYER } } },
     { name: 'no clock', change: { clock: null } },
     { name: 'a clock that gives no whole seconds', change: { clock: () => 1.5 } },
   ])('$name', async ({ change }) => {
@@ -245,6 +357,17 @@ describe('badSignatureGet: refusals before anything is sent', () => {
       const r = await badSignatureGet({ ...input, ...change });
       expect([r.unpaidSent, r.sent]).toEqual([false, false]);
       expect(seller.log).toEqual([]);
+    });
+  });
+
+  it.each([
+    { name: 'no policy', policy: undefined },
+    { name: 'a policy that allows another payee only', policy: { ...POLICY, payees: [`0x${'4'.repeat(40)}`] } },
+  ])('$name: only the request for terms leaves', async ({ policy }) => {
+    await withSeller('terms', 'serve', async (seller, input) => {
+      const r = await badSignatureGet({ ...input, policy });
+      expect([r.unpaidSent, r.unpaidStatus, r.sent]).toEqual([true, 402, false]);
+      expect(seller.payments).toEqual([]);
     });
   });
 
