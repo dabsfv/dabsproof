@@ -12,6 +12,9 @@
 // only for its own host and path, and adds its one fixed header. Without a usable permit from the run's
 // counter, nothing is opened. A failure is a fixed code, and never shows the host, the address, the payment or
 // Node's own message.
+//
+// A request without a payment may take 30 seconds in all, with at most 10 idle. One that carries a payment may
+// take 60 seconds in all, as the site may settle it before it answers, and no other limit here cuts it off sooner.
 import { Agent, request } from 'node:https';
 import { rootCertificates, type TLSSocket } from 'node:tls';
 import { type SendPermit, usePermit } from './run-budget.js';
@@ -40,11 +43,23 @@ export interface SiteAsk {
 export interface SendVia {
   readonly port: number;
   readonly ca: readonly string[];
+  /** The longest a request without a payment may take in all. */
   readonly totalMs: number;
-  /** The longest wait while connecting, or between two parts of a body. Not for the first byte of a reply. */
+  /** The longest a request that carries a payment may take in all. Left out: totalMs. */
+  readonly paidTotalMs?: number;
+  /**
+   * The longest wait while connecting, or between two parts of a body. Not for the first byte of a reply, and not
+   * for a request that carries a payment.
+   */
   readonly idleMs: number;
 }
-const LIVE: SendVia = Object.freeze({ port: 443, ca: rootCertificates, totalMs: 30_000, idleMs: 10_000 });
+const LIVE: SendVia = Object.freeze({
+  port: 443,
+  ca: rootCertificates,
+  totalMs: 30_000,
+  paidTotalMs: 60_000,
+  idleMs: 10_000,
+});
 
 export type SiteSendCode =
   | 'no-permit'
@@ -81,7 +96,8 @@ export const sendSiteGet = (ask: SiteAsk): Promise<SiteSendResult> => sendSiteGe
 /** For tests only: the same, with another port, trusted certificate and times. */
 export function sendSiteGetVia(ask: SiteAsk, via: SendVia): Promise<SiteSendResult> {
   const { host, address, path, purpose, userAgent, permit, signal, payment } = ask;
-  const { port, ca, totalMs, idleMs } = via;
+  const { port, ca, totalMs, paidTotalMs = totalMs, idleMs } = via;
+  const carriesPayment = payment !== undefined;
   if (signal.aborted) return Promise.resolve({ ok: false, code: 'site-cancelled' });
   if (!usePermit(permit, path)) return Promise.resolve({ ok: false, code: 'no-permit' });
   const paid = payment === undefined ? {} : purpose === 'page' ? openPayment(payment, host, path) : null;
@@ -103,10 +119,12 @@ export function sendSiteGetVia(ask: SiteAsk, via: SendVia): Promise<SiteSendResu
     const fail = (code: SiteSendCode): void => finish({ ok: false, code });
     const cancel = (): void => fail('site-cancelled');
     const restartIdle = (): void => {
+      // A request that carries a payment has its total only.
+      if (carriesPayment) return;
       clearTimeout(idle);
       idle = setTimeout(() => fail('site-timeout'), idleMs);
     };
-    const total = setTimeout(() => fail('site-timeout'), totalMs);
+    const total = setTimeout(() => fail('site-timeout'), carriesPayment ? paidTotalMs : totalMs);
     signal.addEventListener('abort', cancel, { once: true });
     restartIdle();
 

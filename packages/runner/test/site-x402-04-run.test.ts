@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
-import { createRunContext, SETTLEMENT_PENDING } from '@dabsproof/core';
+import { createRunContext, FACILITATOR_UNAVAILABLE, SETTLEMENT_PENDING } from '@dabsproof/core';
 import { publicKeyToAddress } from '@dabsproof/evm';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -453,5 +453,75 @@ describe('a pending settlement', () => {
       false,
       true,
     ]);
+  });
+});
+
+describe('a marked 402: the seller says its payment service failed', () => {
+  const withError = (error: unknown): Reply => ({
+    status: 402,
+    headers: { 'PAYMENT-REQUIRED': b64({ x402Version: 2, accepts: [OPTION], error }) },
+  });
+  const marked = withError(FACILITATOR_UNAVAILABLE);
+
+  it('the request without payment after a paid one is marked: could not verify, not a refusal', async () => {
+    const s = await setUp();
+    s.state.unpaidAfter = () => marked;
+    const r = await runSiteCacheCheck(s.input);
+    expect(rows(r)).toEqual([
+      ['found-no-problem', null],
+      ['could-not-verify', 'facilitator-unavailable'],
+    ]);
+    expect(r.unpaidAfterPaid.counts).toEqual({ copies: 2, sent: 2, delivered: 1, refused: 0, unclear: 1 });
+    expect([labels(r), r.reason, s.sentSince(), s.payments.length]).toEqual([
+      ['seller-facilitator', 'seller-facilitator'],
+      null,
+      PAID_RUN,
+      1,
+    ]);
+  });
+  it('the payment is marked: paid headers says so, and no request without payment is sent', async () => {
+    const s = await setUp();
+    s.state.paid = () => marked;
+    const r = await runSiteCacheCheck(s.input);
+    expect(rows(r)).toEqual([
+      ['could-not-verify', 'facilitator-unavailable'],
+      ['could-not-verify', 'first-not-paid'],
+    ]);
+    expect([r.signed, s.sentSince(), s.payments.length]).toEqual([true, ['/api/paid', PROOF_PATH, '/api/paid'], 1]);
+  });
+  it.each([
+    ['another code', 'payment_required'],
+    ['capitals', FACILITATOR_UNAVAILABLE.toUpperCase()],
+    ['a longer code', `${FACILITATOR_UNAVAILABLE}_x`],
+    ['the code inside a sentence', `error: ${FACILITATOR_UNAVAILABLE}`],
+  ])('%s is not the marker: a plain 402 behaves as before', async (_name, error) => {
+    const s = await setUp();
+    s.state.unpaidAfter = () => withError(error);
+    const r = await runSiteCacheCheck(s.input);
+    expect(rows(r)).toEqual([
+      ['found-no-problem', null],
+      ['found-no-problem', null],
+    ]);
+  });
+  it('the marker with another status, or in the body only, is not read', async () => {
+    const s = await setUp();
+    s.state.unpaidAfter = () => ({ status: 200, headers: marked.headers ?? {}, body: 'paid content' });
+    expect(rows(await runSiteCacheCheck(s.input))[1]).toEqual(['found-a-problem', null]);
+    const t = await setUp();
+    t.state.unpaidAfter = () => ({ status: 402, headers: TERMS, body: `{"error":"${FACILITATOR_UNAVAILABLE}"}` });
+    expect(rows(await runSiteCacheCheck(t.input))[1]).toEqual(['found-no-problem', null]);
+  });
+  it('the flag is handed to the judge only when true', () => {
+    const copy: SiteCopyResult = {
+      outcome: 'payment-refused',
+      status: 402,
+      code: null,
+      bodySha256: null,
+      bodyLength: null,
+      cache: 'none',
+      settlementPath: SITE_SETTLEMENT,
+    };
+    const flagged = paidSummaryOf({ ...copy, unavailable: true });
+    expect(['unavailable' in paidSummaryOf(copy), flagged.unavailable]).toEqual([false, true]);
   });
 });

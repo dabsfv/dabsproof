@@ -1237,7 +1237,7 @@ describe('isolation', () => {
     expect(source.match(/\bauthorise\(/g)?.length).toBe(2);
     expect(source.includes('    if (underpay !== null) {\n      // Underpay only, before any slot')).toBe(true);
   }, 30_000);
-  it('the outage code: only pay.ts and the bad-payment sender name core’s constant or read the error code, no source holds its text, and the run modules and judges copy the flag only', () => {
+  it('the outage code: only pay.ts, the outside payment step and the bad-payment sender name core’s constant or read the error code, no source holds its text, and the run modules and judges copy the flag only', () => {
     const own = fileURLToPath(new URL('../src/', import.meta.url));
     const srcFiles = readdirSync(own, { recursive: true })
       .map((f) => join(own, String(f)))
@@ -1247,8 +1247,8 @@ describe('isolation', () => {
         .filter((f) => readFileSync(f, 'utf8').includes(text))
         .map((f) => basename(f))
         .sort();
-    expect(naming('FACILITATOR_UNAVAILABLE')).toEqual(['bad-signature-get.ts', 'pay.ts']);
-    expect(naming('errorCode')).toEqual(['bad-signature-get.ts', 'pay.ts']);
+    expect(naming('FACILITATOR_UNAVAILABLE')).toEqual(['bad-signature-get.ts', 'pay.ts', 'site-pay.ts']);
+    expect(naming('errorCode')).toEqual(['bad-signature-get.ts', 'pay.ts', 'site-pay.ts']);
     expect(naming('facilitator_unavailable')).toEqual([]);
     expect(naming('demo-seller')).toEqual([]);
     expect(naming('unavailable === true')).toEqual([
@@ -1263,6 +1263,9 @@ describe('isolation', () => {
       'live-x402-09-own-run.ts',
       'live-x402-09.ts',
       'pay.ts',
+      'site-x402-01-run.ts',
+      'site-x402-03-run.ts',
+      'site-x402-04-run.ts',
     ]);
   });
 

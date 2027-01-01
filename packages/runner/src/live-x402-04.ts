@@ -10,7 +10,9 @@
 // that did not come, or a result that cannot be read clearly, is could-not-verify, never a problem.
 // A marked paid request (unavailable) is one whose 402 said the seller's payment service gave no usable
 // answer: it counts as unclear and never as paid. paid-headers then gives facilitator-unavailable;
-// unpaid-after-paid keeps first-not-paid. A pending paid request is one whose receipt said its settlement
+// unpaid-after-paid keeps first-not-paid. A marked request without payment, where the caller passes that
+// flag, is unclear too and never a refusal: unpaid-after-paid then gives facilitator-unavailable. Only the
+// outside run passes it. A pending paid request is one whose receipt said its settlement
 // was still pending, not final: both parts then give could-not-verify (settlement-pending) before every
 // other rule.
 import { LIVE_SETTLEMENT_PATHS, type LiveCounts, type LiveOutcome, type LiveSettlementPath } from './live-x402-01.js';
@@ -36,6 +38,8 @@ export interface UnpaidSummary {
   status: number | null;
   bodySha256: string | null;
   bodyLength: number | null;
+  /** Present only when true: a 402 in which the seller said its payment service gave no usable answer. */
+  unavailable?: true;
 }
 
 export type Live04Note =
@@ -106,10 +110,10 @@ function paidOf(v: unknown): PaidSummary | null {
 function unpaidOf(v: unknown): UnpaidSummary | null | false {
   if (v === undefined || v === null) return null;
   if (!isPlain(v)) return false;
-  const { sent, status, bodySha256, bodyLength } = v;
-  if (typeof sent !== 'boolean' || !isStatus(status)) return false;
+  const { sent, status, bodySha256, bodyLength, unavailable } = v;
+  if (typeof sent !== 'boolean' || !isStatus(status) || !isFlag(unavailable)) return false;
   if (!isTextOrNull(bodySha256) || !isLengthOrNull(bodyLength)) return false;
-  return { sent, status, bodySha256, bodyLength };
+  return { sent, status, bodySha256, bodyLength, ...flagOf(unavailable) };
 }
 
 /** The version and label, read once; null if either is not valid. */
@@ -288,7 +292,7 @@ export function judgePaidHeaders(input: {
 
 /**
  * X402-04.unpaid-after-paid: a request without payment, sent after the paid one. A pending paid request
- * is settlement-pending, before anything else. A 402 is no problem.
+ * is settlement-pending, before anything else. A marked reply is facilitator-unavailable. A 402 is no problem.
  * A 2xx whose body has the same digest and length as the paid body is a problem. A 2xx with a
  * different body cannot be judged here (unpaid-2xx-different); anything else is unpaid-unclear.
  */
@@ -312,6 +316,7 @@ export function judgeUnpaidAfterPaid(input: {
     if (!paid.paid || isMarked(paid)) return at('could-not-verify', 'first-not-paid');
     if (paid.bodySha256 === null || paid.bodyLength === null) return at('could-not-verify', 'no-reply');
     if (unpaid === null || !unpaid.sent) return at('could-not-verify', 'unpaid-not-sent');
+    if (isMarked(unpaid)) return at('could-not-verify', 'facilitator-unavailable');
     if (unpaid.status === 402) return at('found-no-problem', null);
     if (is2xx(unpaid.status)) {
       const same = unpaid.bodySha256 === paid.bodySha256 && unpaid.bodyLength === paid.bodyLength;

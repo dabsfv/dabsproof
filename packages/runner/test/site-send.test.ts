@@ -362,12 +362,55 @@ describe('a sealed payment', () => {
   });
 });
 
-describe('a real request', () => {
-  it('uses port 443, Node’s built-in certificates, 30 seconds in all and 10 idle', () => {
-    const source = readFileSync(new URL('../src/site-send.ts', import.meta.url), 'utf8');
-    expect(source).toContain(
-      'const LIVE: SendVia = Object.freeze({ port: 443, ca: rootCertificates, totalMs: 30_000, idleMs: 10_000 });',
+describe('the time a request that carries a payment may take', () => {
+  const seal = (): SitePayment => {
+    const payment = sealPayment(btoa('{"made-up":"payment"}'), HOST, PATH, 1);
+    if (payment === null) throw new Error('not sealed');
+    return payment;
+  };
+
+  it('has a total of its own: a reply too slow for an unpaid request still comes back', async () => {
+    const slow = await serve((_req, res) => void setTimeout(() => res.end('hello'), 700));
+    const via = { totalMs: 300, paidTotalMs: 4000 };
+    expect(await get(slow.port, {}, via)).toEqual(failed('site-timeout'));
+    expect(await get(slow.port, { payment: seal() }, via)).toMatchObject({ ok: true, status: 200 });
+  });
+  it('stops at that total', async () => {
+    const silent = await serve(() => {});
+    const from = performance.now();
+    expect(await get(silent.port, { payment: seal() }, { totalMs: 100, paidTotalMs: 600 })).toEqual(
+      failed('site-timeout'),
     );
+    expect(performance.now() - from).toBeGreaterThan(500);
+  });
+  it('is not cut off by the idle limit, in the middle of a body or while connecting', async () => {
+    const pauses = await serve((_req, res) => {
+      res.write('hel');
+      setTimeout(() => res.end('lo'), 700);
+    });
+    const via = { idleMs: 200, paidTotalMs: 4000 };
+    expect(await get(pauses.port, {}, via)).toEqual(failed('site-timeout'));
+    const reply = await get(pauses.port, { payment: seal() }, via);
+    expect(reply.ok && Buffer.from(reply.body).toString()).toBe('hello');
+    const port = await serveTcp(() => {});
+    const from = performance.now();
+    expect(await get(port, { payment: seal() }, { idleMs: 100, paidTotalMs: 600 })).toEqual(failed('site-timeout'));
+    expect(performance.now() - from).toBeGreaterThan(500);
+  });
+});
+
+describe('a real request', () => {
+  it('uses port 443, Node’s built-in certificates, 30 seconds in all and 10 idle, or 60 in all with a payment', () => {
+    const source = readFileSync(new URL('../src/site-send.ts', import.meta.url), 'utf8');
+    const live = source.match(/^const LIVE: SendVia = Object\.freeze\(\{([^}]*)\}\);$/m)?.[1] ?? '';
+    expect(live.split(',').map((part) => part.trim())).toEqual([
+      'port: 443',
+      'ca: rootCertificates',
+      'totalMs: 30_000',
+      'paidTotalMs: 60_000',
+      'idleMs: 10_000',
+      '',
+    ]);
     expect(source).toContain(
       'export const sendSiteGet = (ask: SiteAsk): Promise<SiteSendResult> => sendSiteGetVia(ask, LIVE);',
     );

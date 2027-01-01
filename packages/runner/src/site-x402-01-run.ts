@@ -5,8 +5,9 @@
 // paid. Burst: one payment sent as ten copies at the same moment. Then the judge is asked once. Only if it gives
 // found-no-problem is an ordinary payment made to the same route, to show the site still takes payments; if that
 // one is not paid, the refusals could have been an outage, and the row says working-payment-failed, or
-// settlement-pending if its receipt said its settlement was still pending. That is the only change made to the
-// judge's verdict. Nothing is retried, so there are 2 payments at most.
+// settlement-pending if its receipt said its settlement was still pending, or facilitator-unavailable if its 402
+// was marked. That is the only change made to the judge's verdict. Nothing is retried, so there are 2 payments at
+// most.
 //
 // A burst runs only if the authorisation has both burstAllowed and facilitatorPermission. Ten copies at once
 // mean extra calls to the facilitator the seller uses, so a burst on an outside site needs that operator's
@@ -23,9 +24,10 @@
 // the run uses: the journal refuses a number that is used again, and the payment is then not made.
 //
 // It judges with the loopback check's own judges, from each copy's wave, whether the gate counted it, its
-// status, its code, whether it was paid and, only when true, the pending flag. No header is read and no body is
-// kept. A refusal, a payment that was not paid, an outage or anything unclear is could-not-verify with a code,
-// never found-no-problem; found-a-problem comes only from the judge. Every row carries SITE_SETTLEMENT.
+// status, its code, whether it was paid and, each only when true, the payment step's unavailable and pending flags.
+// A 402 marked unavailable is never a refusal. No header is read and no body is kept. A payment that was not paid,
+// an outage or anything unclear is could-not-verify with a code, never found-no-problem; found-a-problem comes only
+// from the judge. Every row carries SITE_SETTLEMENT.
 //
 // Only the paid run calls this, and only the paid command reaches it.
 import type { LiveCheckResult, RunContext } from '@dabsproof/core';
@@ -88,15 +90,19 @@ export function copiesOf(copies: readonly SiteCopyResult[], first: number, count
       code: c.code,
       status: c.status,
       paid: c.outcome === 'paid',
+      ...(c.unavailable === true ? { unavailable: c.unavailable } : {}),
       ...(c.pending === true ? { pending: c.pending } : {}),
     };
   });
 }
 
 const paidOf = (r: SitePayResult): boolean => r.ok && r.copies[0]?.outcome === 'paid';
-/** The note when the ordinary payment was not paid: a pending one is not a failed one. */
-const workingNote = (r: SitePayResult) =>
-  r.ok && r.copies[0]?.pending === true ? 'settlement-pending' : 'working-payment-failed';
+/** The note when the ordinary payment was not paid: a pending one, or a marked one, is not a plain refusal. */
+const workingNote = (r: SitePayResult) => {
+  const copy = r.ok ? r.copies[0] : undefined;
+  if (copy?.pending === true) return 'settlement-pending';
+  return copy?.unavailable === true ? 'facilitator-unavailable' : 'working-payment-failed';
+};
 
 /** could-not-verify, not-run, with zero counts: nothing was judged. */
 function notRun(v: number, sub: string, reason: string, values: readonly string[] = [], signed = 0): SiteReplayRun {

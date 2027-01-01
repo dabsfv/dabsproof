@@ -65,6 +65,14 @@ A check that could not verify does not stop the others. A refusal from the gate,
 
 The run does not look at the chain. A payment counts as paid when the seller's receipt says so.
 
+How long each request may take:
+
+- A request that carries a payment: 60 seconds in all.
+- A request without payment: 30 seconds in all. It also ends if 10 seconds pass while connecting, or between two parts of a reply.
+- The proof file: 10 seconds in all.
+
+A request that takes longer ends the run. There is no time limit on the run as a whole, but nothing new is sent after the authorisation file's end time. X402-01's later copy is not sent once its payment has expired, so a slow first reply can make the late replay could not verify.
+
 ## What it prints
 
 The report goes to stdout. Anything else goes to stderr. Words in capitals are filled in.
@@ -88,7 +96,12 @@ Each part of each check gives one result:
 - **could not verify**: the check could not reach a judgement.
 - **not applicable**: X402-03, when the two routes' lowest prices differ.
 
-Every result is labelled seller-facilitator: the seller's own payment service settles each payment. If that service fails, including when it is a public facilitator, the result is could not verify, never found a problem.
+Every result is labelled seller-facilitator: the seller's own payment service settles each payment. If that service fails, including when it is a public facilitator, the result is could not verify, never found a problem. That holds only if the site's reply shows the failure:
+
+- **A marked 402.** The payment terms in the `PAYMENT-REQUIRED` header have `facilitator_unavailable`, exactly, in their `error` field. X402-01, X402-03 and X402-04 show this as could not verify, never as a refusal. The marker is our own convention, and other sellers would not normally send it.
+- **A plain 402.** Any other 402 counts as a refusal, unless its receipt says the settlement is still pending, which is could not verify. So a failure can look like a refusal, and found no problem could then be wrong. That is why X402-01 and X402-03 make one ordinary payment before they show found no problem.
+
+Outside runs made before this change, on 1 January 2027, did not read the marker.
 
 X402-03's query-variants part cannot run on an outside site. Its result is always could not verify, and nothing is sent for it.
 

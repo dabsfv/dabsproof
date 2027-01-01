@@ -25,6 +25,10 @@
 // the code settlement-pending and pending: true, and its price stays counted. That includes a reply whose status
 // stopped the run, and the run still stops.
 //
+// A 402 to a paid copy whose payment terms carry core's FACILITATOR_UNAVAILABLE code, exactly, gets unavailable:
+// true on its copy, as in the loopback payment step. It is the seller's word that its payment service failed. It
+// changes no outcome, price or journal line here: the judges read the flag, and never count that copy as refused.
+//
 // The signature, the nonce and the header are never in a result, a journal line or an error, and nothing is
 // printed. Nothing from the site is in a result but a status number, the body's length and SHA-256, and one
 // of our own words for its Cache-Control header. The header itself is never kept.
@@ -32,7 +36,13 @@
 // Only the outside X402-01, X402-03 and X402-04 run modules use this file, only the paid run calls those,
 // and only the paid command reaches them.
 import { randomBytes } from 'node:crypto';
-import { type LiveSettlementLabel, RunContext, recordRequest, SETTLEMENT_PENDING } from '@dabsproof/core';
+import {
+  FACILITATOR_UNAVAILABLE,
+  type LiveSettlementLabel,
+  RunContext,
+  recordRequest,
+  SETTLEMENT_PENDING,
+} from '@dabsproof/core';
 import { authorise } from './authorise.js';
 import type { JournalHandle } from './journal.js';
 import { cacheKind } from './live-x402-04.js';
@@ -113,6 +123,8 @@ export interface SiteCopyResult {
   readonly cache: CacheWord;
   /** Always SITE_SETTLEMENT. */
   readonly settlementPath: typeof SITE_SETTLEMENT;
+  /** Present only when true: this copy got a 402 with the FACILITATOR_UNAVAILABLE code. */
+  readonly unavailable?: true;
   /** Present only when true: this copy's receipt gave the SETTLEMENT_PENDING reason code. */
   readonly pending?: true;
 }
@@ -344,10 +356,15 @@ interface Signed {
 }
 
 type Recorded = ReturnType<typeof recordRequest>;
-/** What core keeps of a reply to a paid request, or null if it cannot be recorded. */
-function recordOf(signed: Signed, status: number, responseHeaders: Readonly<Record<string, string>>, body: Uint8Array) {
+/** What core keeps of a reply, or null if it cannot be recorded. */
+function recordOf(
+  asked: Pick<Signed, 'url' | 'ctx'>,
+  status: number,
+  responseHeaders: Readonly<Record<string, string>>,
+  body: Uint8Array,
+) {
   try {
-    return recordRequest(signed.ctx, { method: 'GET', url: signed.url, status, responseHeaders, body });
+    return recordRequest(asked.ctx, { method: 'GET', url: asked.url, status, responseHeaders, body });
   } catch {
     // The payment has left, so the attempt still closes, with nothing read from the reply.
     return null;
@@ -361,6 +378,20 @@ function isPendingReceipt(record: Recorded | null): boolean {
   return s.errorReason.code === SETTLEMENT_PENDING;
 }
 const PENDING = { outcome: 'could-not-verify', code: 'settlement-pending', pending: true } as const;
+
+/** The unavailable field to spread into a result: there only for a 402 whose terms gave the code exactly. */
+const markOf = (record: Recorded | null): { readonly unavailable?: true } =>
+  record?.status === 402 && record.paymentRequired?.errorCode === FACILITATOR_UNAVAILABLE ? { unavailable: true } : {};
+
+/**
+ * The same field for an ordinary reply to a request without payment, for X402-04. Only the field is given back,
+ * never anything from the reply.
+ */
+export const markOfUnpaid = (
+  reply: Extract<SiteReply, { ok: true }>,
+  url: string,
+  ctx: RunContext,
+): { readonly unavailable?: true } => markOf(recordOf({ url, ctx }, reply.status, reply.headers, NO_BODY));
 
 /** The reply to a paid request, by the loopback payment step's rule. A test compares the two. */
 function judge(reply: SiteReply, signed: Signed): SiteCopyResult {
@@ -387,6 +418,7 @@ function judge(reply: SiteReply, signed: Signed): SiteCopyResult {
     bodyLength: record?.body?.length ?? null,
     cache: cacheWordOf(record),
     settlementPath: SITE_SETTLEMENT,
+    ...markOf(record),
   };
   // A pending settlement first: never paid and never a refusal, whatever the status or success field says.
   if (isPendingReceipt(record)) return Object.freeze({ ...facts, ...PENDING });

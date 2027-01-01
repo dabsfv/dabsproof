@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
-import { createRunContext, LiveCheckResultSchema, SETTLEMENT_PENDING } from '@dabsproof/core';
+import { createRunContext, FACILITATOR_UNAVAILABLE, LiveCheckResultSchema, SETTLEMENT_PENDING } from '@dabsproof/core';
 import { publicKeyToAddress } from '@dabsproof/evm';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -487,5 +487,56 @@ describe('a pending settlement', () => {
     };
     const [plain, flagged] = copiesOf([copy, { ...copy, pending: true }], 2, 2);
     expect([plain !== undefined && 'pending' in plain, flagged?.pending]).toEqual([false, true]);
+  });
+});
+
+describe('a marked 402: the seller says its payment service failed', () => {
+  const marked: Reply = {
+    status: 402,
+    headers: { 'PAYMENT-REQUIRED': b64({ x402Version: 2, accepts: [OPTION], error: FACILITATOR_UNAVAILABLE }) },
+  };
+  const MARKED = ['could-not-verify', 'facilitator-unavailable'];
+
+  it('the later copy is marked: not a refusal, so could not verify and no ordinary payment', async () => {
+    const s = await setUp();
+    s.state.answer = (k, n) => (k === 0 ? (n === 0 ? paid('content') : marked) : paid('working'));
+    const r = await runSiteReplayCheck(s.input);
+    expect([outcome(r, LATE), r.values, r.signed]).toEqual([MARKED, ['1000'], 1]);
+    expect(r.result.counts).toEqual({ copies: 2, sent: 2, delivered: 1, refused: 0, unclear: 1 });
+    expect([s.sentSince(), s.headers.length]).toEqual([REPLAYED, 1]);
+  });
+  it('the first copy is marked: nothing after it', async () => {
+    const s = await setUp();
+    s.state.answer = () => marked;
+    const r = await runSiteReplayCheck(s.input);
+    expect([outcome(r, LATE), r.signed]).toEqual([MARKED, 1]);
+    expect([s.sentSince(), s.headers.length]).toEqual([[ROUTE, PROOF_PATH, ROUTE], 1]);
+  });
+  it('the ordinary payment after a pass is marked', async () => {
+    const s = await setUp();
+    s.state.answer = (k, n) => (k === 0 ? (n === 0 ? paid('content') : refused) : marked);
+    const r = await runSiteReplayCheck(s.input);
+    expect([outcome(r, LATE), r.signed]).toEqual([MARKED, 2]);
+    expect([s.sentSince(), s.headers.length]).toEqual([[...REPLAYED, ...ORDINARY], 2]);
+  });
+  it('a burst with one marked copy among the refusals is not a pass', async () => {
+    const s = await setUp({ checks: ['X402-01'], ...BURST });
+    s.state.answer = (k, n) => (k === 0 && n === 0 ? paid('content') : n === 1 ? marked : refused);
+    const r = await runSiteReplayCheck({ ...s.input, burst: true });
+    expect([outcome(r, BURST_SUB), r.signed]).toEqual([MARKED, 1]);
+    expect([s.sentSince(), s.headers.length]).toEqual([BURSTED, 1]);
+  });
+  it('the flag is handed to the judge only when true', () => {
+    const copy: SiteCopyResult = {
+      outcome: 'payment-refused',
+      status: 402,
+      code: null,
+      bodySha256: null,
+      bodyLength: null,
+      cache: 'none',
+      settlementPath: 'seller-facilitator',
+    };
+    const [plain, flagged] = copiesOf([copy, { ...copy, unavailable: true }], 2, 2);
+    expect([plain !== undefined && 'unavailable' in plain, flagged?.unavailable]).toEqual([false, true]);
   });
 });

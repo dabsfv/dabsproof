@@ -16,7 +16,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
-import { createRunContext, lintWording, type RunContext, recordRequest, SETTLEMENT_PENDING } from '@dabsproof/core';
+import {
+  createRunContext,
+  FACILITATOR_UNAVAILABLE,
+  lintWording,
+  type RunContext,
+  recordRequest,
+  SETTLEMENT_PENDING,
+} from '@dabsproof/core';
 import { publicKeyToAddress } from '@dabsproof/evm';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
@@ -1257,5 +1264,64 @@ describe('a pending settlement', () => {
       false,
       false,
     ]);
+  });
+});
+
+describe('a marked 402: the seller says its payment service failed', () => {
+  const termsWith = (error: unknown) => ({
+    'PAYMENT-REQUIRED': b64({ x402Version: 2, accepts: [option()], error }),
+  });
+  const REPLIES: [string, PaidReply, true | undefined][] = [
+    ['the marker in a 402’s payment terms', { status: 402, headers: termsWith(FACILITATOR_UNAVAILABLE) }, true],
+    ['another code', { status: 402, headers: termsWith('verify_failed') }, undefined],
+    ['capitals', { status: 402, headers: termsWith(FACILITATOR_UNAVAILABLE.toUpperCase()) }, undefined],
+    ['a longer code', { status: 402, headers: termsWith(`${FACILITATOR_UNAVAILABLE}_x`) }, undefined],
+    ['a code that is not text', { status: 402, headers: termsWith([FACILITATOR_UNAVAILABLE]) }, undefined],
+    ['the marker in the body only', { status: 402, body: `{"error":"${FACILITATOR_UNAVAILABLE}"}` }, undefined],
+    ['terms that cannot be read', { status: 402, headers: { 'PAYMENT-REQUIRED': 'not base64!' } }, undefined],
+    ['the marker with a 404', { status: 404, headers: termsWith(FACILITATOR_UNAVAILABLE) }, undefined],
+    [
+      'the marker beside a pending receipt',
+      {
+        status: 402,
+        headers: {
+          ...termsWith(FACILITATOR_UNAVAILABLE),
+          ...receipt({ success: false, errorReason: SETTLEMENT_PENDING }),
+        },
+      },
+      true,
+    ],
+  ];
+  it.each(REPLIES)('%s: the same answer as the loopback payment step', async (_name, reply, expected) => {
+    const s = await setUp();
+    s.state.paid = () => reply;
+    const r = await paySite(s.input);
+    const copy = r.ok ? r.copies[0] : undefined;
+    const headers = Object.fromEntries(Object.entries(reply.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
+    const body = new TextEncoder().encode(reply.body ?? '');
+    const terms = { 'payment-required': b64({ x402Version: 2, accepts: [option()] }) };
+    loopback.replies = [
+      { ok: true, status: 402, headers: terms, body: new Uint8Array(0) },
+      { ok: true, status: reply.status, headers, body },
+    ];
+    const l = await payOnce({ ...loopbackInput(s.input), att: 1 });
+    if (!l.ok || copy === undefined) throw new Error('no result');
+    expect([copy.outcome, copy.status, copy.code, copy.unavailable, copy.pending]).toEqual([
+      l.outcome,
+      l.status,
+      l.reason,
+      l.unavailable,
+      l.pending,
+    ]);
+    // There only when true.
+    expect([copy.unavailable, 'unavailable' in copy]).toEqual([expected, expected === true]);
+  });
+  it('it changes no journal line, price or stop, and the marker is not in the journal', async () => {
+    const s = await setUp();
+    s.state.paid = () => ({ status: 402, headers: termsWith(FACILITATOR_UNAVAILABLE) });
+    const r = await paySite(s.input);
+    expect([r.ok && r.value, reservedSpend(s.target), await next(s.target)]).toEqual(['1000', '1000', 'ok']);
+    expect(s.lines().at(-1)).toMatchObject({ ev: 'outcome', result: 'payment-refused', status: 402 });
+    expect(s.journalText().includes(FACILITATOR_UNAVAILABLE)).toBe(false);
   });
 });

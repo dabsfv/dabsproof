@@ -25,6 +25,7 @@ import type { ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FACILITATOR_UNAVAILABLE } from '@dabsproof/core';
 import { publicKeyToAddress } from '@dabsproof/evm';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -569,6 +570,11 @@ describe('the page', () => {
       'The run does not look at the chain.',
       'It covers only what was tried, in this run, on these routes.',
       'If that service fails, including when it is a public facilitator, the result is could not verify, never found a problem.',
+      'A request that carries a payment: 60 seconds in all.',
+      'A request without payment: 30 seconds in all.',
+      `have \`${FACILITATOR_UNAVAILABLE}\`, exactly, in their \`error\` field. X402-01, X402-03 and X402-04 show this as could not verify, never as a refusal.`,
+      'So a failure can look like a refusal, and found no problem could then be wrong.',
+      'Outside runs made before this change, on 1 January 2027, did not read the marker.',
       "X402-03's query-variants part cannot run on an outside site.",
       'Exit code 0 does not show that the site has no problems.',
       'The payments for each check are: X402-01, 2; X402-03, 4; X402-04, 1. All three make 7.',

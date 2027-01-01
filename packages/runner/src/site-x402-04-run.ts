@@ -10,9 +10,11 @@
 // proof. A payment that was not paid has no request without payment after it, so that run sends one fewer.
 //
 // It judges with the loopback check's own judge, from what the payment step's copy result already holds: the
-// status, the body's SHA-256 and length, the cache word and, only when true, the pending flag. No header is read
-// here, and the unpaid reply's body goes only to core's digest. A refusal, a payment that was not paid, an outage
-// or anything unclear is could-not-verify with a code, never found-no-problem. Every row carries SITE_SETTLEMENT.
+// status, the body's SHA-256 and length, the cache word and, each only when true, the unavailable and pending
+// flags. No header is read here, and the unpaid reply's body goes only to core's digest. The payment step reads
+// whether the unpaid reply was a 402 marked unavailable, which is never a refusal. A payment that was not paid, an
+// outage or anything unclear is could-not-verify with a code, never found-no-problem. Every row carries
+// SITE_SETTLEMENT.
 //
 // Only the paid run calls this, and only the paid command reaches it.
 import { bodyDigest, type RunContext } from '@dabsproof/core';
@@ -25,7 +27,7 @@ import {
   type UnpaidSummary,
 } from './live-x402-04.js';
 import { authorisationOf, checkListed, getFromSite, requestsSent, type SiteTarget } from './site-gate.js';
-import { paySite, SITE_SETTLEMENT, type SiteCopyResult } from './site-pay.js';
+import { markOfUnpaid, paySite, SITE_SETTLEMENT, type SiteCopyResult } from './site-pay.js';
 
 const CHECK = 'X402-04';
 
@@ -70,6 +72,7 @@ export function paidSummaryOf(copy: SiteCopyResult | undefined): PaidSummary {
     cacheUnreadable: cache === 'unreadable',
     bodySha256: copy.bodySha256,
     bodyLength: copy.bodyLength,
+    ...(copy.unavailable === true ? { unavailable: copy.unavailable } : {}),
     ...(copy.pending === true ? { pending: copy.pending } : {}),
   };
 }
@@ -97,7 +100,11 @@ function notRun(checkVersion: number, reason: string, signed: boolean): SiteCach
 }
 
 /** The one request without payment, through the gate. Sent only if the gate counted it. */
-async function askUnpaid(target: SiteTarget, url: string): Promise<{ unpaid: UnpaidSummary; code: string | null }> {
+async function askUnpaid(
+  target: SiteTarget,
+  url: string,
+  ctx: RunContext,
+): Promise<{ unpaid: UnpaidSummary; code: string | null }> {
   const before = requestsSent(target);
   const reply = await getFromSite(target, url);
   if (!reply.ok) {
@@ -105,7 +112,8 @@ async function askUnpaid(target: SiteTarget, url: string): Promise<{ unpaid: Unp
     return { unpaid, code: reply.code };
   }
   const { sha256, length } = bodyDigest(reply.body);
-  return { unpaid: { sent: true, status: reply.status, bodySha256: sha256, bodyLength: length }, code: null };
+  const facts = { sent: true, status: reply.status, bodySha256: sha256, bodyLength: length };
+  return { unpaid: { ...facts, ...markOfUnpaid(reply, url, ctx) }, code: null };
 }
 
 /** X402-04 on the first listed route. Never throws. */
@@ -133,7 +141,7 @@ export async function runSiteCacheCheck(input: SiteCacheInput): Promise<SiteCach
     if (!paid.ok) return notRun(checkVersion, paid.code, paid.signed);
     const copy = paid.copies[0];
     const summary = paidSummaryOf(copy);
-    const after = summary.paid ? await askUnpaid(target, url) : null;
+    const after = summary.paid ? await askUnpaid(target, url, ctx) : null;
     const facts = { checkVersion, settlementPath: SITE_SETTLEMENT, paid: summary };
     return Object.freeze({
       paidHeaders: judgePaidHeaders(facts),

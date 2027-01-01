@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
-import { createRunContext, LiveCheckResultSchema, SETTLEMENT_PENDING } from '@dabsproof/core';
+import { createRunContext, FACILITATOR_UNAVAILABLE, LiveCheckResultSchema, SETTLEMENT_PENDING } from '@dabsproof/core';
 import { publicKeyToAddress } from '@dabsproof/evm';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -473,6 +473,51 @@ describe('a pending settlement', () => {
       }) as unknown as SitePayResult;
     for (const of of [paidOf, (r: SitePayResult) => crossOf(r, true)]) {
       expect(['pending' in of(result({})), of(result({ pending: true })).pending]).toEqual([false, true]);
+    }
+  });
+});
+
+describe('a marked 402: the seller says its payment service failed', () => {
+  const marked: Reply = {
+    status: 402,
+    headers: {
+      'PAYMENT-REQUIRED': b64({ x402Version: 2, accepts: [optionAt('1000')], error: FACILITATOR_UNAVAILABLE }),
+    },
+  };
+  const first = paid('first content');
+  /** Payment n is marked; the ones before it are as in a pass. What was sent, up to that payment. */
+  const CASES = [
+    { name: '(a)', before: [], sent: [...A] },
+    { name: '(b)', before: [first], sent: [...A, ...A] },
+    { name: 'the cross-route copy (c)', before: [first, first], sent: [...A, ...A, ...C] },
+    { name: 'the ordinary payment (d)', before: [first, first, refused], sent: [...A, ...A, ...C, ...D] },
+  ];
+  it.each(CASES)('$name is marked: could not verify, never a refusal, and nothing after it', async (c) => {
+    const s = await setUp();
+    s.state.paid = (n) => c.before[n] ?? marked;
+    const r = await runSiteRouteCheck(s.input);
+    const made = c.before.length + 1;
+    expect([crossOutcome(r), queryRow(r)]).toEqual([['could-not-verify', 'facilitator-unavailable'], LEFT_OUT]);
+    expect([r.signed, s.sentSince(), s.payments.length]).toEqual([made, c.sent, made]);
+  });
+  it('a marked cross-route copy is counted as unclear, not refused', async () => {
+    const s = await setUp();
+    s.state.paid = (n) => [first, first][n] ?? marked;
+    const r = await runSiteRouteCheck(s.input);
+    expect(r.crossRoute.counts).toEqual({ copies: 3, sent: 3, delivered: 2, refused: 0, unclear: 1 });
+  });
+  it('the flag is handed to the judge only when true', () => {
+    const copy = { outcome: 'payment-refused', status: 402, code: null, bodySha256: null } as const;
+    const result = (change: object) =>
+      ({
+        ok: true,
+        fp: 'fp1:x',
+        value: '1000',
+        journaled: true,
+        copies: [{ ...copy, ...change }],
+      }) as unknown as SitePayResult;
+    for (const of of [paidOf, (r: SitePayResult) => crossOf(r, true)]) {
+      expect(['unavailable' in of(result({})), of(result({ unavailable: true })).unavailable]).toEqual([false, true]);
     }
   });
 });

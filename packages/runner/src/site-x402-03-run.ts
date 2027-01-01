@@ -13,8 +13,9 @@
 // is then asked once. Only if it gives found-no-problem (the second route refused (c) with a 402, and nothing
 // before that was unclear) is (d) sent: an ordinary payment to the second route. That verdict stays only if
 // (d) is paid; otherwise the refusal could have been an outage, and the row says working-payment-failed, or
-// settlement-pending if (d)'s receipt said its settlement was still pending. That is the only change made to the
-// judge's verdict. Nothing is retried, so there are 4 payments at most.
+// settlement-pending if (d)'s receipt said its settlement was still pending, or facilitator-unavailable if (d)'s
+// 402 was marked. That is the only change made to the judge's verdict. Nothing is retried, so there are 4 payments
+// at most.
 //
 // The plan's X402-03 row counts, for a run of this check alone: 6 requests to the first route (the
 // preflight's one, then for (a) and (b) each a request for the terms and the paid request, then for (c) the
@@ -27,9 +28,10 @@
 // payment of the run uses: the journal refuses a number that is used again, and the payment is then not made.
 //
 // It judges with the loopback check's own cross-route judge, from the copy results' status, paid outcome, body
-// digest and, only when true, the pending flag. No header is read here. A refusal, a payment that was not paid,
-// an outage or anything unclear is could-not-verify with a code, never found-no-problem; found-a-problem comes
-// only from the judge. Every row carries SITE_SETTLEMENT.
+// digest and, each only when true, the payment step's unavailable and pending flags. A 402 marked unavailable is
+// never a refusal. No header is read here. A payment that was not paid, an outage or anything unclear is
+// could-not-verify with a code, never found-no-problem; found-a-problem comes only from the judge. Every row
+// carries SITE_SETTLEMENT.
 //
 // Only the paid run calls this, and only the paid command reaches it.
 import type { LiveCheckResult, RunContext } from '@dabsproof/core';
@@ -115,6 +117,7 @@ export function paidOf(r: SitePayResult): PaidCopySummary {
     status: copy.status,
     bodySha256: copy.bodySha256,
     bodyLength: copy.bodyLength,
+    ...(copy.unavailable === true ? { unavailable: copy.unavailable } : {}),
     ...(copy.pending === true ? { pending: copy.pending } : {}),
   };
 }
@@ -128,6 +131,7 @@ export function crossOf(r: SitePayResult, sent: boolean): CrossSummary {
     paid: copy?.outcome === 'paid',
     bodySha256: copy?.bodySha256 ?? null,
     bodyLength: copy?.bodyLength ?? null,
+    ...(copy?.unavailable === true ? { unavailable: copy.unavailable } : {}),
     ...(copy?.pending === true ? { pending: copy.pending } : {}),
   };
 }
@@ -187,8 +191,9 @@ export async function runSiteRouteCheck(input: SiteRouteInput): Promise<SiteRout
     // Only this verdict rests on the working payment: an outage can look like a refusal.
     if (judged.outcome === 'found-no-problem') {
       const working = paidOf(await pay(second.url, 3));
-      // A pending payment is not a failed one, and not a paid one.
-      const note = working.pending === true ? 'settlement-pending' : 'working-payment-failed';
+      // A pending payment is not a failed one, and not a paid one. A marked one is not a plain refusal.
+      const failed = working.unavailable === true ? 'facilitator-unavailable' : 'working-payment-failed';
+      const note = working.pending === true ? 'settlement-pending' : failed;
       if (!working.paid) crossRoute = Object.freeze({ ...judged, outcome: 'could-not-verify', note });
     }
     return Object.freeze({

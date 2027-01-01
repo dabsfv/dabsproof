@@ -317,6 +317,29 @@ describe('X402-04: a marked paid request (the seller said its payment service ga
   });
 });
 
+describe('X402-04.unpaid-after-paid: a marked request without payment', () => {
+  it('a marked 402 is facilitator-unavailable and counted as unclear, never a refusal', () => {
+    const r = judgeUnpaidAfterPaid({ ...BASE, paid: paid(), unpaid: unpaid({ unavailable: true }) });
+    shapeOf(r, 'X402-04.unpaid-after-paid');
+    expect([r.outcome, r.note]).toEqual(['could-not-verify', 'facilitator-unavailable']);
+    expect(r.counts).toEqual({ copies: 2, sent: 2, delivered: 1, refused: 0, unclear: 1 });
+  });
+  it('what is known about the paid request still comes first', () => {
+    const u = unpaid({ unavailable: true });
+    const noteFor = (p: PaidSummary) => judgeUnpaidAfterPaid({ ...BASE, paid: p, unpaid: u }).note;
+    expect([noteFor(paid({ paid: false, status: 402 })), noteFor(paid({ pending: true }))]).toEqual([
+      'first-not-paid',
+      'settlement-pending',
+    ]);
+  });
+  it('a flag that is anything but true is input-invalid', () => {
+    for (const unavailable of [false, 'yes', 1, null]) {
+      const u = { ...unpaid(), unavailable };
+      expect(judgeUnpaidAfterPaid({ ...BASE, paid: paid(), unpaid: u }).note).toBe('input-invalid');
+    }
+  });
+});
+
 describe('X402-04 verdicts: input and result', () => {
   const throwing = Object.defineProperty({ ...BASE, unpaid: unpaid() }, 'paid', {
     enumerable: true,
