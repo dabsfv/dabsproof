@@ -3,7 +3,9 @@
 // carrying a payment that names the run's own payer address and whose signature has the right form but was
 // made by nobody. The sender gets that address and the policy, never a key: the policy lets it name the same
 // entry of the seller's terms as the ordinary payment would, and send nothing if there is none. Nothing is
-// signed for those two and nothing can settle from them. Then, only if that payment was refused cleanly (a
+// signed for those two. For a payer with no contract code, a facilitator that checks who signed refuses that
+// payment. For a payer with contract code it may be able to settle, and this run would then not count it as
+// spent or journal it; the run does not look for code. Then, only if that payment was refused cleanly (a
 // 402 without the facilitator-unavailable code) or got a 2xx, ONE ordinary payment to the same route through
 // payOnce, on the caller's budget and paid budget: after a refusal, to see that the route still takes good
 // payments, as the outside runs do; after a 2xx, to see what the paid content is, so that the two replies can

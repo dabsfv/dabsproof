@@ -3,7 +3,9 @@
 //   1. the two requests of badSignatureGet: one without payment for the terms, then one carrying a
 //      payment that names the run's own payer address and whose signature has the right form but was
 //      made by nobody (the sender gets that address and the policy, never a key; the policy lets it name
-//      the entry the ordinary payment would choose; nothing is signed or settled for these two);
+//      the entry the ordinary payment would choose; nothing is signed for these two; for a payer with
+//      contract code, which this run does not look for, that payment may be able to settle, and it would
+//      then not be counted as spent or journalled);
 //   2. payUnderOnce: its own request without payment, then ONE payment correctly made for
 //      OWN_TERMS_UNDERPAY base units, less than the route asks;
 //   3. only if at least one of those two payments was refused cleanly (a 402 without the

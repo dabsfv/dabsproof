@@ -9,10 +9,11 @@
 // What the verdict means, and what it does not. Since version 4 a 2xx for the bad payment is not a problem on
 // its own: a seller can answer 200 with an error in the body and have served nothing. It is a problem only if
 // its body is the same as the paid reply to the ordinary payment, by SHA-256 digest and length: then the
-// seller gave a payment that was never going to settle the same reply as the paid one. A 2xx with any other content,
-// or beside an ordinary payment that was not paid, is could-not-verify (success-not-matched), and an empty one
-// is reply-unclear. A receipt on the reply is not among this part's facts, so it changes nothing, on a 2xx or on
-// a 402.
+// seller gave a payment whose signature nobody made the same reply as the paid one. For a payer with contract
+// code, which nothing here looks for, that payment may be able to settle, and the seller may then have done
+// nothing wrong. A 2xx with any other content, or beside an ordinary payment that was not paid, is
+// could-not-verify (success-not-matched), and an empty one is reply-unclear. A receipt on the reply is not
+// among this part's facts, so it changes nothing, on a 2xx or on a 402.
 //
 // A 402 means something only if the route still takes good payments, so a clean 402 is no problem only when
 // the ordinary payment after it was paid; if that one was not paid, a refusal cannot be told apart from an

@@ -100,6 +100,21 @@ describe('check pages', () => {
     expect(page.includes('the seller returned the paid content')).toBe(false);
   });
 
+  it('the X402-09 page says what may go wrong when the test wallet has contract code', () => {
+    const page = read('docs/checks/x402-09.md').replace(/\s+/g, ' ');
+    for (const text of [
+      'no contract code at its address, and it does not look',
+      'With a wallet that has contract code, a result may be wrong either way',
+      'may find a problem on a seller that did nothing wrong, or find no problem although the fault is there',
+      'The payment with the made-up signature may also be able to settle',
+      'the run would not count it as spent and would not write it to its journal',
+      'None of this has been run',
+      'use a fresh wallet with no contract code',
+    ]) {
+      expect(page.includes(text), text).toBe(true);
+    }
+  });
+
   it('the security policy and the contributing page say what they must, and hold nothing forbidden', () => {
     const security = read('SECURITY.md');
     expect(security.includes('](docs/threat-model.md)')).toBe(true);

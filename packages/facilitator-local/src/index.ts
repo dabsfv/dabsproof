@@ -121,7 +121,9 @@ export async function startLocalFacilitator(
     {
       address: account,
       readContract: (args) => client.readContract(args as Parameters<typeof client.readContract>[0]),
-      // Plain signatures only, checked here by recovery: a payer with code on chain is refused.
+      // The signer type requires this function, but the installed @x402/evm 2.31.0 never calls it, so it
+      // decides nothing here. That package checks the signature itself: by recovery for a payer with no code,
+      // and by asking the payer's contract for one with code, which is therefore not refused for its code.
       verifyTypedData: async (args) => {
         try {
           const code = await client.getCode({ address: args.address });

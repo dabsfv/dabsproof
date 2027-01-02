@@ -17,12 +17,15 @@
 //
 // NOTHING here signs anything: no key is read, made or given, only the address and the policy, and no signing,
 // plan-checking, key-reading or payment module is imported (the isolation test pins the imports). The
-// signature recovers to some other address, not the payer's, so a facilitator that checks it refuses the
-// payment, and no transfer can follow from it. The payment is still treated as a bearer credential: the
-// whole header, the signature, the nonce and the payer are registered with core as secrets before the
-// payment is sent, and the reply goes straight to core's recordRequest. Only fixed facts leave this file:
-// whether each request was sent, the two statuses, the second body's SHA-256 digest and length, and, only
-// when true, that the second reply was a 402 carrying core's FACILITATOR_UNAVAILABLE code. It never throws.
+// signature recovers to some other address, not the payer's, so for a payer with no contract code a
+// facilitator that checks who signed refuses the payment. A payer with contract code may be different: its
+// contract may be asked about the signature instead, and if it accepts, the payment may be able to settle.
+// This file does not look for code, and nothing here would count that payment as spent. Whoever the payer
+// is, the payment is treated as a bearer credential: the whole header, the signature, the nonce and the
+// payer are registered with core as secrets before the payment is sent, and the reply goes straight to
+// core's recordRequest. Only fixed facts leave this file: whether each request was sent, the two statuses,
+// the second body's SHA-256 digest and length, and, only when true, that the second reply was a 402 carrying
+// core's FACILITATOR_UNAVAILABLE code. It never throws.
 // Only the X402-09 run modules call this.
 import { randomBytes } from 'node:crypto';
 import { FACILITATOR_UNAVAILABLE, recordRequest } from '@dabsproof/core';
