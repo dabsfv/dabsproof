@@ -33,6 +33,7 @@ import {
   ignoreQueryBinding,
   SIGNATURE_FORM_CONFLICT,
   serveRepeatPayment,
+  serveSettledCopies,
   serveUnpaidAfterPaid,
   settleAfterServing,
   sharedPayTo,
@@ -44,6 +45,7 @@ import {
 } from '../lib/mode.js';
 import { decideOnForm, PAID_ON_FORM } from '../lib/paid.js';
 import { REPEAT_PAYMENT_KEY } from '../lib/repeat-payment.js';
+import { SETTLED_COPIES_KEY } from '../lib/settled-copies.js';
 import { CURVE_ORDER, hasSignatureForm } from '../lib/signature-form.js';
 import { UNPAID_REPLAY_KEY } from '../lib/unpaid-replay.js';
 
@@ -70,6 +72,7 @@ const OTHERS = [
   ['DEMO_TERMS_SOURCE', 'payment', true],
   ['DEMO_HEADER_MIX', 'split', true],
   ['DEMO_HEADER_MIX', 'both', true],
+  ['DEMO_SETTLED_COPIES', 'serve', true],
 ].map(([name, word, refused]) => ({ name, word, refused, env: { [name]: word } }));
 const ALLOWED = OTHERS.filter((o) => !o.refused);
 const REFUSED = OTHERS.filter((o) => o.refused);
@@ -87,7 +90,8 @@ const clearSwitches = () => {
   }
 };
 const resetState = () => {
-  for (const key of [PUBLIC_GATE_KEY, UNPAID_REPLAY_KEY, REPEAT_PAYMENT_KEY]) delete globalThis[key];
+  for (const key of [PUBLIC_GATE_KEY, UNPAID_REPLAY_KEY, REPEAT_PAYMENT_KEY, SETTLED_COPIES_KEY])
+    delete globalThis[key];
 };
 
 afterEach(() => {
@@ -123,8 +127,9 @@ describe('DEMO_SIGNATURE_CHECK', () => {
       termsFromPayment(ON),
       ignoreLegacyHeader(ON),
       firstOfJoinedHeader(ON),
+      serveSettledCopies(ON),
       headerMix(ON),
-    ]).toEqual(['default', ...Array(11).fill(false), null]);
+    ]).toEqual(['default', ...Array(12).fill(false), null]);
   });
 });
 

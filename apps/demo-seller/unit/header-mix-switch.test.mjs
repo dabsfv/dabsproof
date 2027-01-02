@@ -71,6 +71,7 @@ const clearSwitches = () => {
   for (const [name] of EARLIER) vi.stubEnv(name, undefined);
   vi.stubEnv('DEMO_HEADER_MIX', undefined);
   vi.stubEnv('DEMO_SIGNATURE_CHECK', undefined);
+  vi.stubEnv('DEMO_SETTLED_COPIES', undefined);
   vi.stubEnv('DEMO_PUBLIC_FACILITATOR', undefined);
   vi.stubEnv('DEMO_FACILITATOR_URL', undefined);
 };

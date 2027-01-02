@@ -225,6 +225,7 @@ export function headerMix(env = process.env) {
 //   DEMO_VERIFY_READ=status        refused: the two read the settle reply, and give a receipt, differently.
 //   DEMO_TERMS_SOURCE=payment      refused: one settles on the payment's terms, the other on the route's.
 //   DEMO_HEADER_MIX=split or both  refused: its path verifies and settles without the check of form.
+//   DEMO_SETTLED_COPIES=serve      refused: it serves only on a settlement that succeeded.
 // A refused combination stops the server at start-up (lib/start-check.js). /api/paid refuses it as well, with
 // a 503. Both give SIGNATURE_FORM_CONFLICT and nothing else.
 
@@ -246,6 +247,64 @@ export function signatureFormConflict(env = process.env) {
       serveRepeatPayment(env) ||
       verifyReadsStatusOnly(env) ||
       termsFromPayment(env) ||
+      headerMix(env) !== null ||
+      serveSettledCopies(env))
+  );
+}
+
+// One more test-only switch, for the burst of the replay check (X402-01.burst): DEMO_SETTLED_COPIES=serve,
+// exactly. Only /api/paid reads it, per request; off by default; never set by the seller itself; never
+// logged, printed or sent; not allowed with the public facilitator (lib/facilitator.js refuses that, as
+// public-facilitator-weakened). /api/paid then verifies and settles a payment once, before it serves
+// anything, and answers every copy of that payment, copies arriving at the same time included, with the
+// content and the one receipt of that settlement (lib/settled-copies.js). This is the weakened behaviour the
+// check must find: one payment, settled once, buys the content many times. A payment that does not settle
+// gets the usual 402, and a later copy of it is asked about again. By default every copy goes to the
+// facilitator, which refuses a payment that was already used.
+//
+// With each other switch:
+//   DEMO_MODE=weakened             both apply: the cache header is left out.
+//   DEMO_PAYTO=shared              both apply: /api/paid's own address does not change.
+//   DEMO_PAYMENT_CHECK=strict      both apply: each copy is compared with the route's terms first.
+//   DEMO_QUERY_BINDING=ignore      no difference: /api/paid does not read that switch.
+//   DEMO_LEGACY_HEADER=ignore      both apply: that one picks the payment to read.
+//   DEMO_DUPLICATE_HEADER=first    both apply, in the same way.
+//   DEMO_FACILITATOR_ERROR=paid    refused: it serves with no settlement.
+//   DEMO_SETTLE_ORDER=after        refused: it serves before the settlement.
+//   DEMO_UNPAID_AFTER_PAID=serve   refused: it is a second way to serve again after one payment.
+//   DEMO_REPEAT_PAYMENT=serve      refused: it serves a copy with no receipt.
+//   DEMO_VERIFY_READ=status        refused: it serves on a settle reply that does not say it succeeded.
+//   DEMO_TERMS_SOURCE=payment      refused: it settles on the payment's terms, not the route's.
+//   DEMO_HEADER_MIX=split or both  refused: its path settles each request by itself.
+//   DEMO_SIGNATURE_CHECK=form      refused, by the list above, with that list's code.
+// A refused combination stops the server at start-up (lib/start-check.js). /api/paid refuses it as well, with
+// a 503. Both give SETTLED_COPIES_CONFLICT and nothing else.
+
+export const SERVE_COPIES = 'serve';
+/** The one code for a refused combination; it names no switch and no value. */
+export const SETTLED_COPIES_CONFLICT = 'settled-copies-combination';
+
+/** true only when DEMO_SETTLED_COPIES is exactly "serve"; any other value, or none, gives false. */
+export function serveSettledCopies(env = process.env) {
+  return env?.DEMO_SETTLED_COPIES === SERVE_COPIES;
+}
+
+/** true only when DEMO_SETTLED_COPIES=serve is on together with a switch it is refused with (the list above). */
+export function settledCopiesConflict(env = process.env) {
+  return (
+    serveSettledCopies(env) &&
+    (facilitatorErrorIsPaid(env) ||
+      settleAfterServing(env) ||
+      serveUnpaidAfterPaid(env) ||
+      serveRepeatPayment(env) ||
+      verifyReadsStatusOnly(env) ||
+      termsFromPayment(env) ||
       headerMix(env) !== null)
   );
+}
+
+/** The code for the combination of switches that is refused, or null if they may be used together. */
+export function refusedSwitches(env = process.env) {
+  if (signatureFormConflict(env)) return SIGNATURE_FORM_CONFLICT;
+  return settledCopiesConflict(env) ? SETTLED_COPIES_CONFLICT : null;
 }

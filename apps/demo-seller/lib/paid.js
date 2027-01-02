@@ -94,11 +94,11 @@ export function paymentResourceProblem(headerValue, expectedUrl) {
 }
 
 /**
- * For the test-only switch DEMO_REPEAT_PAYMENT=serve (lib/mode.js): the SHA-256, in hex, of the salt
- * and the payment's decoded authorization.from, nonce and validBefore, so the same payment gives the
- * same digest and any other payment, or another salt, gives another. The salt must be non-empty text;
- * from and nonce must be non-empty text; validBefore must be non-empty text or a whole number. Anything
- * it cannot read gives null. Only this digest leaves the function: the header, its payload and the nonce
+ * For the test-only switches DEMO_REPEAT_PAYMENT=serve and DEMO_SETTLED_COPIES=serve (lib/mode.js): the
+ * SHA-256, in hex, of the salt and the payment's decoded authorization.from, nonce and validBefore, so the
+ * same payment gives the same digest and any other payment, or another salt, gives another. The salt must
+ * be non-empty text; from and nonce must be non-empty text; validBefore must be non-empty text or a whole
+ * number. Anything it cannot read gives null. Only this digest leaves the function: the header, its payload and the nonce
  * are never returned, logged or stored. It checks no signature, calls nothing and never throws.
  */
 export function paymentFingerprint(headerValue, salt) {

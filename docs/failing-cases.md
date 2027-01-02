@@ -42,7 +42,7 @@ change.
 
 | Check and part | Failing case built and pinned | Tests | Seller setting | Not covered |
 | --- | --- | --- | --- | --- |
-| `X402-01.burst` | yes | `packages/runner/test/x402-01-settle-after.fork.test.mjs`; usual seller: `packages/runner/test/x402-01.fork.test.mjs` | Serves after the facilitator's check and settles 2 seconds later (`DEMO_SETTLE_ORDER=after`) | One planted fault only. The test pins the result and its reason, not how many copies were served. A seller that settles before serving but keeps no record of used payments is not built. |
+| `X402-01.burst` | yes | `packages/runner/test/x402-01-settle-after.fork.test.mjs`; usual seller: `packages/runner/test/x402-01.fork.test.mjs`; second failing case: `packages/runner/test/x402-01-settled-copies.fork.test.mjs` | Serves after the facilitator's check and settles 2 seconds later (`DEMO_SETTLE_ORDER=after`). In the second failing case, settles a payment once, then serves every copy of it with that one receipt (`DEMO_SETTLED_COPIES=serve`) | Two planted faults only. The first failing case pins the result and its reason, not how many copies were served. A seller that settles before serving but keeps no record of used payments is not built. |
 | `X402-01.late-replay` | yes | `packages/runner/test/x402-01-repeat-payment.fork.test.mjs`; usual seller: `packages/runner/test/x402-01.fork.test.mjs` | Serves a payment it has already been paid with again (`DEMO_REPEAT_PAYMENT=serve`) | One repeat, sent straight after the paid copy. How a facilitator's settle answers a repeated payment. |
 | `X402-02.code-order` | no | none | none | Not built. No check reads a seller's code for this. |
 | `X402-02.balance-race` | yes | `packages/runner/test/x402-02.fork.test.mjs`, both cases | Serves before it settles (`DEMO_SETTLE_ORDER=after`), with a buyer wallet funded for one payment | The same planted fault as the burst row. Never run with a public facilitator. |
@@ -75,7 +75,8 @@ A test that is built has not always been run. Of the yes rows:
 - X402-05 duplicate header and legacy header, and X402-06, both parts: run on every change to the repository.
 - X402-01 burst and late replay, X402-02 balance race, X402-03 cross-route and query variants, and X402-04
   paid headers and unpaid after paid: the tests for these rows ran and passed on 20 December 2026, on a local
-  copy of the test network. See [the record of those runs](fork-runs-2026-12-20.md).
+  copy of the test network. See [the record of those runs](fork-runs-2026-12-20.md). The second failing case for
+  X402-01 burst was built after those runs, and no run of it is recorded here yet.
 - X402-03 cross-route and X402-04 paid headers: the failing case also matched on 7 December 2026, in
   [the November comparison](repro-nov-2026-12-07.md).
 - X402-09 invalid signature: the two tests in this row's first file ran and passed on 20 December 2026, on a

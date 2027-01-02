@@ -11,16 +11,17 @@
 // The public address is a constant here and is never read from the environment: the setting can only
 // say "use this one", never name another. Both settings at once are refused (facilitator-ambiguous), and
 // so is the public one together with a test-only switch that changes what the seller asks its facilitator
-// (DEMO_SETTLE_ORDER=after, DEMO_FACILITATOR_ERROR=paid, DEMO_VERIFY_READ=status, DEMO_TERMS_SOURCE=payment
-// or DEMO_SIGNATURE_CHECK=form) or how it reads the payment header (DEMO_LEGACY_HEADER=ignore or
-// DEMO_DUPLICATE_HEADER=first, which are lenient choices kept as controls, not faults):
-// public-facilitator-weakened. DEMO_HEADER_MIX is refused with the public address by /api/paid itself, as
+// (DEMO_SETTLE_ORDER=after, DEMO_FACILITATOR_ERROR=paid, DEMO_VERIFY_READ=status, DEMO_TERMS_SOURCE=payment,
+// DEMO_SIGNATURE_CHECK=form or DEMO_SETTLED_COPIES=serve) or how it reads the payment header
+// (DEMO_LEGACY_HEADER=ignore or DEMO_DUPLICATE_HEADER=first, which are lenient choices kept as controls, not
+// faults): public-facilitator-weakened. DEMO_HEADER_MIX is refused with the public address by /api/paid itself, as
 // only that route reads it. DEMO_ORIGIN is checked by the routes before this, as before. A refusal carries
 // a code only, never the value given.
 import {
   facilitatorErrorIsPaid,
   firstOfJoinedHeader,
   ignoreLegacyHeader,
+  serveSettledCopies,
   settleAfterServing,
   signatureFormOnly,
   termsFromPayment,
@@ -51,6 +52,7 @@ export function configuredFacilitator(env) {
     verifyReadsStatusOnly(env) ||
     termsFromPayment(env) ||
     signatureFormOnly(env) ||
+    serveSettledCopies(env) ||
     ignoreLegacyHeader(env) ||
     firstOfJoinedHeader(env);
   if (weakened) return { ok: false, code: 'public-facilitator-weakened' };

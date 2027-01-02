@@ -59,6 +59,12 @@ const PINS: Record<string, { failing: Pin; usual: Pin; second?: Pin }> = {
       title: 'burst: ten copies of one payment give one delivery and nine 402s (found-no-problem)',
       pattern: /outcome: 'found-no-problem'/,
     },
+    second: {
+      file: `${T}x402-01-settled-copies.fork.test.mjs`,
+      title:
+        'burst, seller settles once and serves every copy with that receipt: the burst finds a problem (found-a-problem)',
+      pattern: /outcome: 'found-a-problem'/,
+    },
   },
   'X402-01.late-replay': {
     failing: {

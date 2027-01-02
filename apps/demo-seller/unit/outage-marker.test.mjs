@@ -124,6 +124,7 @@ beforeEach(() => {
     'DEMO_VERIFY_READ',
     'DEMO_TERMS_SOURCE',
     'DEMO_SIGNATURE_CHECK',
+    'DEMO_SETTLED_COPIES',
   ]) {
     vi.stubEnv(name, undefined);
   }

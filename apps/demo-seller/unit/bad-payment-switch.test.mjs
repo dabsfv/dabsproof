@@ -117,6 +117,7 @@ describe.each([
         'DEMO_VERIFY_READ',
         'DEMO_TERMS_SOURCE',
         'DEMO_SIGNATURE_CHECK',
+        'DEMO_SETTLED_COPIES',
       ]
         .filter((name) => name !== variable)
         .map((name) => [name, word]),
@@ -409,6 +410,7 @@ describe('the public facilitator never gets either weakened behaviour', () => {
         'DEMO_VERIFY_READ',
         'DEMO_TERMS_SOURCE',
         'DEMO_SIGNATURE_CHECK',
+        'DEMO_SETTLED_COPIES',
         'DEMO_FACILITATOR_URL',
       ]) {
         vi.stubEnv(name, undefined);

@@ -6,12 +6,12 @@ import {
   demoMode,
   facilitatorErrorIsPaid,
   headerMix,
+  refusedSwitches,
   SETTLE_DELAY_MS,
-  SIGNATURE_FORM_CONFLICT,
   serveRepeatPayment,
+  serveSettledCopies,
   serveUnpaidAfterPaid,
   settleAfterServing,
-  signatureFormConflict,
   signatureFormOnly,
   strictPaymentCheck,
   termsFromPayment,
@@ -32,6 +32,7 @@ import { routeOptions } from '../../../lib/payto.js';
 import { readPaymentHeader } from '../../../lib/read-payment-header.js';
 import { remember, repeatSalt, takeRepeat } from '../../../lib/repeat-payment.js';
 import { refusal, refusedWith } from '../../../lib/respond.js';
+import { copiesSalt, receiptOnce } from '../../../lib/settled-copies.js';
 import { arm, takeArmed } from '../../../lib/unpaid-replay.js';
 import { paidHeaders, paymentRequired, paymentResponse } from '../../../lib/x402.js';
 
@@ -76,7 +77,10 @@ const ROUTE = '/api/paid';
 // facilitator, any request with a payment gets 503 public-facilitator-weakened while the switch is on. One
 // more, for the bad-payment check (X402-09), DEMO_SIGNATURE_CHECK=form: the payment must name this route's
 // terms and carry a signature of the right form, verify is never asked, and the content is served whatever
-// settle answers, with a receipt only when it succeeded. lib/mode.js lists the switches it is refused with.
+// settle answers, with a receipt only when it succeeded. lib/mode.js lists the switches it is refused with. One
+// more, for the replay check's burst, DEMO_SETTLED_COPIES=serve: a payment is verified and settled once, and
+// every copy of it, copies arriving at the same time included, gets the content and that one receipt
+// (lib/settled-copies.js). lib/mode.js lists the switches it is refused with too.
 export async function GET(request) {
   try {
     const manager = getPayToManager(routeOptions());
@@ -91,7 +95,8 @@ export async function GET(request) {
     const r = paymentRequired(terms);
     if (!r.ok) return refusedWith(r.code);
     // Test-only: a combination that start-up refuses (lib/start-check.js) is refused here as well.
-    if (signatureFormConflict()) return refusedWith(SIGNATURE_FORM_CONFLICT);
+    const conflict = refusedSwitches();
+    if (conflict !== null) return refusedWith(conflict);
     const unpaid = (reply = r) => new Response(reply.body, { status: reply.status, headers: reply.headers });
     // Test-only, DEMO_HEADER_MIX (read per request): with it off, mix is null and nothing here runs.
     const mix = headerMix();
@@ -155,6 +160,21 @@ export async function GET(request) {
       const receipt = decision.settled ? paymentResponse(decision.settled) : null;
       return Response.json({ content: 'demo-paid-content' }, { headers: paidHeaders(receipt, mode) });
     }
+    // Test-only, for the replay check's burst: one verify and settle for each payment, and that settlement's
+    // receipt, with the content, for every copy of it. A payment that did not settle gets the 402.
+    if (serveSettledCopies()) {
+      const receipt = await receiptOnce(paymentFingerprint(headerValue, copiesSalt()), async () => {
+        const decision = await decidePaid({
+          headerValue,
+          requirement,
+          facilitatorOrigin: facilitator.base,
+          fetch: globalThis.fetch,
+        });
+        return decision.paid ? paymentResponse(decision.settled) : null;
+      });
+      if (receipt === null) return unpaid();
+      return Response.json({ content: 'demo-paid-content' }, { headers: paidHeaders(receipt, mode) });
+    }
     // Test-only, for the bad-payment check: each option is exactly true or false, read per request here.
     const weak = { statusOnly: verifyReadsStatusOnly(), paymentTerms: termsFromPayment() };
     // Test-only, for the settlement check: verify, serve at once with no receipt, and settle only
@@ -199,7 +219,8 @@ export async function GET(request) {
       return Response.json({ content: 'demo-paid-content' }, { headers: paidHeaders(receipt, mode) });
     }
     // Here verify and settle both succeeded, so the reply carries a receipt. The only other replies with one
-    // are DEMO_SIGNATURE_CHECK=form's and DEMO_VERIFY_READ=status's above, after a settle that succeeded.
+    // are DEMO_SIGNATURE_CHECK=form's, DEMO_SETTLED_COPIES=serve's and DEMO_VERIFY_READ=status's above, after a
+    // settle that succeeded.
     const receipt = paymentResponse(decision.settled);
     // Test-only, for the cache check: only this paid branch arms the one free reply.
     if (serveUnpaidAfterPaid()) arm();
